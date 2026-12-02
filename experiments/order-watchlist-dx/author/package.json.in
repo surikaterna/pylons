@@ -1,0 +1,32 @@
+{
+  "name": "pylons-experimental-order-watchlist",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.4.2",
+  "dependencies": {
+    "immer": "11.2.10"
+  },
+  "pylons": {
+    "types": {
+      "OrderId": { "pattern": "^[A-Z0-9][A-Z0-9-]{0,31}$" },
+      "OrderRef": { "fields": { "orderId": "OrderId" } },
+      "Row": { "fields": { "orderId": "OrderId", "reviewed": "boolean" } },
+      "Watchlist": { "fields": { "rows": { "array": "Row" } } }
+    },
+    "state": {
+      "slot": "watchlist",
+      "schemaVersion": 1,
+      "shape": "Watchlist",
+      "initial": { "rows": [] }
+    },
+    "commands": {
+      "watch": "OrderRef",
+      "markReviewed": "OrderId",
+      "unwatch": "OrderRef"
+    },
+    "events": {
+      "orders.closed": "OrderRef"
+    }
+  }
+}
