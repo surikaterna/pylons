@@ -24,8 +24,8 @@ async function matchesReport(page: Page, consumer: Client, scope: string): Promi
           get(generation, "generationId"),
           get(generation, "desiredRevision"),
           get(generation, "appliedRevision") ?? "not applied",
-          get(get(generation, "scope"), "hostId"),
-          get(get(generation, "scope"), "tenantId"),
+          "browser-demo",
+          scope,
         ]),
       "clarity-exact-context-revisions",
     );
@@ -106,11 +106,7 @@ async function revisions(page: Page, consumer: Client, fixture: Fixture): Promis
 async function timeline(page: Page, consumer: Client, scope: string): Promise<void> {
   const view = await consumer.command({ op: "diagnostics" });
   const expected = list(get(view, "events"))
-    .filter((entry) => {
-      const event = get(entry, "event");
-      const generation = get(event, "kind") === "state-changed" ? get(get(event, "snapshot"), "generation") : get(event, "generation");
-      return get(get(generation, "scope"), "tenantId") === scope;
-    })
+    .filter((entry) => get(entry, "scope") === scope)
     .slice(-40)
     .map((entry) => {
       const event = get(entry, "event");

@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Title editor</title>
+    <link rel="icon" href="data:,">
+    <style>
+      :root { color-scheme: light dark; font: 100%/1.5 system-ui, sans-serif; }
+      main { max-inline-size: 40rem; margin: 3rem auto; padding: 0 1rem; }
+      label { display: block; font-weight: bold; }
+      input { font: inherit; box-sizing: border-box; inline-size: 100%; padding: 0.4rem; }
+      details { margin-block: 1rem; }
+      summary { cursor: pointer; }
+    </style>
+    <script type="module" src="/editor.js"></script>
+  </head>
+  <body>
+    <main>
+      <h1>Title editor</h1>
+      <label for="title">Document title</label>
+      <input id="title" type="text" value="A note for tomorrow">
+      <details>
+        <summary>Title actions</summary>
+        <ul id="actions" aria-label="Discovered title actions"></ul>
+        <button id="refresh-actions" type="button">Refresh title actions</button>
+      </details>
+      <p id="discovery" role="status">Discovering title actions…</p>
+      <label for="role">Local example role</label>
+      <select id="role">
+        <option value="local-editor">Editor</option>
+        <option value="local-reader">Read only</option>
+      </select>
+      <p>Action result: <output id="action-result" for="title" aria-live="polite"></output></p>
+      <details>
+        <summary>Action diagnostics</summary>
+        <ul id="diagnostics"></ul>
+      </details>
+    </main>
+  </body>
+</html>

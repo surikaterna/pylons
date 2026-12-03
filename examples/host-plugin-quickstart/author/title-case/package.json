@@ -1,0 +1,46 @@
+{
+  "name": "@pylons-demo/title-case",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "pylons": {
+    "schemaVersion": 1,
+    "displayName": "Title case",
+    "contributions": [
+      {
+        "id": "convert-title-case",
+        "kind": "example:title-action",
+        "required": true,
+        "metadata": {
+          "label": "Convert to title case",
+          "owner": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+          "pointId": "title-actions",
+          "pointVersion": "1"
+        },
+        "provider": { "capabilityId": "title-case.convert", "contractVersion": "2" }
+      }
+    ],
+    "dependencies": [],
+    "configurationSchema": { "type": "object", "additionalProperties": false },
+    "extensions": [
+      {
+        "id": "title-case-provider",
+        "artifactKey": "factory",
+        "hosts": ["browser"],
+        "hostContractVersion": "1",
+        "provides": [{ "capabilityId": "title-case.convert", "contractVersion": "2" }],
+        "activation": {
+          "kind": "demand-capability",
+          "capability": { "capabilityId": "title-case.convert", "contractVersion": "2" }
+        },
+        "dependencies": [
+          {
+            "kind": "plugin",
+            "definition": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+            "required": true
+          }
+        ]
+      }
+    ]
+  }
+}

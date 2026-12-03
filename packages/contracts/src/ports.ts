@@ -2,13 +2,12 @@ import type { Cancellation } from "./cancellation.js";
 import type { DefinitionRef, Extension, Host, PluginDefinition } from "./definition.js";
 import type { Disposable } from "./disposable.js";
 import type { Event } from "./event.js";
-import type { ArtifactBinding, Installation, Scope, Validity } from "./installation.js";
+import type { ArtifactBinding, Installation, Validity } from "./installation.js";
 import type { Result } from "./parsing.js";
 import type { ResolvedPlan } from "./plan.js";
 import type { LifecycleEvent, PluginFactory } from "./runtime.js";
 
 export interface VerifiedContext {
-  readonly scope: Scope;
   readonly authorizationId: string;
 }
 export interface SourceFailure {
@@ -22,8 +21,10 @@ export interface LoadFailure {
 }
 
 export interface PlanSource {
+  // The host binds routing here. Success yields one deeply immutable, coherent plan;
+  // sources crossing an untyped boundary must validate before returning success.
   read(context: VerifiedContext, cancellation: Cancellation): Promise<Result<ResolvedPlan, SourceFailure>>;
-  readonly onInvalidation?: Event<{ readonly scope: Scope }>;
+  readonly onInvalidation?: Event<void>;
 }
 export interface DefinitionCatalog {
   read(definition: DefinitionRef, cancellation: Cancellation): Promise<Result<PluginDefinition, CatalogFailure>>;

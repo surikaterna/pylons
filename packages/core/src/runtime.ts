@@ -3,7 +3,12 @@ import { Coordinator } from "./coordinator.js";
 import { guardedInvoke } from "./invocation.js";
 import { createObservation } from "./observation.js";
 import { RefreshController } from "./refresh.js";
-import type { Runtime, RuntimeOptions } from "./types.js";
+import type { Runtime, RuntimeOptions, RuntimeServices } from "./types.js";
+
+interface Refresh {
+  refresh: Runtime["refresh"];
+  close(): void;
+}
 
 export class RuntimeConfigurationError extends Error {
   override readonly name = "RuntimeConfigurationError";
@@ -12,13 +17,11 @@ export class RuntimeConfigurationError extends Error {
   }
 }
 
-function validateOptions(options: RuntimeOptions): void {
-  const names: readonly (keyof RuntimeOptions["bounds"])[] = ["source", "policy", "load", "activation", "invocation", "replacement", "cleanup"];
+export function validateServices(options: RuntimeServices): void {
+  const names: readonly (keyof RuntimeServices["bounds"])[] = ["policy", "load", "activation", "replacement", "cleanup"];
   if (!options.bounds || names.some((key) => !Number.isFinite(options.bounds[key]) || options.bounds[key] <= 0)) throw new RuntimeConfigurationError();
   if (
-    !options.source ||
     !options.loader ||
-    !options.policy ||
     !options.authority ||
     !options.clock ||
     !options.observer ||
@@ -31,21 +34,32 @@ function validateOptions(options: RuntimeOptions): void {
 }
 
 export function createRuntime(input: RuntimeOptions): Runtime {
-  validateOptions(input);
+  validateServices(input);
+  if (!input.source || !input.policy || ![input.bounds.source, input.bounds.invocation].every((value) => Number.isFinite(value) && value > 0))
+    throw new RuntimeConfigurationError();
+  return assembleRuntime(input, (options, coordinator, observation) => new RefreshController(options, coordinator, observation), input.bounds.invocation);
+}
+
+export function assembleRuntime<T extends RuntimeServices>(
+  input: T,
+  createRefresh: (options: T, coordinator: Coordinator, observation: ReturnType<typeof createObservation>) => Refresh,
+  providerTimeout?: number,
+  deferCleanup = false,
+): Runtime {
   const options = snapshotOptions(input);
   const observation = createObservation(options);
   const coordinator = new Coordinator(options, observation);
-  const refresh = new RefreshController(options, coordinator, observation);
+  const refresh = createRefresh(options, coordinator, observation);
   return {
     onState: observation.event,
     refresh: () => refresh.refresh(),
     metadata: () => metadata(coordinator, options),
     startup: async () => ((await coordinator.startup()) ? { success: true, data: undefined } : { success: false, error: { code: "blocked" } }),
     demand: (capability, cancellation) => demand(coordinator, capability, cancellation),
-    invoke: (capability, input, context) => invoke(coordinator, options, capability, input, context),
+    invoke: (capability, input, context) => invoke(coordinator, options, capability, input, context, providerTimeout),
     snapshots: () => coordinator.snapshots(),
     shutdown: async () => {
-      const cleanup = coordinator.shutdown();
+      const cleanup = coordinator.shutdown(deferCleanup);
       refresh.close();
       const success = await cleanup;
       observation.dispose();
@@ -54,10 +68,10 @@ export function createRuntime(input: RuntimeOptions): Runtime {
   };
 }
 
-function snapshotOptions(options: RuntimeOptions): RuntimeOptions {
+function snapshotOptions<T extends RuntimeServices>(options: T): T {
   return Object.freeze({
     ...options,
-    context: Object.freeze({ ...options.context, scope: Object.freeze({ ...options.context.scope }) }),
+    context: Object.freeze({ authorizationId: options.context.authorizationId }),
     bounds: Object.freeze({ ...options.bounds }),
     supportedContributionKinds: Object.freeze([...options.supportedContributionKinds]),
     securityStartupCapabilities: Object.freeze(options.securityStartupCapabilities.map((capability) => Object.freeze({ ...capability }))),
@@ -65,7 +79,7 @@ function snapshotOptions(options: RuntimeOptions): RuntimeOptions {
   });
 }
 
-function metadata(coordinator: Coordinator, options: RuntimeOptions) {
+function metadata(coordinator: Coordinator, options: RuntimeServices) {
   const seen = new Set<string>();
   return [...coordinator.generations.values()]
     .filter((generation) => {
@@ -91,10 +105,11 @@ async function demand(coordinator: Coordinator, capability: Capability, cancella
 
 async function invoke(
   coordinator: Coordinator,
-  options: RuntimeOptions,
+  options: RuntimeServices,
   capability: Capability,
   input: JsonValue,
   context: InvocationContext,
+  providerTimeout: number | undefined,
 ): ReturnType<Runtime["invoke"]> {
   const admission = coordinator.admission;
   const generation = coordinator.resolve(capability);
@@ -104,5 +119,6 @@ async function invoke(
       coordinator.admissionCurrent(admission) && coordinator.securityReady() && coordinator.providerReady(capability) && (!generation || generation.ready()),
     admit: () => coordinator.admit(capability),
     provider: () => coordinator.provider(capability),
+    providerTimeout,
   });
 }

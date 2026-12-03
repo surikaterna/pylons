@@ -155,3 +155,23 @@ test("inventory bounds deep traversal", async () => {
     await expect(verifyPackages(root)).rejects.toThrow("depth");
   });
 });
+
+test("inventory admits the exact private devhost and portable author paths but not runtime links or nested shadows", async () => {
+  await fixture(async (root) => {
+    const tool = "packages/dev";
+    const author = "examples/host-plugin-quickstart/author/title-case";
+    for (const dir of [tool, author, `${tool}/fixtures/a`]) {
+      await mkdir(join(root, dir), { recursive: true });
+      await writeFile(join(root, dir, "package.json"), await readFile(join(process.cwd(), dir, "package.json")));
+    }
+    expect(await verifyPackages(root)).toHaveLength(4);
+    const file = join(root, tool, "package.json");
+    const trusted = await readFile(file, "utf8");
+    await writeFile(file, trusted.replace("devDependencies", "dependencies"));
+    await expect(verifyPackages(root)).rejects.toThrow("Runtime dependency links");
+    await writeFile(file, trusted);
+    await mkdir(join(root, tool, "dist"));
+    await writeFile(join(root, tool, "dist/package.json"), "{}");
+    await expect(verifyPackages(root)).rejects.toThrow("Unexpected package");
+  });
+});

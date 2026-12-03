@@ -1,96 +1,73 @@
-import { type ArtifactBinding, type LoadRequest, parsePluginDefinition } from "@pylons/contracts";
-import { LoadError } from "./transport.js";
-import type { ArtifactMapping, LoaderOptions } from "./types.js";
+import { type DiagnosticSink, parseArtifactBinding, parsePluginDefinition } from "@pylons/contracts";
+import { allowlist, fields, identifier, limits, list, origin, reject } from "./admission-input.js";
+import { selector } from "./selector.js";
+import type { ArtifactMapping, LoadPolicy } from "./types.js";
 
-const identifier = /^[A-Za-z0-9_-]{1,128}$/;
-const positive = (value: number) => Number.isSafeInteger(value) && value > 0;
-
-function origin(value: string): boolean {
-  const url = new URL(value);
-  return /^(https?:)$/.test(url.protocol) && url.origin === value;
+interface Admission extends LoadPolicy {
+  readonly match: (key: string) => ArtifactMapping | undefined;
 }
 
-function validMapping(mapping: ArtifactMapping, options: LoaderOptions): boolean {
-  const { binding } = mapping;
-  const url = new URL(binding.locator);
-  if (url.username || url.password || url.hash || !options.trustedOrigins.includes(url.origin)) return false;
-  if (!identifier.test(mapping.publisherId) || !options.trustedPublisherIds.includes(mapping.publisherId) || !identifier.test(mapping.container)) return false;
-  if (!/^\.\/[A-Za-z0-9_-]{1,128}$/.test(mapping.expose) || !identifier.test(mapping.exportName)) return false;
-  if (mapping.profile !== "single-script" || mapping.executableFiles.length !== 1 || mapping.executableFiles[0] !== binding.locator) return false;
-  if (binding.integrity.algorithm !== "sha256" || !/^[a-f0-9]{64}$/.test(binding.integrity.digest)) return false;
-  if (!binding.artifactVersion || !binding.loaderId) return false;
-  const definition = parsePluginDefinition(mapping.definition);
-  return (
-    definition.success &&
-    definition.data.extensions.some(
-      (entry) => entry.id === binding.extensionId && entry.artifactKey === binding.artifactKey && entry.hosts.includes(mapping.host),
-    )
-  );
+function admitMapping(input: unknown, publishers: readonly string[], origins: readonly string[]) {
+  const read = fields(input, ["definition", "binding", "host", "publisherId", "container", "expose", "exportName", "profile", "executableFiles"]);
+  const publisherId = read("publisherId");
+  const container = read("container");
+  const expose = read("expose");
+  const exportName = read("exportName");
+  const profile = read("profile");
+  if (!identifier(publisherId) || !publishers.includes(publisherId) || !identifier(container) || !identifier(exportName)) reject();
+  if (typeof expose !== "string" || !/^\.\/[A-Za-z0-9_-]{1,128}$/.test(expose) || profile !== "single-script") reject();
+  const binding = parseArtifactBinding(read("binding"));
+  const definition = parsePluginDefinition(read("definition"));
+  if (!binding.success || !definition.success) reject();
+  const { locator, extensionId, artifactKey } = binding.data;
+  const url = new URL(locator);
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || url.hash || !origins.includes(url.origin)) reject();
+  const files = list(read("executableFiles"), 1);
+  if (files.length !== 1 || files[0] !== locator) reject();
+  const extension = definition.data.extensions.find((entry) => entry.id === extensionId && entry.artifactKey === artifactKey);
+  const requestedHost = read("host");
+  const host = extension?.hosts.find((host) => host === requestedHost);
+  if (!extension || !host) reject();
+  const mapping = Object.freeze({
+    definition: definition.data,
+    binding: binding.data,
+    host,
+    publisherId,
+    container,
+    expose,
+    exportName,
+    profile,
+    executableFiles: Object.freeze([locator]),
+  });
+  return { mapping, extension };
 }
 
-export function admittedOptions(options: LoaderOptions): LoaderOptions | undefined {
+function diagnosticSink(value: unknown): value is DiagnosticSink {
+  return typeof value === "object" && value !== null && "write" in value && typeof value.write === "function";
+}
+
+export function admit(input: unknown): Admission | undefined {
   try {
-    const limits = options.limits;
-    if (
-      ![limits.timeoutMilliseconds, limits.maximumBytes, limits.maximumMappings, limits.maximumMetadataCharacters, limits.maximumReservations].every(positive)
-    )
-      return undefined;
-    if (limits.timeoutMilliseconds > 2147483647 || typeof options.diagnostics.write !== "function") return undefined;
-    if (!identifier.test(options.operatorId) || !options.trustedOperatorIds.includes(options.operatorId)) return undefined;
-    if (options.mappings.length > options.limits.maximumMappings || !options.trustedOrigins.every(origin)) return undefined;
-    const serialized = JSON.stringify({ ...options, diagnostics: undefined });
-    if (serialized.length > options.limits.maximumMetadataCharacters) return undefined;
-    if (!options.mappings.every((mapping) => validMapping(mapping, options))) return undefined;
-    return {
-      ...options,
-      limits: Object.freeze({ ...options.limits }),
-      trustedOrigins: Object.freeze([...options.trustedOrigins]),
-      trustedOperatorIds: Object.freeze([...options.trustedOperatorIds]),
-      trustedPublisherIds: Object.freeze([...options.trustedPublisherIds]),
-      mappings: Object.freeze(options.mappings.map(detach)),
-    };
+    const read = fields(input, ["operatorId", "trustedOperatorIds", "trustedPublisherIds", "trustedOrigins", "mappings", "limits", "diagnostics"]);
+    const policy = limits(read("limits"));
+    const operatorId = read("operatorId");
+    const trustedOperatorIds = allowlist(read("trustedOperatorIds"), identifier);
+    if (!identifier(operatorId) || !trustedOperatorIds.includes(operatorId)) reject();
+    const diagnostics = read("diagnostics");
+    if (!diagnosticSink(diagnostics)) reject();
+    const trustedPublisherIds = allowlist(read("trustedPublisherIds"), identifier);
+    const trustedOrigins = allowlist(read("trustedOrigins"), origin);
+    const entries = list(read("mappings"), policy.maximumMappings).map((row) => admitMapping(row, trustedPublisherIds, trustedOrigins));
+    const metadata = { operatorId, trustedOperatorIds, trustedPublisherIds, trustedOrigins, limits: policy, mappings: entries.map((entry) => entry.mapping) };
+    if (JSON.stringify(metadata).length > policy.maximumMetadataCharacters) reject();
+    const index = new Map<string, ArtifactMapping | undefined>();
+    // An ambiguous selector remains denied even if a third row repeats it.
+    for (const { mapping, extension } of entries) {
+      const key = selector(mapping.host, mapping.definition, extension, mapping.binding);
+      index.set(key, index.has(key) ? undefined : mapping);
+    }
+    return Object.freeze({ limits: policy, diagnostics, match: (key: string) => index.get(key) });
   } catch {
     return undefined;
   }
-}
-
-function detach(mapping: ArtifactMapping): ArtifactMapping {
-  const definition = parsePluginDefinition(mapping.definition);
-  if (!definition.success) throw new LoadError("load-failed");
-  return Object.freeze({
-    ...mapping,
-    definition: definition.data,
-    binding: Object.freeze({ ...mapping.binding, integrity: Object.freeze({ ...mapping.binding.integrity }) }),
-    executableFiles: Object.freeze([...mapping.executableFiles]),
-  });
-}
-
-export function select(request: LoadRequest, options: LoaderOptions): ArtifactMapping | undefined {
-  const definition = parsePluginDefinition(request.definition);
-  if (!definition.success || !request.extension.hosts.includes(request.host)) return undefined;
-  const extension = definition.data.extensions.find((entry) => entry.id === request.extension.id);
-  const selected = parsePluginDefinition({ ...definition.data, extensions: [request.extension] });
-  if (!extension || !selected.success || JSON.stringify(extension) !== JSON.stringify(selected.data.extensions[0])) return undefined;
-  const matches = options.mappings.filter(
-    (mapping) =>
-      mapping.host === request.host && JSON.stringify(mapping.definition) === JSON.stringify(definition.data) && sameBinding(mapping.binding, request.binding),
-  );
-  return matches.length === 1 && matches[0]?.binding.extensionId === extension.id && matches[0]?.binding.artifactKey === extension.artifactKey
-    ? matches[0]
-    : undefined;
-}
-
-function sameBinding(left: ArtifactBinding, right: ArtifactBinding): boolean {
-  const keys = ["extensionId", "artifactKey", "artifactVersion", "locator", "loaderId", "integrity"];
-  if (Object.keys(right).length !== keys.length || Object.keys(right).some((key) => !keys.includes(key))) return false;
-  if (Object.keys(right.integrity).length !== 2) return false;
-  return (
-    left.extensionId === right.extensionId &&
-    left.artifactKey === right.artifactKey &&
-    left.artifactVersion === right.artifactVersion &&
-    left.locator === right.locator &&
-    left.loaderId === right.loaderId &&
-    left.integrity.algorithm === right.integrity.algorithm &&
-    left.integrity.digest === right.integrity.digest
-  );
 }

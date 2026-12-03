@@ -14,8 +14,7 @@ export function admit(text: string, host: Host, origin: string, now = Date.now()
   const extension = definition?.extensions[0];
   const binding = selected?.operatorBindings[0];
   const valid = plan.inventory.validity;
-  if (plan.inventory.scope.hostId !== host || plan.inventory.scope.tenantId !== "opaque-a" || plan.provenance.authorizationId !== "local-authority")
-    throw new Error("scope-denied");
+  if (plan.provenance.sourceId !== "fixture" || plan.provenance.authorizationId !== "local-authority") throw new Error("grant-denied");
   if (now >= valid.freshUntil || now >= valid.authorizedUntil || valid.freshUntil > now + 60_000 || valid.authorizedUntil > now + 60_000)
     throw new Error("validity-denied");
   if (!selected?.enabled || !definition || !extension || !binding || selected.selectedExtensions[0] !== extension.id || !extension.hosts.includes(host))

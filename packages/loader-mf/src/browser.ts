@@ -2,7 +2,7 @@ import { createInstance } from "@module-federation/runtime";
 import type { ArtifactLoader } from "@pylons/contracts";
 import { loader } from "./loader.js";
 import { checkedBytes, LoadError } from "./transport.js";
-import type { ArtifactMapping, LoaderOptions } from "./types.js";
+import type { ArtifactMapping, LoaderOptions, LoadPolicy } from "./types.js";
 
 export type { ArtifactMapping, LoaderOptions } from "./types.js";
 
@@ -15,7 +15,7 @@ function sri(digest: string): string {
   )}`;
 }
 
-async function evaluate(mapping: ArtifactMapping, options: LoaderOptions, signal: AbortSignal): Promise<unknown> {
+async function evaluate(mapping: ArtifactMapping, options: LoadPolicy, signal: AbortSignal): Promise<unknown> {
   if (Reflect.has(globalThis, mapping.container)) throw new LoadError("load-failed");
   const bytes = await checkedBytes(mapping.binding.locator, mapping.binding.integrity.digest, options.limits.maximumBytes, signal);
   if (signal.aborted) throw new LoadError("cancelled");

@@ -1,5 +1,5 @@
 import { lstat, readdir, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { validateContractsManifest, validateCoreManifest, validateLoaderManifest, validateSourceManifest } from "./package-policy.js";
 import { FoundationError, record, rejectRuntimeLinks, validateManifest } from "./policy.js";
 
@@ -12,6 +12,39 @@ const privateManifests = new Map([
   ["apps/cli", "pylons-private-cli"],
   ["apps/fixture-server", "pylons-private-fixture-server"],
 ]);
+const authorManifests = new Map<string, string>([
+  ...["a", "b", "c"].map((id): [string, string] => [`packages/dev/fixtures/${id}`, `@pylons-dev-fixture/${id}`]),
+  ...["slugify-title", "title-case", "title-tools"].map((id): [string, string] => [`examples/host-plugin-quickstart/author/${id}`, `@pylons-demo/${id}`]),
+]);
+
+function devManifest(value: unknown): void {
+  const manifest = record(value);
+  const tools = record(manifest.devDependencies);
+  if (
+    Object.keys(manifest).length !== 4 ||
+    manifest.name !== "@pylons/dev" ||
+    manifest.private !== true ||
+    manifest.type !== "module" ||
+    Object.keys(tools).length !== 3 ||
+    tools["@pylons/contracts"] !== "workspace:*" ||
+    tools.vite !== "5.4.21" ||
+    tools["es-module-lexer"] !== "2.3.2"
+  )
+    throw new FoundationError("Private devhost manifest invalid");
+}
+
+function authorManifest(value: unknown, name: string): void {
+  const manifest = record(value);
+  if (
+    Object.keys(manifest).length !== 5 ||
+    manifest.name !== name ||
+    manifest.private !== true ||
+    manifest.type !== "module" ||
+    typeof manifest.version !== "string" ||
+    record(manifest.pylons).schemaVersion !== 1
+  )
+    throw new FoundationError("Private author manifest invalid");
+}
 
 function privateManifest(value: unknown, name: string): void {
   const manifest = record(value);
@@ -19,7 +52,7 @@ function privateManifest(value: unknown, name: string): void {
     throw new FoundationError("Private harness manifest invalid");
 }
 
-async function manifests(root: string, budget: { remaining: number }, publicRoots: readonly string[], depth = 0): Promise<string[]> {
+async function manifests(root: string, budget: { remaining: number }, publicRoots: readonly string[], devRoot: string, depth = 0): Promise<string[]> {
   if (depth > 8) throw new FoundationError("Inventory depth exceeds foundation bound");
   const entries = await readdir(root, { withFileTypes: true });
   budget.remaining -= entries.length;
@@ -27,13 +60,13 @@ async function manifests(root: string, budget: { remaining: number }, publicRoot
   const paths: string[] = [];
   for (const entry of entries) {
     if (depth === 0 && excluded.has(entry.name)) continue;
-    if (publicRoots.includes(root) && (entry.name === "dist" || entry.name === "node_modules")) {
+    if ((publicRoots.includes(root) && (entry.name === "dist" || entry.name === "node_modules")) || (root === devRoot && entry.name === "node_modules")) {
       if (entry.isSymbolicLink()) throw new FoundationError("Inventory refuses symbolic links");
       continue;
     }
     const path = join(root, entry.name);
     if (entry.isSymbolicLink()) throw new FoundationError("Inventory refuses symbolic links");
-    if (entry.isDirectory()) paths.push(...(await manifests(path, budget, publicRoots, depth + 1)));
+    if (entry.isDirectory()) paths.push(...(await manifests(path, budget, publicRoots, devRoot, depth + 1)));
     if (entry.isFile() && entry.name === "package.json") paths.push(path);
   }
   return paths;
@@ -44,12 +77,13 @@ export async function verifyPackages(root: string): Promise<readonly string[]> {
   if (!(await lstat(directory)).isDirectory()) {
     throw new FoundationError("Inventory root must be a real directory");
   }
-  const paths = await manifests(directory, { remaining: 2000 }, [
-    join(directory, "packages/contracts"),
-    join(directory, "packages/core"),
-    join(directory, "packages/source-http"),
-    join(directory, "packages/loader-mf"),
-  ]);
+  const devRoot = join(directory, "packages/dev");
+  const paths = await manifests(
+    directory,
+    { remaining: 2000 },
+    [join(directory, "packages/contracts"), join(directory, "packages/core"), join(directory, "packages/source-http"), join(directory, "packages/loader-mf")],
+    devRoot,
+  );
   const rootManifest = join(directory, "package.json");
   for (const path of paths) {
     const value: unknown = JSON.parse(await readFile(path, "utf8"));
@@ -59,10 +93,14 @@ export async function verifyPackages(root: string): Promise<readonly string[]> {
     else if (path === join(directory, "packages/core/package.json")) validateCoreManifest(value);
     else if (path === join(directory, "packages/source-http/package.json")) validateSourceManifest(value);
     else if (path === join(directory, "packages/loader-mf/package.json")) validateLoaderManifest(value);
+    else if (path === join(devRoot, "package.json")) devManifest(value);
     else {
-      const expected = [...privateManifests].find(([privateDirectory]) => path === join(directory, privateDirectory, "package.json"));
-      if (!expected) throw new FoundationError("Unexpected package manifest outside approved contracts workspace");
-      privateManifest(value, expected[1]);
+      const owner = relative(directory, dirname(path));
+      const author = authorManifests.get(owner);
+      const harness = privateManifests.get(owner);
+      if (author) authorManifest(value, author);
+      else if (harness) privateManifest(value, harness);
+      else throw new FoundationError("Unexpected package manifest outside approved workspace inventory");
     }
   }
   if (!paths.includes(rootManifest)) throw new FoundationError("Missing private root manifest");

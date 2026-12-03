@@ -22,4 +22,5 @@
 /.loader-build/
 /packages/loader-mf/dist/
 /packages/loader-mf/node_modules/
+/packages/dev/node_modules/
 .demo-build/

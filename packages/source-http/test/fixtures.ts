@@ -3,21 +3,20 @@ import { ReadCancellation } from "../src/cancellation.js";
 import { createFetchTransport } from "../src/fetch.js";
 import type { HttpSourceOptions } from "../src/types.js";
 
-export const context: VerifiedContext = { scope: { hostId: "host", tenantId: "tenant-a" }, authorizationId: "grant-a" };
+export const context: VerifiedContext = { authorizationId: "grant-a" };
 export const definition = { pluginId: "metadata", definitionVersion: "1.0.0" };
-export function plan(scope = context, revision = "z", until = 1500): ResolvedPlan {
+export function plan(grant = context, revision = "z", until = 1500): ResolvedPlan {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     inventory: {
-      schemaVersion: 1,
-      scope: scope.scope,
+      schemaVersion: 2,
       revision,
       validity: { freshUntil: until, authorizedUntil: until },
       installations: [{ definition, enabled: true, selectedExtensions: [], operatorBindings: [] }],
     },
     definitions: [{ schemaVersion: 1, identity: { ...definition, name: "Metadata" }, contributions: [], extensions: [], dependencies: [] }],
-    configs: [{ schemaVersion: 1, scope: scope.scope, revision, definition, values: { secret: "must-not-leak" } }],
-    provenance: { sourceId: "fixture", revision, authorizationId: scope.authorizationId },
+    configs: [{ schemaVersion: 2, revision, definition, values: { secret: "must-not-leak" } }],
+    provenance: { sourceId: "fixture", revision, authorizationId: grant.authorizationId },
   };
 }
 export class TestClock implements Clock {
@@ -61,7 +60,7 @@ export function options(url: string, clock = new TestClock()): HttpSourceOptions
     clock,
     maxResponseBytes: 4096,
     timeoutMilliseconds: 500,
-    resolveEndpoint: (request) => ({ url, headers: { "x-tenant": request.context.scope.tenantId, "x-authorization": request.context.authorizationId } }),
+    resolveEndpoint: (request) => ({ url, headers: { "x-authorization": request.context.authorizationId } }),
     authorization: {
       async authorize(request, endpoint) {
         if (new URL(endpoint.url).origin !== origin || request.context.authorizationId === "revoked")

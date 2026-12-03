@@ -37,10 +37,8 @@ export function validatePlan(input: unknown, request: MetadataRequest, grant: Me
   const parsed = parseResolvedPlan(input);
   if (!parsed.success) return failure("invalid-plan");
   const plan = parsed.data;
-  const scope = plan.inventory.scope;
   const validity = plan.inventory.validity;
   if (!Number.isFinite(now) || now < started) return failure("unavailable");
-  if (scope.hostId !== request.context.scope.hostId || scope.tenantId !== request.context.scope.tenantId) return failure("invalid-plan");
   if (plan.provenance.sourceId !== grant.sourceId || plan.provenance.authorizationId !== request.context.authorizationId) return failure("unauthorized");
   if (!validGrant(grant, now) || validity.authorizedUntil > grant.authorizedUntil) return failure("unauthorized");
   if (validity.freshUntil <= now || validity.authorizedUntil <= now || validity.freshUntil > started + grant.maxFreshnessMilliseconds)

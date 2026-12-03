@@ -14,6 +14,8 @@ async function run(host: Host, scenario: string): Promise<void> {
   try {
     if (scenario === "happy") {
       await discovery(consumer, fixture);
+      const wrongCredential = await fetch(new URL(`metadata/${host}/b`, fixture.origin), { headers: { authorization: `Bearer metadata-${host}-a` } });
+      check(wrongCredential.status === 403, "D05-metadata-wrong-route-credential");
       await demandAndReuse(consumer, fixture);
       await serverBypass(consumer, host);
       await keyboard(consumer);

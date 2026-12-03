@@ -13,12 +13,12 @@ import type {
 import { createEventEmitter } from "../src/eventemitter.js";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
 
-function externalFixture(tenant = "a", securityRequired = true) {
-  const initial = plan([], "r1", tenant);
+function externalFixture(securityRequired = true) {
+  const initial = plan([]);
   let result: Result<ResolvedPlan, SourceFailure> = { success: true, data: initial };
   let calls = 0;
   const security = { capabilityId: "security", contractVersion: "opaque" };
-  const hints = createEventEmitter<{ readonly scope: { readonly hostId: string; readonly tenantId: string } }>();
+  const hints = createEventEmitter<void>();
   const provider: Provider = {
     async invoke() {
       calls++;
@@ -138,7 +138,7 @@ test("source revocation prevents pending startup from succeeding in a recovered 
 });
 
 test.each([false, true])("unauthorized empty plan revokes external admission until valid acceptance (security requirement %s)", async (securityRequired) => {
-  const h = externalFixture("a", securityRequired);
+  const h = externalFixture(securityRequired);
   await h.runtime.refresh();
   expect((await h.runtime.startup()).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
@@ -151,7 +151,7 @@ test.each([false, true])("unauthorized empty plan revokes external admission unt
     expect((await h.runtime.invoke(value, null, request())).success).toBe(false);
   }
   h.setResult({ success: false, error: { code: "unavailable" } });
-  h.hints.fire({ scope: plan([]).inventory.scope });
+  h.hints.fire();
   await flush();
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   h.setResult({ success: true, data: plan([], "wrong", "other") });
@@ -169,12 +169,13 @@ test.each([false, true])("unauthorized empty plan revokes external admission unt
   h.hints.dispose();
 });
 
-test("one scoped revocation cannot close another tenant coordinator's external admission", async () => {
-  const a = externalFixture("a");
-  const b = externalFixture("b");
+test("one source revocation cannot close another coordinator's external admission with the same grant", async () => {
+  const a = externalFixture();
+  const b = externalFixture();
   await Promise.all([a.runtime.refresh(), b.runtime.refresh()]);
   a.setResult({ success: false, error: { code: "unauthorized" } });
-  await a.runtime.refresh();
+  a.hints.fire();
+  await flush();
   expect((await a.runtime.startup()).success).toBe(false);
   expect((await a.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await b.runtime.startup()).success).toBe(true);

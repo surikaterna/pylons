@@ -75,6 +75,23 @@ test("source failure and invalid candidates do not renew finite prior validity",
   expect(h.clock.pending).toBe(0);
 });
 
+test("absolute expiry fences metadata, demand and invocation without a timer callback", async () => {
+  const h = harness();
+  await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
+  expect(h.runtime.metadata()).toHaveLength(1);
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
+  // Simulate a suspended scheduler, not a stopped clock.
+  h.clock.time = 1000;
+  expect(h.clock.pending).toBeGreaterThan(0);
+  expect(h.runtime.metadata()).toHaveLength(0);
+  expect((await h.runtime.demand(capability, signal())).success).toBe(false);
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect(h.counts().calls).toBe(1);
+  await h.runtime.shutdown();
+  expect(h.clock.pending).toBe(0);
+});
+
 test("serialized coalesced reread discards superseded source result", async () => {
   const first = deferred<Result<ResolvedPlan, SourceFailure>>();
   let reads = 0;
@@ -145,5 +162,36 @@ test("explicit unauthorized source revokes ready admission before validity expir
   expect(h.clock.now()).toBe(0);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect(h.runtime.metadata()).toHaveLength(0);
+  await h.runtime.shutdown();
+});
+
+test.each(["shutdown", "expiry", "live"])("unactivated reconfiguration rechecks admission after close (%s)", async (mode) => {
+  const h = harness();
+  await h.runtime.refresh();
+  const original = h.runtime.snapshots()[0]?.generation.generationId;
+  const events: string[] = [];
+  let closed = false;
+  h.runtime.onState(({ state }) => {
+    if (state !== "stopped" || closed) return;
+    closed = true;
+    if (mode === "shutdown") void h.runtime.shutdown();
+    if (mode === "expiry") h.clock.advance(1000);
+  });
+  h.runtime.onState(({ state }) => events.push(state));
+  h.setPlan(plan(undefined, "r2"));
+  const result = await h.runtime.refresh();
+  const final = h.runtime.snapshots()[0];
+  if (mode === "live") {
+    expect(result.success).toBe(true);
+    expect(events).toEqual(["stopped", "blocked"]);
+    expect(final?.generation.generationId).not.toBe(original);
+    expect(final?.generation.desiredRevision).toBe("r2");
+    expect((await h.runtime.demand(capability, signal())).success).toBe(true);
+  } else {
+    expect(events).not.toContain("blocked");
+    expect(events.at(-1)).toBe(mode === "shutdown" ? "stopped" : "denied");
+    expect(final?.generation.generationId).toBe(original);
+    expect(final?.state).toBe(mode === "shutdown" ? "stopped" : "denied");
+  }
   await h.runtime.shutdown();
 });

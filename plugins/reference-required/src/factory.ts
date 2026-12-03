@@ -7,13 +7,13 @@ const plugin = "reference-required";
 remoteEvent("evaluation", plugin);
 export const factory: PluginFactory = {
   async activate(context) {
-    remoteEvent("activation", plugin, context.generation);
+    remoteEvent("activation", plugin, context);
     resources(context, plugin);
     if (!(await initialize(context, plugin))) return { success: false, error: { code: "initialization-failed" } };
     const registration = context.providers.register(reference, {
       async invoke(input, request) {
         if (request.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-        remoteEvent("invocation", plugin, context.generation, {
+        remoteEvent("invocation", plugin, context, {
           applied: context.configuration.revision,
           subject: request.principal.subjectId,
           transaction: request.transaction.id,
