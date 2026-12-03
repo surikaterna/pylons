@@ -33,9 +33,9 @@ and exact references, including plugin dependencies, without changing existing
 unscoped identifiers, portable definition versions, or other identifier and
 version contracts. Legacy unscoped IDs are not package-authoring aliases.
 
-This is a contracts-only boundary: existing demo plugins still use their
-normalized definitions, and the quickstart host and dev workflow are not part
-of this parser integration.
+The portable readers are used at real host boundaries, including the HTTP
+source, MF admission and private quickstart declaration discovery. The package
+itself does not depend on these consumers.
 
 The package also exports narrow types for source/catalog/loader/admission,
 factory/provider/cleanup, cancellation, clock, observation and safe diagnostics.
@@ -66,6 +66,6 @@ eight fixed field names or array indexes, never input keys or values.
 The package has no runtime or declaration dependencies; its types need no DOM or
 ambient types.
 
-See repository docs/contracts.md for the full API, provenance, intentional legacy
-divergences and next-phase author fixture. Packed consumer validation is local proof,
+See repository docs/contracts.md and docs/migration-v2.md for the full API and
+cutover guidance. Packed consumer validation is local proof,
 not registry availability, MF/browser/HTTP proof or production security certification.

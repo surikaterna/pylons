@@ -106,12 +106,14 @@ Documentation inputs retain the exact SHA and local plan/handoff distinction abo
 previous proposal restoration hashes/transforms remain intact.
 
 Owned Ghost-origin adaptations/new source retain MIT Copyright (c) Surikaterna,
-including package LICENSE. Zod is unmodified third-party MIT by Colin McDonnell;
+including package LICENSE. Historical .2 dependency Zod was unmodified
+third-party MIT by Colin McDonnell;
 dependency terms are retained independently, not relicensed as Surikaterna source.
 Builder schema decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` expressly replaces the
 observed source Zod4.5.4 pin with exact Zod3.25.76 via zod/v3 for neutral declaration
 closure. No ambient/DOM shim or skipLibCheck weakening. Installed Zod includes other
-subpaths, but only the selected v3 runtime/declarations participate in the facade.
+subpaths, but only the selected v3 runtime/declarations participated in the
+historical facade. The current checked readers do not depend on Zod.
 Changesets CLI2.29.7 is exact-pinned development-only; the initial minor changeset
 targets the new public package, which remains unpublished0.0.0. No version/publish run.
 

@@ -3,6 +3,7 @@
 Canonical issue armada-0wq76.2. This implementation is data schemas/parsers and
 declaration-only injected seams, **not a coordinator** or the proposed complete runtime.
 The PRD/ARB/future proposals and their restoration checks remain unchanged.
+Current wire and diagnostic changes are covered by the [v2 migration](migration-v2.md).
 
 ## Data API
 
@@ -129,7 +130,7 @@ and legacy helpers/subpaths remain in Ghost, untouched.
 | capabilities/dependency shapes | capabilityId/contractVersion and plugin/capability discriminated required edges; no version-range engine |
 | strict unexpected/nested fields | all canonical envelopes strict, missing/non-JSON values tested |
 | tenant descriptors/scope | host-owned routing, coherent v2 inventory/config/plan, zero-entry allowed; no mandatory tenant or opaque route substitute |
-| source displayName/routes/hidden/slot when drift | intentionally unsupported canonical envelope/nested legacy fields tested; route Zod values not serializable |
+| historical source displayName/routes/hidden/slot drift | intentionally unsupported canonical envelope/nested legacy fields tested; legacy route schema objects were not serializable |
 | source action predicate fixture versus schema when | neither predicate nor when is an envelope API; inert JSON metadata may describe host-specific data but does not execute predicates |
 | action dispatch/composition/theme/gallery/compatibility tests | not ported as runtime semantics; retained Ghost responsibilities, no accidental compatibility claim |
 

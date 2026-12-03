@@ -2,4 +2,4 @@
 "@pylons/contracts": patch
 ---
 
-Validate all scoped v1 contract inputs with dependency-free readers. Inventory, configuration and plan failures now return the first sanitized issue instead of a list; the wire fields and normalized data remain unchanged.
+Replace Zod with dependency-free contract readers. Invalid JSON has no issues; contract failures return the first sanitized issue instead of an issue list. The separate host-routed v2 changeset covers the breaking wire changes.

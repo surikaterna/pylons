@@ -1,9 +1,8 @@
 # Neutral lifecycle core — armada-0wq76.4
 
-New `@pylons/core` 0.0.0 ESM/declarations; initial MINOR changeset, no versioning,
-publication, Ghost adoption, registry consumer, PR or merge. Core depends only on
-exact `@pylons/contracts` 0.0.0. Existing contracts API/minor changeset and private
-feasibility implementations remain unchanged. This is not the .7 integration demo.
+`@pylons/core` 0.0.0 ESM/declarations; no versioning, publication or Ghost
+adoption. Core depends only on exact `@pylons/contracts` 0.0.0. For the later
+host-routed cutover, see [v2 migration](migration-v2.md) and [size evidence](size.md).
 
 ## API and authority
 

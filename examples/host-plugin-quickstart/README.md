@@ -266,6 +266,10 @@ first click, a previously loaded action, and a suspended tab where the expiry
 callback did not run. It checks in-place back/forward-cache return, cold
 explicit reload, revocation, expired response replay, unavailable/changed
 operator metadata, a hung catalog request, and role changes during the read.
+The host owns its v2 source snapshot and keeps ordinary finite grants, with no
+Core tenant or routing label. Dev tooling installed but disabled must not
+enter the ordinary client import graph. See the [v2 migration](../../docs/migration-v2.md)
+and [packed size evidence](../../docs/size.md).
 
 ## Source provenance
 

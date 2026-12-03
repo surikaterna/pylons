@@ -29,6 +29,11 @@ If4040 is occupied, leave the other listener untouched unless its owner authoriz
 stopping it. Automated checks use isolated loopback namespaces, not a port switch.
 Do not expose this synthetic loopback fixture to production/network users.
 
+Tenant selection belongs to this application: it binds each route to its own
+source, grant and runtime. Its HTTP producers emit v2 inventory/config; Core
+does not receive the application's tenant labels. Host diagnostics add those
+labels separately from runtime-local generation IDs.
+
 ## Try the browser
 
 Open the printed `/browser` URL while `bun run demo` is running:
@@ -42,7 +47,7 @@ Open the printed `/browser` URL while `bun run demo` is running:
 
 Plugin cards foreground actual plugin IDs and states for **All tenants (A + B)** by
 default. The native Lifecycle tenants filter can select the form tenant alone.
-Expand a card for definition version, extension, generation ID, host/tenant scope,
+Expand a card for definition version, extension, generation ID, host and tenant labels,
 and desired/applied revisions (`not applied` when absent). All retained generation
 snapshots are listed, without claiming any row is current. Capability names come
 from matching runtime contribution metadata (previously observed labels are retained

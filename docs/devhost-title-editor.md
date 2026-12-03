@@ -113,7 +113,7 @@ described in the [historical validation notes](validation.md). These
 are not general heap or leak tests. `PYLONS_CHROMIUM` may override
 `/usr/bin/chromium` for both dev proofs. The packed proof builds the unchanged baseline author
 sources and runs the normal install with no devhost reachable, including
-both invocation orders and the unchanged editor hash.
+both invocation orders and the [current fixed editor hash](size.md).
 
 ## Boundary and limits
 

@@ -5,7 +5,7 @@ Use `createBrowserLoader` from `@pylons/loader-mf/browser`, or
 `createServerLoader` from `@pylons/loader-mf/server` under **Bun 1.4.2** for
 server/CLI. There is deliberately no ambiguous root entrypoint. Both return the
 actual contracts `ArtifactLoader`: successful loads return reusable **factories**,
-never tenant activation instances. No core, UI, Ghost, Weaver or React dependency.
+never runtime activation instances. No core, UI, Ghost, Weaver or React dependency.
 
 ## Required options and admission
 
@@ -16,7 +16,7 @@ Limits are `timeoutMilliseconds`, `maximumBytes`, `maximumMappings`,
 `maximumMetadataCharacters`, and `maximumReservations`. The character limit covers
 serialized adapter configuration excluding the diagnostic port; activation
 configuration is not a loader input.
-The host/core separately bounds and authorizes tenant configuration and invocation.
+The host/Core separately bounds and authorizes configuration and invocation.
 
 Each `ArtifactMapping` pins the full canonical definition, exact binding, host,
 publisher ID, MF container, expose (such as `./factory`), named export (such as
@@ -92,10 +92,10 @@ cancellation leases. One cancelled caller cannot abort surviving callers. The
 last abandoned lease aborts owned transport/script work; late noncooperative
 completion cannot publish to that caller or cache a success. All acquired loader
 resources are cleaned. Already executed MF/plugin code is not undone or unloaded.
-Activations, mutable provider instances and their resources belong to the host's
-tenant **scope/generation**, not this module cache. Activate separately per tenant
-and pass principal/credential-reference/transaction per invocation. No tenant
-namespace or logger singleton switch is used.
+Activations, mutable provider instances and their resources belong to a runtime's
+local generation, not this module cache. An application routing different plans
+uses separate runtimes and passes principal/credential-reference/transaction per
+invocation. The adapter has no tenant namespace or logger singleton switch.
 
 Named export shape is checked **after evaluation**. Wrong exports return
 `invalid-factory`, not a false claim of zero execution. Admission/version conflict
