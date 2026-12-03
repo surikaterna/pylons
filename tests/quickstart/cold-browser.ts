@@ -1,11 +1,19 @@
 import assert from "node:assert/strict";
-import { realpath } from "node:fs/promises";
-import { resolve, sep } from "node:path";
+import { copyFile, readFile, realpath, writeFile } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { chromium, type Page } from "playwright-core";
-import { mfRelease } from "../../examples/host-plugin-quickstart/mf-release.js";
 import { serveEditor } from "../../examples/host-plugin-quickstart/serve.js";
 
+const mfRelease = {
+  artifactPath: "/artifacts/slugify-title.js",
+  container: "example_slugify_title",
+  digest: "f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a",
+};
 const canary = "globalThis.__titleArtifactEvaluated = true;";
+
+function coldRequests(origin: string) {
+  return [origin, new URL("editor.js", origin).href, new URL("catalog.json", origin).href];
+}
 
 function evaluated(page: Page, marker = mfRelease.container) {
   return page.evaluate((name) => Reflect.has(globalThis, name), marker);
@@ -41,7 +49,7 @@ async function verifyTitleAction(page: Page, origin: string) {
   const { requests, errors } = trace(page);
   const artifact = new URL(mfRelease.artifactPath, origin).href;
   const { action, title, role, result } = await exerciseEditor(page, origin);
-  const cold = [origin, new URL("editor.js", origin).href];
+  const cold = coldRequests(origin);
   assert.deepEqual(requests, cold);
   assert.equal(await evaluated(page), false);
 
@@ -68,9 +76,9 @@ async function verifyTitleAction(page: Page, origin: string) {
   await role.selectOption("local-reader");
   await action.click();
   await result.getByText(/Action denied/).waitFor();
-  assert.deepEqual(requests.slice(0, 3), [...cold, artifact]);
-  assert.equal(requests.length, 4);
-  assert.ok(requests[3]?.startsWith(`blob:${origin}`));
+  assert.deepEqual(requests.slice(0, 4), [...cold, artifact]);
+  assert.equal(requests.length, 5);
+  assert.ok(requests[4]?.startsWith(`blob:${origin}`));
   assert.deepEqual(errors, []);
   await page.getByText("Action diagnostics", { exact: true }).click();
   const lines = await page.locator("#diagnostics li").allTextContents();
@@ -94,7 +102,7 @@ async function verifyIntegrity(page: Page, origin: string) {
     .waitFor();
   assert.equal(await evaluated(page, "__titleArtifactEvaluated"), false);
   assert.equal(await evaluated(page), false);
-  assert.deepEqual(requests, [origin, new URL("editor.js", origin).href, artifact]);
+  assert.deepEqual(requests, [...coldRequests(origin), artifact]);
   assert.deepEqual(errors, []);
   // Deliberately bypass Pylons only here to prove the request/evaluation witness.
   await page.addScriptTag({ url: artifact });
@@ -106,7 +114,7 @@ async function verifyIntegrity(page: Page, origin: string) {
 async function verifyBundle(inputs: readonly string[]) {
   const root = await realpath(process.cwd());
   const sources = await Promise.all(inputs.map((path) => realpath(resolve(root, path))));
-  assert.ok(sources.every((path) => path.startsWith(`${root}${sep}`) && !/\/(?:author|vite|devhost)\//.test(path)));
+  assert.ok(sources.every((path) => path.startsWith(`${root}${sep}`) && !/\/(?:author|fixtures|install|vite|devhost)\//.test(path)));
   const entries = ["contracts/dist/index.js", "core/dist/index.js", "loader-mf/dist/browser.js"];
   for (const entry of entries) {
     assert.ok(sources.includes(resolve(root, "node_modules/@pylons", entry)), `Bundle did not use installed ${entry}`);
@@ -114,12 +122,47 @@ async function verifyBundle(inputs: readonly string[]) {
   console.log(JSON.stringify({ bundledFromPackedConsumer: entries, inputCount: sources.length }));
 }
 
-const artifact = process.argv[2];
-if (!artifact) throw new Error("Usage: bun tests/quickstart/cold-browser.ts /absolute/path/to/slugify-title.js");
-const { server, inputs } = await serveEditor(0, artifact);
+async function bundleHash(origin: URL) {
+  const response = await fetch(new URL("editor.js", origin));
+  assert.equal(response.status, 200);
+  const source = await response.text();
+  for (const value of [...Object.values(mfRelease), "@pylons-demo/title-tools", "slugify-title.generate", "Generate URL slug"]) {
+    assert.ok(!source.includes(value), `Bundled installation data: ${value}`);
+  }
+  return new Bun.CryptoHasher("sha256").update(source).digest("hex");
+}
+
+async function verifyRelocatedRelease(install: string, editorSha256: string) {
+  const from = mfRelease.artifactPath;
+  const to = "/artifacts/approved-release.js";
+  const operator = join(install, "operator.json");
+  const before = await readFile(operator, "utf8");
+  assert.ok(before.includes(from));
+  await copyFile(join(install, from), join(install, to));
+  await writeFile(operator, before.replace(from, to));
+  const { server } = await serveEditor(0, install);
+  try {
+    assert.equal(await bundleHash(server.url), editorSha256);
+    assert.equal((await fetch(new URL(from, server.url))).status, 404);
+    assert.equal((await fetch(new URL(to, server.url))).status, 200);
+    const catalog = await (await fetch(new URL("catalog.json", server.url))).text();
+    assert.ok(catalog.includes(to) && !catalog.includes(from));
+    console.log(JSON.stringify({ editorSha256, unchangedAfterDescriptorChange: true, unlistedOriginalRoute: 404, relocatedRoute: 200 }));
+  } finally {
+    await server.stop(true);
+    await writeFile(operator, before);
+  }
+}
+
+const install = process.argv[2];
+if (!install) throw new Error("Usage: bun tests/quickstart/cold-browser.ts /absolute/path/to/materialized-install");
+const { server, inputs } = await serveEditor(0, install);
 try {
   await verifyBundle(inputs);
   assert.equal((await fetch(new URL("unserved-control.js", server.url))).status, 404);
+  await verifyRelocatedRelease(install, await bundleHash(server.url));
+  // The already-running server must not reopen an approved path on demand.
+  await writeFile(join(install, mfRelease.artifactPath), canary);
   const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
   try {
     console.log(`Chromium ${browser.version()}`);

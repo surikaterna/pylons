@@ -3,6 +3,7 @@ import { createRuntime, createVersionOwnership, type InvocationAuthority } from 
 import type { Finding } from "./diagnostics.js";
 import { localClock, localContext } from "./fixture-context.js";
 import { localPlan, localPolicy, localSource, parseCatalog } from "./local-plan.js";
+import { browserTarget } from "./mf-release.js";
 import type { Approval } from "./operator-catalog.js";
 import { discoverTitleActions } from "./title-actions.js";
 import { sameDefinition, titleAction, titlePoint } from "./title-contract.js";
@@ -41,8 +42,7 @@ export async function openTitleHost(packageDocuments: readonly unknown[], approv
   let loadAttempts = 0;
   const runtime = createRuntime({
     context: localContext,
-    host: "browser",
-    hostContractVersion: "1",
+    ...browserTarget,
     source: localSource(plan, localContext),
     policy: localPolicy(approvals, localContext),
     supportedContributionKinds: kinds,

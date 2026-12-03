@@ -3,20 +3,22 @@ import { dispatchTitle } from "./dispatch.js";
 import { localSession } from "./fixture-context.js";
 import { openTitleHost } from "./host.js";
 import { localLoaderOptions } from "./mf-release.js";
-import { localApprovals, packages } from "./operator-catalog.js";
+import { catalogPath, composeCatalog } from "./operator-catalog.js";
 import type { TitleAction } from "./title-actions.js";
 import { titleAction } from "./title-contract.js";
 
 type Note = (text: string) => void;
 
-function connectHost(session: ReturnType<typeof localSession>, note: Note) {
+async function connectHost(session: ReturnType<typeof localSession>, note: Note) {
   const origin = location.origin;
-  const approvals = localApprovals(origin);
+  const response = await fetch(catalogPath, { redirect: "error", cache: "no-store" });
+  if (!response.ok) throw new Error("Could not read the installed title catalog");
+  const { packages, approvals, mappings, publishers } = await composeCatalog(origin, await response.json());
   return openTitleHost(packages, approvals, {
     authority: session.authority,
     didFind: ({ code, pluginId, contributionId }) => note([code, pluginId, contributionId].filter(Boolean).join(" · ")),
-    loader(definitions, sink) {
-      const loader = createBrowserLoader(localLoaderOptions(origin, definitions, approvals, sink));
+    loader(_definitions, sink) {
+      const loader = createBrowserLoader(localLoaderOptions(origin, mappings, publishers, sink));
       return {
         async load(request) {
           const {

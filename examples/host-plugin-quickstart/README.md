@@ -41,12 +41,46 @@ There is no save, state management, HMR or second action in this slice.
    context **before** `demand()` because demand can fetch/execute code. Core
    separately calls the fixture authority during `invoke()`, so a role change
    while waiting to load can still deny the call.
-4. [`operator-catalog.ts`](operator-catalog.ts) is approval data, not discovery
-   logic. [`mf-release.ts`](mf-release.ts) pins the same loopback origin, exact
-   container/expose/export and SHA-256 of one final script. The unchanged
-   `@pylons/loader-mf/browser` verifies bytes and evaluates the MF container
-   only on demand. The launcher refuses author bytes that differ from the pin.
-   In a deployment, approving new bytes is a separate operator decision.
+4. [`operator-catalog.ts`](operator-catalog.ts) joins installed declarations to
+   operator approvals. [`mf-release.ts`](mf-release.ts) translates each approved
+   browser release into its own single-script MF mapping. [`serve.ts`](serve.ts)
+   provides the metadata at `/catalog.json` independently of the editor bundle.
+   The unchanged `@pylons/loader-mf/browser` verifies bytes and evaluates the MF
+   container only on demand.
+
+## What installation and operator approval own
+
+The local launcher builds the example author's script and provisions a temporary
+directory. A materialized deployment can instead run
+`bun examples/host-plugin-quickstart/serve.ts /path/to/install` with the app and
+its installed Pylons dependencies, without webpack or author sources. Supply:
+
+| Path relative to install root | Owner and contents |
+| --- | --- |
+| [`installed.json`](install/installed.json) and `declarations/` | Installer lists exact `.package.json` basenames and copies the corresponding author declarations. Discovery reads only those JSON files, never package entries. |
+| [`operator.json`](install/operator.json) | Operator lists trusted publisher IDs and exact definition approvals. Approving the declaration-only owner requires `releases: []`. An installed plugin without an approval is not selected. |
+| `artifacts/` | Installer copies the final JS files. A file's presence does not authorize or expose it. Only paths in validated operator releases are served. |
+
+Review the portable declaration and pin its SHA-256 over UTF-8
+`JSON.stringify(parsePluginPackage(manifest).data)` (use the successful parse
+from the pinned `@pylons/contracts`), not over raw manifest text. This rejects
+changed definitions even if their package name and version did not change.
+For each executable release, independently approve the browser target and
+host contract version, declared extension and demand capability, artifact key
+and version, exact `/artifacts/<basename>.js` route, file SHA-256, publisher,
+and MF container/expose/export. The artifact version is the operator's release
+pin; the definition version comes from the declaration. No approval is generated
+by the build. Use `sha256sum` on the built script to confirm its bytes before
+approving it. This private profile accepts up to four same-origin, single-script
+mappings, with no duplicate selected extensions, artifact routes or containers.
+
+The install root and operator file are controlled by the local operator; the
+publisher ID is a local trust label, not a signature. The server rejects
+malformed or mismatched approval rows, missing or changed approved files, and
+symlinked install entries before listening. It serves a startup snapshot of
+metadata and checked artifact bytes rather than reading arbitrary paths per
+request. Stage changes separately and restart to apply them; this is not a
+production installer, signed registry or live catalog.
 
 ## What the action author writes
 
@@ -83,12 +117,16 @@ loopback-only network namespace; neither Vite nor devhost runs in or is
 reachable from the proof. Other sessions are not stopped. The harness cleans
 its scratch after the run. This proves local packing, not registry availability.
 
-Discovery and a denied click show only the document and app bundle requests:
-zero loader calls and no MF container global. A keyboard invocation then makes
-one artifact HTTP request plus the loader's verified local blob script
+Discovery and a denied click show only the document, app bundle and JSON catalog
+requests: zero loader calls and no MF container global. A keyboard invocation
+then makes one artifact HTTP request plus the loader's verified local blob script
 evaluation. A second page substitutes a harmless canary at the artifact URL:
 Pylons reports `integrity-mismatch` and never evaluates it. An explicit
 test-only script injection then evaluates the canary, proving the witness works.
+The packed test also restarts with a relocated approved route for the same
+script: bundle hashes agree, the new route works, and the original file is not
+served even though it remains in `artifacts/`. Overwriting the artifact on disk
+does not affect the original server's verified in-memory snapshot.
 Tests also exercise route ambiguity, the per-call role change, v1 payloads and
 invalid typed-handler results.
 

@@ -6,10 +6,13 @@ import { factory } from "../../examples/host-plugin-quickstart/author/slugify-ti
 import { dispatchTitle } from "../../examples/host-plugin-quickstart/dispatch.js";
 import { localContext, localSession } from "../../examples/host-plugin-quickstart/fixture-context.js";
 import slugifyTitle from "../../examples/host-plugin-quickstart/fixtures/slugify-title.package.json" with { type: "json" };
+import titleTools from "../../examples/host-plugin-quickstart/fixtures/title-tools.package.json" with { type: "json" };
 import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
-import { localApprovals, packages } from "../../examples/host-plugin-quickstart/operator-catalog.js";
+import operator from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };
+import { composeCatalog } from "../../examples/host-plugin-quickstart/operator-catalog.js";
 
-const approvals = localApprovals("http://127.0.0.1:8080");
+const packages = [titleTools, slugifyTitle];
+const { approvals } = await composeCatalog("http://127.0.0.1:8080", { packages, operator });
 
 test("the pre-demand and per-call checks independently reject a denied role", async () => {
   let subject = "local-reader";

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { buildAuthor } from "../../examples/host-plugin-quickstart/build-author.js";
+import { materializeInstall } from "../../examples/host-plugin-quickstart/materialize-install.js";
 import { capture } from "../../scripts/pack-check.js";
 import { run } from "../../scripts/process.js";
 
@@ -49,18 +50,17 @@ async function copyApp(cwd: string) {
   await mkdir(app, { recursive: true });
   await mkdir(tests, { recursive: true });
   for (const file of await readdir(join(root, example), { withFileTypes: true })) {
-    if (!file.isFile() || !/\.(ts|html)$/.test(file.name) || ["run.ts", "build-author.ts"].includes(file.name)) continue;
+    if (!file.isFile() || !/\.(ts|html)$/.test(file.name) || ["run.ts", "build-author.ts", "materialize-install.ts"].includes(file.name)) continue;
     await copyFile(join(root, example, file.name), join(app, file.name));
   }
-  await cp(join(root, example, "fixtures"), join(app, "fixtures"), { recursive: true });
   await copyFile(join(root, "tests/quickstart/cold-browser.ts"), join(tests, "cold-browser.ts"));
 }
 
 if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
 const cwd = await mkdtemp("/tmp/opencode/pylons-packed-title-");
 try {
-  const artifact = await buildAuthor(cwd);
-  await rm(join(cwd, "author-stage"), { recursive: true });
+  const install = await materializeInstall(cwd, await buildAuthor(cwd));
+  await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(cwd, directory), { recursive: true })));
   await installPacked(cwd);
   await copyApp(cwd);
   // Only this consumer's loopback exists; other sessions' Vite/devhost are not reachable.
@@ -74,7 +74,7 @@ try {
       "packed-title-editor",
       process.execPath,
       "tests/quickstart/cold-browser.ts",
-      artifact,
+      install,
     ],
     cwd,
   );
