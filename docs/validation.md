@@ -3,8 +3,12 @@
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
 unit gates cover discovery, authorization and invocation boundaries.
-After `bun run typecheck`, `bun run test:quickstart:packed` runs the focused
-Chromium cold/denied/authorized trace against a clean tarball consumer.
+After `bun run typecheck`, `bun run typecheck:quickstart:author` checks both
+actual author entries and their negative type fixtures, `bun test tests/quickstart`
+checks the focused integration boundaries, and `bun run test:quickstart:packed`
+runs the focused Chromium traces against a clean tarball consumer. The packed
+test compares the same raw editor bundle before and after the second action
+is installed and approved, then checks isolation in both invocation orders.
 `bun run test:e2e` also ends with this proof. It requires system Chromium,
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run). There is no new workspace or

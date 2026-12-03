@@ -1,4 +1,4 @@
-# Title editor: discover and run a title action
+# Title editor: install and run independent title actions
 
 From the Pylons repository root:
 
@@ -21,7 +21,7 @@ binding (URL and digest). Stop the server with Ctrl+C.
 The role selector is a local fixture, not authentication or a production
 authorization service. MF code runs in the app's browser realm, not a sandbox.
 The local plan has a one-minute validity window; reload to start a new session.
-There is no save, state management, HMR or second action in this slice.
+There is no save, state management or HMR.
 
 ## What the app owns
 
@@ -82,6 +82,80 @@ metadata and checked artifact bytes rather than reading arbitrary paths per
 request. Stage changes separately and restart to apply them; this is not a
 production installer, signed registry or live catalog.
 
+### Walkthrough: add “Convert to title case” without changing the app
+
+After the setup above, materialize the original slug-only install (stop the
+first quickstart server if it is still running):
+
+```sh
+example=examples/host-plugin-quickstart
+demo=$(mktemp -d /tmp/opencode/pylons-two-actions.XXXXXX)
+bun -e '
+  import { buildAuthor } from "./examples/host-plugin-quickstart/build-author.ts";
+  import { materializeInstall } from "./examples/host-plugin-quickstart/materialize-install.ts";
+  const scratch = Bun.argv[1];
+  console.log(await materializeInstall(scratch, await buildAuthor(scratch)));
+' -- "$demo"
+bun "$example/serve.ts" "$demo/install"
+```
+
+In the browser, open **Title actions** and verify that **Generate URL slug**
+is the only button. Enter `hello WORLD` and run it: the result is `hello-world`.
+To compare the editor bytes, use the printed URL in a second terminal
+(`curl -fsS http://127.0.0.1:PORT/editor.js | sha256sum`). Stop the server
+before updating the install directory.
+
+The second author supplies a [private package declaration](author/title-case/title-case.package.json)
+for `@pylons-demo/title-case@1.0.0` and a [typed handler](author/title-case/handler.ts).
+Build and inspect the release before installation:
+
+```sh
+bun run typecheck:quickstart:author
+bun "$example/tools/build-remote.ts" "$example/author/title-case/handler.ts" \
+  "$demo/title-case-release" title-case.js example_title_case
+sha256sum "$demo/title-case-release/title-case.js"
+# 7c966ecf6b6ac638cd2414bf4cd6d4e1f077d92c02f2ac95c05bd7d30dd8a469
+```
+
+The build produces one browser MF script, not an operator approval. Compare
+its digest and the parsed declaration digest against the reviewed
+[`operator.json`](install-with-title-case/operator.json) before deploying.
+Stage a copy of the install, then add only the artifact, declaration, and
+updated installation list:
+
+```sh
+cp -R "$demo/install" "$demo/install-with-title-case"
+next="$demo/install-with-title-case"
+cp "$demo/title-case-release/title-case.js" "$next/artifacts/"
+cp "$example/author/title-case/title-case.package.json" "$next/declarations/"
+cp "$example/install-with-title-case/installed.json" "$next/"
+```
+
+If you serve `$next` now, title case still does not appear and the server
+returns 404 for its executable URL. Stop that server before the next step.
+Once the operator approves, install the new approval file and start the same
+server against the updated directory:
+
+```sh
+cp "$example/install-with-title-case/operator.json" "$next/"
+bun "$example/serve.ts" "$next"
+```
+
+Open the new URL and check `editor.js` again: its SHA-256 is unchanged within
+this install comparison. A workspace bundle and a packed-consumer bundle do
+not have to share a hash.
+Enter `hello WORLD`. **Convert to title case** produces `Hello World`;
+**Generate URL slug** produces `hello-world`. Neither changes the title field.
+Use **Read only** to see either action denied, then try **Editor**. Stop the
+server when finished; the temporary `$demo` directory may be removed.
+
+“Data-only install” refers to the host deployment step: each external author
+still writes and builds new executable code, but the operator adds only the
+immutable built artifact, its declaration, and exact approval to the existing
+host. Neither the host source nor the browser bundle needs an edit. Serving a
+materialized install needs Bun and the app's Pylons dependencies, not Vite,
+webpack, or author sources.
+
 ## What the action author writes
 
 Open [`author/slugify-title/handler.ts`](author/slugify-title/handler.ts) in a
@@ -93,6 +167,13 @@ and handles registration, cleanup and runtime guards. `factory` is an ordinary
 named ESM export containing a Pylons factory object. The MF producer uses that
 same export; it does not generate a different handler. A future ESM producer
 can load it directly; no Vite or devhost is used here.
+
+The second author uses the same adapter and v2 predicates, but does not import
+the slug author. Its example algorithm trims the text, lowercases it, and
+capitalizes letters that start a whitespace-separated word; it is not an
+editorial style guide. Blank or case-expanded output outside the contract
+returns invalid input. The strict author project checks the actual named
+factory and rejects both v1 record input and record output for this handler.
 
 ## Reproduce the packed browser trace
 
@@ -106,7 +187,7 @@ bun test tests/quickstart
 bun run test:quickstart:packed
 ```
 
-This builds the independent single-script remote, packs contracts/core/loader
+This builds both independent single-script remotes, packs contracts/core/loader
 from their compiled outputs, and installs those three tarballs and the pinned
 test driver in a fresh consumer. It checks each installed entry against its
 tarball, and asserts the exact entries appear in the actual app bundle. All
@@ -123,7 +204,16 @@ then makes one artifact HTTP request plus the loader's verified local blob scrip
 evaluation. A second page substitutes a harmless canary at the artifact URL:
 Pylons reports `integrity-mismatch` and never evaluates it. An explicit
 test-only script injection then evaluates the canary, proving the witness works.
-The packed test also restarts with a relocated approved route for the same
+The packed test restarts the same host as the second declaration and script
+are staged, then approved. The slug-only, staged-but-unapproved, and fully
+approved installs all serve the same raw editor SHA-256. Fresh Chromium
+contexts click in both orders; after the first authorized click, only the
+selected artifact is requested and its MF global created. Denial makes no
+artifact requests and creates neither global. Focused integration tests use
+the second declaration to check missing owner, duplicate action IDs, and
+mismatched approvals or colliding routes/containers.
+
+The original slug trace also restarts with a relocated approved route for the same
 script: bundle hashes agree, the new route works, and the original file is not
 served even though it remains in `artifacts/`. Overwriting the artifact on disk
 does not affect the original server's verified in-memory snapshot.
@@ -151,4 +241,7 @@ The paths below are under `examples/external-client/author/` in the candidate.
 | `slugify-title/guards.mjs` | `295999e603322c9f69d68b0225ebfc2836b00aa0888de54336b4d3a72a795a1e` | Guard semantics, no source scanner or generated guards; predicates provide both editor types and runtime checks. |
 | `build.mjs` | `48b043c18ed7a7a3975d8a890b7836daa559525c2e20bfc10acf1cde5b386bd9` | Pinned Bun/webpack browser-only single-script MF build; verifies final approved bytes. |
 
-No materialized author package, new dependency or public author API is needed.
+Title-case source and its declaration were written for this quickstart; no
+external candidate title-case code was copied. The release tool uses the already
+pinned Bun and webpack. No new dependency, public author API, or npm package
+publication is needed.
