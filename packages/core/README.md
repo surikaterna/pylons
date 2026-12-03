@@ -15,6 +15,18 @@ security startup capability requirements. No permissive policy or clock default.
 request credentials; each invocation supplies its own context. Opaque versions
 and revisions use equality, not semver ranges or lexical ordering.
 
+For trusted local debugging only, explicitly import `createLocalDebugRuntime`
+from `@pylons/core/local-debug`. Supply one locally constructed plan (a revision
+and plugin definitions, operator bindings and config values), an explicit local
+admission policy, and a host-owned `Cancellation`. The host must cancel that
+lifetime when its frame retires or its role/grant is revoked. Cancellation closes
+the runtime, discards pending invocation results, and cannot be undone by
+`refresh()`; recovery requires a new explicitly created frame. Only provider
+execution has no timer in this mode. Admission, per-call authority, loading,
+activation and cleanup remain bounded. There is no `PlanSource` in this entry:
+never use it to translate a wire plan or override remote validity. Do not select
+it for ordinary runtimes.
+
 This is trusted in-process coordination, not a sandbox, unload guarantee,
 distributed transaction, source resolver or action dispatcher. Noncooperative
 plugin promises cannot be killed. Local packaging is not registry publication.

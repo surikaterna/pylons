@@ -14,14 +14,18 @@ const packages = [
   { name: "core", specifier: "@pylons/core", entry: "index" },
   { name: "loader-mf", specifier: "@pylons/loader-mf/browser", entry: "browser" },
 ];
+const devTools = { "es-module-lexer": "2.3.2", vite: "5.4.21" };
 
-async function installPacked(cwd: string) {
+function packedDependencies() {
   const dependencies: Record<string, string> = { "playwright-core": "1.63.0" };
-  await mkdir(join(cwd, "tarballs"));
   for (const { name } of packages) {
-    capture([process.execPath, "pm", "pack", "--destination", join(cwd, "tarballs")], join(root, "packages", name));
     dependencies[`@pylons/${name}`] = `./tarballs/pylons-${name}-0.0.0.tgz`;
   }
+  return dependencies;
+}
+
+async function installPacked(cwd: string, withDev: boolean) {
+  const dependencies = packedDependencies();
   await writeFile(
     join(cwd, "package.json"),
     JSON.stringify({
@@ -29,10 +33,25 @@ async function installPacked(cwd: string) {
       private: true,
       type: "module",
       dependencies,
+      ...(withDev ? { devDependencies: devTools } : {}),
       overrides: { "@pylons/contracts": dependencies["@pylons/contracts"] },
     }),
   );
   run([process.execPath, "install", "--ignore-scripts"], cwd);
+  for (const [name, version] of Object.entries(devTools)) {
+    const manifest = Bun.file(join(cwd, "node_modules", name, "package.json"));
+    assert.equal(await manifest.exists(), withDev, `Expected ${name} presence: ${withDev}`);
+    if (withDev) {
+      const installed: unknown = await manifest.json();
+      assert.ok(installed && typeof installed === "object" && "version" in installed);
+      assert.equal(installed.version, version);
+    }
+  }
+  console.log(JSON.stringify({ devTooling: withDev ? devTools : "absent", devLauncherEnabled: false }));
+  await verifyPacked(cwd, dependencies);
+}
+
+async function verifyPacked(cwd: string, dependencies: Readonly<Record<string, string>>) {
   for (const { name, specifier, entry } of packages) {
     const tarball = dependencies[`@pylons/${name}`] ?? "";
     const expected = join(cwd, "node_modules/@pylons", name, "dist", `${entry}.js`);
@@ -54,9 +73,16 @@ async function copyApp(cwd: string) {
     if (!file.isFile() || !/\.(ts|html)$/.test(file.name) || ["run.ts", "build-author.ts", "materialize-install.ts"].includes(file.name)) continue;
     await copyFile(join(root, example, file.name), join(app, file.name));
   }
-  for (const name of ["cold-browser.ts", "install-browser.ts"]) {
+  for (const name of ["bundle-inputs.ts", "cold-browser.ts", "install-browser.ts"]) {
     await copyFile(join(root, "tests/quickstart", name), join(tests, name));
   }
+}
+
+async function compareInstalls(cwd: string, install: string, update: string, withDev: boolean) {
+  const mode = withDev ? "with-dev-disabled" : "without-dev";
+  const comparison = join(cwd, `${mode}-slug-first`);
+  await cp(install, comparison, { recursive: true });
+  runBrowser(cwd, "install-browser.ts", comparison, update, join(cwd, `${mode}-title-case-first`));
 }
 
 async function stageUpdate(cwd: string) {
@@ -95,13 +121,20 @@ const cwd = await mkdtemp("/tmp/opencode/pylons-packed-title-");
 try {
   const install = await materializeInstall(cwd, await buildAuthor(cwd));
   await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(cwd, directory), { recursive: true })));
-  const comparison = join(cwd, "comparison");
-  await cp(install, comparison, { recursive: true });
   const update = await stageUpdate(cwd);
-  await installPacked(cwd);
+  await mkdir(join(cwd, "tarballs"));
+  for (const { name } of packages) {
+    capture([process.execPath, "pm", "pack", "--destination", join(cwd, "tarballs")], join(root, "packages", name));
+  }
+  await installPacked(cwd, false);
   await copyApp(cwd);
-  runBrowser(cwd, "install-browser.ts", comparison, update);
-  runBrowser(cwd, "cold-browser.ts", install);
+  await compareInstalls(cwd, install, update, false);
+  const cold = join(cwd, "cold");
+  await cp(install, cold, { recursive: true });
+  runBrowser(cwd, "cold-browser.ts", cold);
+  await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
+  await installPacked(cwd, true);
+  await compareInstalls(cwd, install, update, true);
 } finally {
   await rm(cwd, { recursive: true, force: true });
 }

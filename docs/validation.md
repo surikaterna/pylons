@@ -34,12 +34,56 @@ unit gates cover discovery, authorization and invocation boundaries.
 After `bun run typecheck`, `bun run typecheck:quickstart:author` checks both
 actual author entries and their negative type fixtures, `bun test tests/quickstart`
 checks the focused integration boundaries, and `bun run test:quickstart:packed`
-runs the focused Chromium traces against a clean tarball consumer. The packed
-test compares the same raw editor bundle before and after the second action
-is installed and approved, then checks isolation in both invocation orders.
+runs the focused Chromium traces against an isolated tarball consumer. For a
+fixed Core build, it checks the raw editor pin for either plugin installed first,
+the second staged but unapproved, and both approved. It invokes both actions in
+both orders. It repeats the matrix with pinned Vite and es-module-lexer
+installed and the dev editor source present, but without running the dev launcher.
+Both configurations check the normal input closure and disabled dev routes.
 `bun run test:e2e` also ends with this proof. It requires system Chromium,
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
+
+### Packed editor baseline (armada-cslp8)
+
+The prior editor pin at `fb48e4b` is historical; an intentional change
+to shipped Core can change the editor build. The new pin is for the local-frame
+Core candidate with reentrancy-safe revocation at base
+`fb48e4b2748acf90d39aacef26b547d674f181a3` (packed `@pylons/core` tarball SHA-256
+`4784088eb378c9610d7b4f3485522d4f85de043056e059fb52974a907ebe1edb`).
+Neither install state nor tooling presence chooses the expected hash at runtime.
+
+Two independent builds per revision compiled Contracts, Core and the MF loader
+with TypeScript 5.9.3, packed them with Bun 1.4.2, and fetched `/editor.js` from
+the normal server in fresh tarball consumers. Both repeats matched per revision.
+Compression is measured with `gzip -n -9 -c` and `brotli -q 11 -c`, not served by
+the example. SHA-256 values are for the exact bytes in each row.
+
+| Output | Prior bytes / SHA-256 | Candidate bytes / SHA-256 | Delta |
+| --- | --- | --- | --- |
+| Raw | 367688 / `3d993ab3ffe4fbbbc1ce6b3e105aedca12747e43bd884974d50bb3db7f8f2780` | 369080 / `d4a6ba5840cac24256f0e9d4a2e8b64cc3cd107226e6855ad96268907ffd49da` | +1392 (0.379%) |
+| Gzip | 70698 / `1c196059c55830468b9d19168fad27cf7f0db5f5ea22f44570028c4ded40b312` | 71081 / `db7e0cf257296e0c1869758f4cb916b0cd638e15438abcd3f3c54a20b85d14e2` | +383 (0.542%) |
+| Brotli | 60175 / `0ec879388f46e8ede2063fc126d9f668336514e1fb553508ea272ca4d2260b37` | 60435 / `9f39427f60a30858555a5abf18ff9d0c747286f218c4e8194f5fb255fe38cc2c` | +260 (0.432%) |
+
+All editor builds selected the same 108 inputs. Compared to `fb48e4b`, only
+shared Core modules changed bytes in the bundle: coordinator +449, eventemitter
++61, generation +482, invocation-operation +35, invocation −4, observation +18,
+reconciliation −131, refresh +93, runtime +428, and selection −39. Compared to the
+superseded audit candidate
+(`8ceb6707228b9121b787ec5bb25f9ae9ec4da97e9d19c0a0d920ecb3ade6c9fa`),
+the reentrancy guards added 957 raw, 225 gzip, and 150 Brotli bytes. The raw delta
+is in coordinator (+442), eventemitter (+61), generation (+436), and observation
+(+18). Local shutdown defers cleanup, not revocation; the ordinary
+shutdown cleanup path is unchanged. The normal entry still uses the source plan
+and expiry timer, bounded policy and authority, and a finite provider deadline.
+No local Core entry/plan, dev editor, Vite, or author artifact was bundled.
+No editor-size threshold was relaxed; the separate 16384-byte MF artifact cap
+is unchanged. Both builds reproduced the already approved plugin releases:
+
+- slugify-title: 6275 bytes, `f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a`
+- title-case: 6310 bytes, `7c966ecf6b6ac638cd2414bf4cd6d4e1f077d92c02f2ac95c05bd7d30dd8a469`
+
+### Devhost and foundation gates
 
 The opt-in [devhost](devhost.md) adds one private workspace. Root lint and
 typecheck cover it, and root E2E invokes `bun run test:devhost:e2e` for standalone

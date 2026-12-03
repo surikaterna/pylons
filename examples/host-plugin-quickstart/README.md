@@ -179,10 +179,12 @@ bun examples/host-plugin-quickstart/dev/run.ts
 ```
 
 Open the printed **Title editor** URL and edit the printed scratch file.
-The dev page shows the fixed one-hour grant and two-minute inspection
-budget. The [debug walkthrough](../../docs/devhost-title-editor.md) explains
-renewal and re-arming after expiry or timeout. With the same scratch setup,
-reproduce the browser controls and elapsed-time probe:
+Pause inside the original handler without an action deadline or a grant to
+renew. Resume for the result, or choose **Cancel title action** while it is
+pending; the editor never retries it for you. The
+[debug walkthrough](../../docs/devhost-title-editor.md) explains re-arming
+after a frame changes and why startup and activation remain bounded. With
+the same scratch setup, reproduce the browser controls and elapsed-time probe:
 
 ```sh
 bun run test:quickstart:dev-browser

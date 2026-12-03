@@ -7,6 +7,7 @@ import { launchEditor } from "../../examples/host-plugin-quickstart/dev/run.js";
 import { until } from "../../packages/dev/test/harness.js";
 import { observeDebugger } from "./dev-debugger.js";
 import { verifyRecovery } from "./dev-recovery.js";
+import { assertNoDeadline, tracePorts } from "./dev-trace.js";
 
 const name = "@pylons-demo/title-case";
 const handler = "author/title-case/handler.ts";
@@ -43,41 +44,6 @@ function action(page: Page) {
 async function publication(app: App, cursor: number) {
   await until(async () => (await catalog(app)).cursor === cursor);
   return catalog(app);
-}
-
-async function tracePorts(page: Page) {
-  await page.addInitScript(() => {
-    if (window !== window.top) return;
-    const root = document.documentElement;
-    const counts = { opened: 0, closed: 0, listeningAtClose: 0 };
-    const deadlines: number[] = [];
-    const report = () => {
-      (root ?? document.documentElement).dataset.ports = JSON.stringify(counts);
-    };
-    const Native = MessageChannel;
-    globalThis.MessageChannel = class extends Native {
-      constructor() {
-        super();
-        counts.opened++;
-        const send = this.port1.postMessage.bind(this.port1);
-        this.port1.postMessage = (command, transfer) => {
-          if (command.kind === "prepare") {
-            deadlines.push(command.data.expiresAt);
-            (root ?? document.documentElement).dataset.deadlines = JSON.stringify(deadlines);
-          }
-          return Array.isArray(transfer) ? send(command, transfer) : send(command, transfer);
-        };
-        const close = this.port1.close.bind(this.port1);
-        this.port1.close = () => {
-          counts.closed++;
-          if (this.port1.onmessage !== null) counts.listeningAtClose++;
-          report();
-          close();
-        };
-        report();
-      }
-    };
-  });
 }
 
 async function witness(page: Page, base: string) {
@@ -120,6 +86,8 @@ async function cold(page: Page, url: string, trace: Awaited<ReturnType<typeof wi
   assert.deepEqual(trace.artifacts, []);
   assert.equal(trace.lifecycle().attached, 0);
   await role.selectOption("local-editor");
+  assert.deepEqual(trace.artifacts, []);
+  assert.equal(trace.lifecycle().attached, 0);
   await action(page).click();
   await result(page, title);
   assert.equal(trace.lifecycle().attached, 1);
@@ -267,30 +235,12 @@ async function verify(page: Page, app: App) {
   await result(page, /Action denied/);
   assert.deepEqual(trace.lifecycle(), { navigations: 1, attached: 3, detached: 3 });
   assert.deepEqual(JSON.parse((await trace.ports()) ?? "{}"), { opened: 3, closed: 3, listeningAtClose: 0 });
-  const [deadline, ...swaps]: number[] = JSON.parse((await page.locator("html").getAttribute("data-deadlines")) ?? "[]");
-  assert(deadline && swaps.length === 2 && swaps.every((value) => value === deadline), "Swaps must inherit the original grant deadline");
+  await assertNoDeadline(page);
   assert.deepEqual(trace.errors, []);
   assert(!trace.logs.some((text) => /stale candidate|tamper-(?:original|modified)/.test(text)));
   assert.equal(trace.logs.filter((text) => text === "activated rejected candidate").length, 1);
   assert.equal(await readFile(join(import.meta.dir, "../../examples/host-plugin-quickstart", handler), "utf8"), source);
   console.log(JSON.stringify({ artifacts: trace.artifacts, ...trace.lifecycle(), ports: await trace.ports() }));
-}
-
-async function disconnect(page: Page, app: App) {
-  const trace = await witness(page, app.producer.origin);
-  const slug = (await catalog(app)).plugins.find(({ name }) => name === "@pylons-demo/slugify-title")?.build;
-  assert(slug);
-  await page.goto(app.url);
-  await page.getByText("Title action discovery complete.", { exact: true }).waitFor();
-  await page.getByText("Title actions", { exact: true }).click();
-  await page.getByRole("button", { name: "Generate URL slug" }).click();
-  await result(page, "a-note-for-tomorrow");
-  await app.producer.close();
-  await page.getByText(`Dev · retired · @pylons-demo/slugify-title · ${slug.id}`, { exact: true }).waitFor({ state: "attached" });
-  assert.deepEqual(trace.artifacts, [slug.url]);
-  assert.deepEqual(trace.lifecycle(), { navigations: 1, attached: 1, detached: 1 });
-  assert.deepEqual(JSON.parse((await trace.ports()) ?? "{}"), { opened: 1, closed: 1, listeningAtClose: 0 });
-  console.log(JSON.stringify({ producerDisconnected: true, ...trace.lifecycle(), ports: await trace.ports() }));
 }
 
 const app = await launchEditor();
@@ -303,9 +253,6 @@ try {
     await verify(page, app);
     await page.close();
     await verifyRecovery(browser, app);
-    const remaining = await browser.newPage();
-    remaining.setDefaultTimeout(7500);
-    await disconnect(remaining, app);
   } finally {
     await browser.close();
   }

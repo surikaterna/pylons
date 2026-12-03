@@ -12,11 +12,12 @@ import type {
 import { ActivationFlight } from "./activationflight.js";
 import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
+import type { EvaluateSelection } from "./candidate.js";
 import type { Observation } from "./observation.js";
 import { ProvisionalProviders } from "./providerregistry.js";
 import { OwnedResources } from "./resourceownership.js";
 import type { Selection } from "./selection.js";
-import type { CoreFailure, RuntimeOptions } from "./types.js";
+import type { CoreFailure, RuntimeServices } from "./types.js";
 
 export interface GenerationHooks {
   current(generation: Generation): boolean;
@@ -39,12 +40,14 @@ export class Generation {
   appliedRevision: string | undefined;
   replacing = false;
   readonly lifetime = new CancellationSource();
+  private transitionId = 0;
 
   constructor(
     public selection: Selection,
     generationId: string,
-    private readonly options: RuntimeOptions,
+    private readonly options: RuntimeServices,
     private readonly observation: Observation,
+    public evaluate: EvaluateSelection,
     private readonly hooks: GenerationHooks,
   ) {
     this.state = selection.state;
@@ -59,7 +62,7 @@ export class Generation {
     this.providers = new ProvisionalProviders(selection.extension?.provides ?? [], this.descriptor, observation);
     this.resources = new OwnedResources(options.clock, options.bounds.cleanup, () => {
       observation.diagnose("cleanup-failed");
-      this.setState(this.state, "cleanup-failed");
+      this.transition(this.state, "cleanup-failed");
     });
   }
 
@@ -77,9 +80,20 @@ export class Generation {
   }
 
   setState(state: RuntimeState, failureCode?: RuntimeSnapshot["failureCode"]): void {
+    if (!this.closed && this.hooks.current(this)) this.transition(state, failureCode);
+  }
+
+  markExpired(): void {
+    this.transition("denied", "expired");
+  }
+
+  private transition(state: RuntimeState, failureCode?: RuntimeSnapshot["failureCode"]): void {
+    const id = ++this.transitionId;
+    const terminal = this.closed;
     this.state = state;
     this.failureCode = failureCode;
-    this.observation.emit({ kind: "state-changed", snapshot: this.snapshot() });
+    // An observer or an earlier subscriber can supersede this transition synchronously.
+    this.observation.emit({ kind: "state-changed", snapshot: this.snapshot() }, () => id === this.transitionId && (terminal || this.hooks.current(this)));
   }
 
   ready(): boolean {
@@ -99,11 +113,10 @@ export class Generation {
       selection: this.selection.installation,
       definition: this.selection.definition,
       host: this.options.host,
-      validity: this.validity,
       ...(this.selection.extension ? { extension: this.selection.extension } : {}),
       ...(this.selection.binding ? { binding: this.selection.binding } : {}),
     };
-    const decision = await bounded(() => this.options.policy.evaluate(request), this.options.clock, this.options.bounds.policy, this.lifetime);
+    const decision = await bounded(() => this.evaluate(request), this.options.clock, this.options.bounds.policy, this.lifetime);
     const allowed =
       decision.kind === "value" && decision.value.kind === "allow" && this.hooks.current(this) && !this.closed && (replacement || !this.replacing);
     if (!allowed && !this.closed) {
@@ -112,8 +125,6 @@ export class Generation {
     }
     return allowed;
   }
-
-  validity = { freshUntil: 0, authorizedUntil: 0 };
 
   demand(cancellation: Cancellation, startup = false): Promise<Result<undefined, CoreFailure>> {
     if (this.ready()) return this.demandReady();
@@ -207,12 +218,13 @@ export class Generation {
     return { success: false, error: { code: outcome } };
   }
 
-  close(state: RuntimeState = "stopped"): Promise<boolean> {
+  close(state: RuntimeState = "stopped", deferCleanup = false): Promise<boolean> {
+    const id = ++this.transitionId;
     this.closed = true;
     this.lifetime.cancel();
     this.providers.close();
     this.flight?.close();
-    this.setState(state);
-    return this.resources.close();
+    if (id === this.transitionId) this.transition(state);
+    return deferCleanup ? Promise.resolve().then(() => this.resources.close()) : this.resources.close();
   }
 }

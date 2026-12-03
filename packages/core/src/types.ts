@@ -76,6 +76,10 @@ export interface RuntimeOptions {
   readonly versionOwnership: VersionOwnership;
 }
 
+export type RuntimeServices = Omit<RuntimeOptions, "source" | "policy" | "bounds"> & {
+  readonly bounds: Omit<Bounds, "source" | "invocation">;
+};
+
 export interface CoreFailure {
   readonly code: "closed" | "cancelled" | "timeout" | "invalid-plan" | "unavailable" | "blocked" | "restart-required" | "provider-not-ready";
 }

@@ -1,17 +1,18 @@
 import type { Cancellation, Capability, InvocationContext, InvocationFailure, JsonValue, Provider, Result } from "@pylons/contracts";
 import { CancellationSource } from "./cancellation.js";
 import { invocationOperation } from "./invocation-operation.js";
-import type { RuntimeOptions } from "./types.js";
+import type { RuntimeServices } from "./types.js";
 
 export interface InvocationGuard {
   readonly cancellations: readonly Cancellation[];
+  readonly providerTimeout: number | undefined;
   ready(): boolean;
   admit(): Promise<boolean>;
   provider(): Provider | undefined;
 }
 
 export async function guardedInvoke(
-  options: RuntimeOptions,
+  options: RuntimeServices,
   capability: Capability,
   input: JsonValue,
   request: InvocationContext,
@@ -26,7 +27,7 @@ export async function guardedInvoke(
 }
 
 async function invoke(
-  options: RuntimeOptions,
+  options: RuntimeServices,
   capability: Capability,
   input: JsonValue,
   request: InvocationContext,
@@ -54,7 +55,7 @@ async function invoke(
   if (!guard.ready() || !(await guard.admit()) || context.cancellation.cancelled) return { success: false, error: { code: "unavailable" } };
   const provider = guard.provider();
   if (!provider) return { success: false, error: { code: "unavailable" } };
-  const result = await invocationOperation(() => provider.invoke(input, context), options.clock, options.bounds.invocation, cancellation);
+  const result = await invocationOperation(() => provider.invoke(input, context), options.clock, guard.providerTimeout, cancellation);
   if (result.kind === "timeout") return { success: false, error: { code: "provider-failed" } };
   if (!guard.ready()) return { success: false, error: { code: "unavailable" } };
   if (result.kind !== "value") return { success: false, error: { code: context.cancellation.cancelled ? "cancelled" : "provider-failed" } };

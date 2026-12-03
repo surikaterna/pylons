@@ -3,10 +3,10 @@ import { localSession } from "../fixture-context.js";
 import { openTitleHost } from "../host.js";
 import type { TitleAction } from "../title-actions.js";
 import { titleAction } from "../title-contract.js";
-import { DevStop, debugSession, grantDuration, inspectionBudget } from "./debug-session.js";
 import { record, trustedPeer } from "./peer.js";
 import { selections } from "./selection.js";
 import { approvedSlots } from "./slots.js";
+import { DevStop } from "./stop.js";
 
 function node<T extends HTMLElement>(selector: string) {
   const found = document.querySelector<T>(selector);
@@ -14,12 +14,12 @@ function node<T extends HTMLElement>(selector: string) {
   return found;
 }
 
-function appendAction(menu: HTMLElement, action: TitleAction, run: () => Promise<void>, signal: AbortSignal) {
+function appendAction(menu: HTMLElement, action: TitleAction, run: (button: HTMLButtonElement) => Promise<void>, signal: AbortSignal) {
   const item = document.createElement("li");
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = action.label;
-  button.addEventListener("click", () => void run(), { signal });
+  button.addEventListener("click", () => void run(button), { signal });
   item.append(button);
   menu.append(item);
 }
@@ -35,27 +35,29 @@ async function connect(signal: AbortSignal) {
   return { peer, cursor: catalog.cursor, slots, packages, approvals, origin: config.origin };
 }
 
-function bindActions(
-  actions: readonly TitleAction[],
-  session: ReturnType<typeof localSession>,
-  runtime: Parameters<typeof dispatchTitle>[0],
-  signal: AbortSignal,
-) {
+function bindActions(actions: readonly TitleAction[], session: ReturnType<typeof localSession>, selection: ReturnType<typeof selections>, signal: AbortSignal) {
   const title = node<HTMLInputElement>("#title");
   const result = node("#action-result");
   const menu = node("#actions");
   title.maxLength = titleAction.inputLimit;
-  let busy = false;
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.textContent = "Cancel title action";
+  cancel.hidden = true;
+  result.parentElement?.after(cancel);
+  let pending: TitleAction | undefined;
+  cancel.addEventListener("click", () => pending && selection.cancel(pending.provider), { signal });
   for (const action of actions) {
     appendAction(
       menu,
       action,
-      async () => {
-        if (busy) return;
-        busy = true;
+      async (button) => {
+        if (pending) return;
+        pending = action;
+        cancel.hidden = false;
         result.textContent = "Running title action. If paused in DevTools, inspect and resume.";
         try {
-          const outcome = await dispatchTitle(runtime, session, action, title.value);
+          const outcome = await dispatchTitle(selection.runtime, session, action, title.value);
           if (signal.aborted) return;
           if (outcome.ok) result.textContent = outcome.output;
           else if (outcome.code === "denied") result.textContent = "Action denied: the current local role cannot run title actions.";
@@ -63,53 +65,14 @@ function bindActions(
         } catch (error) {
           if (!signal.aborted) result.textContent = error instanceof DevStop ? error.message : "The title action could not complete.";
         } finally {
-          busy = false;
+          pending = undefined;
+          if (document.activeElement === cancel) button.focus();
+          cancel.hidden = true;
         }
       },
       signal,
     );
   }
-}
-
-function grantControls(role: HTMLSelectElement, signal: AbortSignal, note: (text: string) => void, revoke: (reason: DevStop) => void) {
-  const status = document.createElement("p");
-  status.setAttribute("role", "status");
-  const renew = document.createElement("button");
-  renew.type = "button";
-  renew.textContent = "Start new dev session";
-  role.after(status, renew);
-  const grant = debugSession((reason) => {
-    revoke(reason);
-    note(reason.message);
-    status.textContent = reason.message;
-    renew.disabled = false;
-  }, signal);
-  const showDeadline = () => {
-    renew.disabled = true;
-    const expires = new Date(grant.current().expiresAt).toLocaleTimeString();
-    status.textContent = `Local debug grant (${grantDuration / 60_000} min) ends at ${expires}; up to ${inspectionBudget / 60_000} min per action.`;
-  };
-  renew.addEventListener(
-    "click",
-    () => {
-      grant.renew();
-      showDeadline();
-    },
-    { signal },
-  );
-  window.addEventListener(
-    "focus",
-    () => {
-      try {
-        grant.current().check();
-      } catch (error) {
-        if (!(error instanceof DevStop)) throw error;
-      }
-    },
-    { signal },
-  );
-  showDeadline();
-  return grant.current;
 }
 
 function pageScope() {
@@ -148,11 +111,10 @@ async function show() {
     });
     await metadata.runtime.shutdown();
     signal.throwIfAborted();
-    const grant = grantControls(role, signal, note, (reason) => void selection.revoke(reason));
-    const selection = selections(data.peer, data, data.slots, session, grant, note);
+    const selection = selections(data.peer, data, data.slots, session, note);
     role.addEventListener("change", selection.roleChanged, { signal });
     signal.addEventListener("abort", () => void selection.close(), { once: true });
-    bindActions(metadata.actions, session, selection.runtime, signal);
+    bindActions(metadata.actions, session, selection, signal);
     note("Dev · attached to the launcher’s explicitly approved local slots.");
     status.textContent = "Title action discovery complete.";
     await selection.follow(data.cursor);

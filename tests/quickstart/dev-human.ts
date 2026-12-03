@@ -3,9 +3,10 @@ import { access, readFile, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { observeDebugger } from "./dev-debugger.js";
+import { assertNoDeadline, traceList, tracePorts } from "./dev-trace.js";
 
-const idle = 65_000;
-const inspection = 11_000;
+const simulatedIdle = 61 * 60_000;
+const inspection = 126_000;
 const title = "My First Post";
 const action = (page: Page) => page.getByRole("button", { name: "Convert to title case" });
 const result = (page: Page, text: string, timeout = 7500) => page.locator("#action-result").getByText(text, { exact: true }).waitFor({ timeout });
@@ -42,13 +43,18 @@ async function inspect(page: Page, source: string, digest: string) {
     const point = await debug.arm(source, "return isTitleOutput(result) ? result : invalidInput;", digest, title, async () => {
       const start = performance.now();
       await Bun.sleep(inspection);
-      assert(performance.now() - start > 10_500);
+      assert(performance.now() - start > 125_000);
       await result(page, "Running title action. If paused in DevTools, inspect and resume.");
-      console.log(JSON.stringify({ pausedMs: performance.now() - start }));
+      await page.getByRole("button", { name: "Cancel title action" }).waitFor();
+      assert.deepEqual(await traceList(page, "replies"), [title]);
+      console.log(JSON.stringify({ literalPausedMs: performance.now() - start }));
     });
     try {
       await action(page).press("Enter");
       const [proof] = await Promise.all([point.proof, result(page, "my first post", inspection + 7500)]);
+      assert.deepEqual(await traceList(page, "invokes"), [title, title]);
+      assert.deepEqual(await traceList(page, "replies"), [title, "my first post"]);
+      await page.getByRole("button", { name: "Cancel title action" }).waitFor({ state: "hidden" });
       console.log(JSON.stringify({ proof, result: "my first post" }));
     } finally {
       await point.close();
@@ -58,7 +64,9 @@ async function inspect(page: Page, source: string, digest: string) {
   }
 }
 
-async function exercise(page: Page, url: string, path: string) {
+async function exercise(page: Page, { url, path, producer }: Awaited<ReturnType<typeof startup>>) {
+  await tracePorts(page);
+  await page.clock.install();
   await page.goto(url);
   await page.getByText("Title action discovery complete.", { exact: true }).waitFor();
   await page.getByText("Title actions", { exact: true }).click();
@@ -69,6 +77,7 @@ async function exercise(page: Page, url: string, path: string) {
   const frame = page.locator("iframe[data-build]");
   const first = await frame.getAttribute("data-build");
   assert(first);
+  await assertNoDeadline(page);
   const original = await readFile(path, "utf8");
   const edited = original.replace("initial.toUpperCase()", "initial.toLowerCase()");
   assert.notEqual(edited, original);
@@ -77,13 +86,16 @@ async function exercise(page: Page, url: string, path: string) {
   await page.locator(`iframe[data-build="${first}"]`).waitFor({ state: "detached" });
   const digest = await frame.getAttribute("data-build");
   assert(digest && digest !== first);
-  const start = performance.now();
-  await Bun.sleep(idle);
-  assert(performance.now() - start > 64_000);
+  const start = await page.evaluate(() => Date.now());
+  const fed = page.waitForResponse((response) => response.url().startsWith(`${producer}/changes?`) && response.ok());
+  await page.clock.fastForward(simulatedIdle);
+  await fed;
+  const advanced = (await page.evaluate(() => Date.now())) - start;
+  assert(advanced >= simulatedIdle);
   assert.equal(await input.inputValue(), title);
   assert(await input.evaluate((element) => document.activeElement === element));
   assert.equal(await frame.getAttribute("data-build"), digest);
-  console.log(JSON.stringify({ idleMs: performance.now() - start, first, digest }));
+  console.log(JSON.stringify({ simulatedIdleMs: advanced, watchPollCompleted: true, first, digest }));
   await inspect(page, edited, digest);
 }
 
@@ -96,7 +108,7 @@ try {
     console.log(`Bun ${Bun.version}; Chromium ${browser.version()}`);
     const page = await browser.newPage();
     page.setDefaultTimeout(7500);
-    await exercise(page, editor.url, editor.path);
+    await exercise(page, editor);
   } finally {
     await browser.close();
   }

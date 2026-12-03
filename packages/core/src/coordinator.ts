@@ -1,5 +1,6 @@
-import type { Cancellation, Capability, ResolvedPlan, RuntimeSnapshot } from "@pylons/contracts";
+import type { Cancellation, Capability, RuntimeSnapshot } from "@pylons/contracts";
 import { CancellationSource } from "./cancellation.js";
+import type { Candidate } from "./candidate.js";
 import { capabilityKey } from "./compatibility.js";
 import { Generation } from "./generation.js";
 import type { Observation } from "./observation.js";
@@ -7,14 +8,13 @@ import { replaceConfiguration, sameExecutable, sameValues } from "./reconciliati
 import type { Selection } from "./selection.js";
 import type { SelectedPlan } from "./selectionplan.js";
 import { buildSelectedPlan, capabilitySelections } from "./selectionplan.js";
-import type { RuntimeOptions } from "./types.js";
-import { validPlan } from "./validity.js";
+import type { RuntimeServices } from "./types.js";
 
 export class Coordinator {
   readonly lifetime = new CancellationSource();
   readonly generations = new Map<string, Generation>();
   private counter = 0;
-  private plan: ResolvedPlan | undefined;
+  private plan: Candidate | undefined;
   private graph: SelectedPlan = { dependencies: new Map(), cycles: new Set(), blocked: new Set(), optionalMissing: new Set() };
   private selections: readonly Selection[] = [];
   private revoked = false;
@@ -22,7 +22,7 @@ export class Coordinator {
   closed = false;
 
   constructor(
-    readonly options: RuntimeOptions,
+    readonly options: RuntimeServices,
     private readonly observation: Observation,
   ) {}
 
@@ -35,27 +35,26 @@ export class Coordinator {
   }
 
   private admitting(): boolean {
-    return !this.closed && !this.revoked && !!this.plan && validPlan(this.plan, this.options.context, this.options.clock.now());
+    return !this.closed && !this.revoked && !!this.plan && this.plan.valid();
   }
 
   current(generation: Generation): boolean {
     return this.admitting() && this.generations.get(generation.selection.id) === generation;
   }
 
-  private newGeneration(selection: Selection): Generation {
-    const generation = new Generation(selection, String(++this.counter), this.options, this.observation, {
+  private newGeneration(selection: Selection, expected: Generation | undefined): void {
+    if (!this.plan || !this.admitting() || this.generations.get(selection.id) !== expected) return;
+    const generation = new Generation(selection, String(++this.counter), this.options, this.observation, this.plan.evaluate, {
       current: (value) => this.current(value),
       requiredReady: (value) => this.requiredReady(value),
       dependencies: (value, signal) => this.dependencies(value, signal),
       abandoned: (value) => this.abandon(value),
       reserve: (value) => this.reserve(value),
     });
-    if (this.plan) generation.validity = this.plan.inventory.validity;
     this.generations.set(selection.id, generation);
     if (this.graph.cycles.has(selection.id)) generation.setState("blocked", "dependency-cycle");
     else if (this.graph.blocked.has(selection.id)) generation.setState("blocked", "dependency-missing");
     else generation.setState(selection.state);
-    return generation;
   }
 
   private reserve(generation: Generation): boolean {
@@ -71,8 +70,9 @@ export class Coordinator {
 
   private abandon(generation: Generation): void {
     if (generation.closed || !this.current(generation)) return;
+    const plan = this.plan;
     void generation.close();
-    this.newGeneration(generation.selection);
+    if (this.plan === plan) this.newGeneration(generation.selection, generation);
   }
 
   requiredReady(generation: Generation): boolean {
@@ -137,46 +137,51 @@ export class Coordinator {
     return this.securityReady() && this.providerReady(capability);
   }
 
-  async apply(plan: ResolvedPlan, selections: readonly Selection[], candidateCurrent: () => boolean): Promise<void> {
+  async apply(plan: Candidate, selections: readonly Selection[], candidateCurrent: () => boolean): Promise<void> {
+    if (this.closed || !candidateCurrent()) return;
+    const graph = buildSelectedPlan(selections, this.options.hostCapabilities);
+    if (this.closed || !candidateCurrent()) return;
     const previous = [...this.generations.values()];
     this.plan = plan;
     this.selections = selections;
-    this.graph = buildSelectedPlan(selections, this.options.hostCapabilities);
+    this.graph = graph;
     if (this.revoked) {
       this.admissionCancellation = new CancellationSource();
       this.revoked = false;
     }
+    const active = () => this.plan === plan && this.admitting();
+    const current = () => active() && candidateCurrent();
     const cleanup: Promise<boolean>[] = [];
     for (const generation of previous) {
+      if (!active()) break;
       const candidate = selections.find((selection) => selection.id === generation.selection.id);
       if (!candidate?.eligible || this.graph.blocked.has(candidate.id) || this.graph.cycles.has(candidate.id))
         cleanup.push(generation.close(candidate?.eligible ? "blocked" : (candidate?.state ?? "stopped")));
     }
     await Promise.all(cleanup);
-    if (this.closed || !candidateCurrent()) return;
     for (const selection of selections) {
-      if (!candidateCurrent()) return;
-      await this.applySelection(selection, candidateCurrent);
+      if (!current()) return;
+      await this.applySelection(selection, current);
     }
     for (const id of this.graph.optionalMissing) {
+      if (!current()) return;
       if (this.generations.has(id)) this.observation.diagnose("unsupported-kind");
     }
   }
 
   private async applySelection(selection: Selection, candidateCurrent: () => boolean): Promise<void> {
     const existing = this.generations.get(selection.id);
-    if (this.closed) return;
     if (existing?.state === "restart-required" && selection.eligible) {
       existing.desiredRevision = selection.configuration.revision;
       return;
     }
     if (!existing || existing.closed) {
-      this.newGeneration(selection);
+      this.newGeneration(selection, existing);
       return;
     }
     if (!this.plan) return;
-    existing.desiredRevision = this.plan.inventory.revision;
-    existing.validity = this.plan.inventory.validity;
+    existing.desiredRevision = this.plan.data.inventory.revision;
+    existing.evaluate = this.plan.evaluate;
     if (!sameExecutable(existing.selection, selection)) {
       await existing.close("restart-required");
       this.observation.diagnose("restart-required");
@@ -188,10 +193,10 @@ export class Coordinator {
     }
     if (!existing.instance) {
       await existing.close();
-      this.newGeneration(selection);
+      if (candidateCurrent()) this.newGeneration(selection, existing);
       return;
     }
-    await replaceConfiguration(existing, selection, this.plan, this.options, this.observation, candidateCurrent);
+    await replaceConfiguration(existing, selection, existing.desiredRevision, this.options, this.observation, candidateCurrent);
   }
 
   async startup(): Promise<boolean> {
@@ -226,21 +231,25 @@ export class Coordinator {
     if (this.closed) return;
     this.revoke();
     for (const generation of this.generations.values()) {
-      generation.setState("denied", "expired");
+      if (this.closed) return;
+      generation.markExpired();
     }
   }
 
   revoke(): void {
     this.revoked = true;
     this.admissionCancellation.cancel();
-    for (const generation of this.generations.values()) void generation.close("denied");
+    for (const generation of this.generations.values()) {
+      if (this.closed) return;
+      void generation.close("denied");
+    }
   }
 
-  shutdown(): Promise<boolean> {
+  shutdown(deferCleanup: boolean): Promise<boolean> {
     this.closed = true;
     this.lifetime.cancel();
     this.admissionCancellation.cancel();
-    const cleanup = [...this.generations.values()].map((generation) => generation.close());
+    const cleanup = [...this.generations.values()].map((generation) => generation.close("stopped", deferCleanup));
     return Promise.all(cleanup).then((results) => results.every(Boolean));
   }
 }

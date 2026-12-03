@@ -2,6 +2,7 @@ import type { Disposable, Result } from "@pylons/contracts";
 import { parseResolvedPlan } from "@pylons/contracts";
 import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
+import type { Candidate } from "./candidate.js";
 import type { Coordinator } from "./coordinator.js";
 import type { Observation } from "./observation.js";
 import { selectPlan } from "./selection.js";
@@ -65,16 +66,18 @@ export class RefreshController {
       this.observation.diagnose("plan-invalid");
       return { success: false, error: { code: "invalid-plan" } };
     }
-    const selections = await selectPlan(candidate.data, this.options, this.observation, this.cancellation);
-    if (token !== this.requested || this.coordinator.closed || !validPlan(candidate.data, this.options.context, this.options.clock.now()))
-      return { success: false, error: { code: "cancelled" } };
+    const data = candidate.data;
+    const plan: Candidate = {
+      data,
+      valid: () => validPlan(data, this.options.context, this.options.clock.now()),
+      evaluate: (request) => this.options.policy.evaluate({ ...request, validity: data.inventory.validity }),
+    };
+    const current = () => token === this.requested && !this.coordinator.closed && plan.valid();
+    const selections = await selectPlan(plan, this.options, this.observation, this.cancellation);
+    if (!current()) return { success: false, error: { code: "cancelled" } };
     this.timer?.dispose();
     this.timer = this.options.clock.schedule(Math.max(0, expiry(candidate.data) - this.options.clock.now()), () => this.coordinator.expire());
-    await this.coordinator.apply(
-      candidate.data,
-      selections,
-      () => token === this.requested && !this.coordinator.closed && validPlan(candidate.data, this.options.context, this.options.clock.now()),
-    );
+    await this.coordinator.apply(plan, selections, current);
     if (this.coordinator.closed) return { success: false, error: { code: "closed" } };
     return { success: true, data: undefined };
   }

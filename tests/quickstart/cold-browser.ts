@@ -1,8 +1,9 @@
 import assert from "node:assert/strict";
-import { copyFile, readFile, realpath, writeFile } from "node:fs/promises";
-import { join, resolve, sep } from "node:path";
+import { copyFile, readFile, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { chromium, type Page } from "playwright-core";
 import { serveEditor } from "../../examples/host-plugin-quickstart/serve.js";
+import { verifyBundle } from "./bundle-inputs.js";
 
 const mfRelease = {
   artifactPath: "/artifacts/slugify-title.js",
@@ -111,17 +112,6 @@ async function verifyIntegrity(page: Page, origin: string) {
   console.log(JSON.stringify({ integrityMismatch: true, substitutedBytesEvaluated: false, canaryPositiveControl: true }));
 }
 
-async function verifyBundle(inputs: readonly string[]) {
-  const root = await realpath(process.cwd());
-  const sources = await Promise.all(inputs.map((path) => realpath(resolve(root, path))));
-  assert.ok(sources.every((path) => path.startsWith(`${root}${sep}`) && !/\/(?:author|fixtures|install|vite|devhost)\//.test(path)));
-  const entries = ["contracts/dist/index.js", "core/dist/index.js", "loader-mf/dist/browser.js"];
-  for (const entry of entries) {
-    assert.ok(sources.includes(resolve(root, "node_modules/@pylons", entry)), `Bundle did not use installed ${entry}`);
-  }
-  console.log(JSON.stringify({ bundledFromPackedConsumer: entries, inputCount: sources.length }));
-}
-
 async function bundleHash(origin: URL) {
   const response = await fetch(new URL("editor.js", origin));
   assert.equal(response.status, 200);
@@ -158,7 +148,7 @@ const install = process.argv[2];
 if (!install) throw new Error("Usage: bun tests/quickstart/cold-browser.ts /absolute/path/to/materialized-install");
 const { server, inputs } = await serveEditor(0, install);
 try {
-  await verifyBundle(inputs);
+  console.log(JSON.stringify({ bundledFromPackedConsumer: true, inputCount: await verifyBundle(inputs) }));
   assert.equal((await fetch(new URL("unserved-control.js", server.url))).status, 404);
   await verifyRelocatedRelease(install, await bundleHash(server.url));
   // The already-running server must not reopen an approved path on demand.

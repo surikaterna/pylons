@@ -54,23 +54,24 @@ elsewhere first.
    to **Read only** to revoke the selected realm and pending work.
 
 The original path is stable across builds; the individual Blob and frame
-are not. The opt-in page shows a **one-hour local debug grant** and its
-deadline. Every frame, including hot swaps, has that same deadline.
-Switching back to **Editor** neither extends it nor loads an action.
-At expiry the editor retires the frames and explains why. Click **Start
-new dev session**, then run the action as **Editor** to load a new frame
-without losing the title. Re-select the original edited source and re-arm
-the breakpoint. Starting a new session never runs an action for you.
+are not. There is no timed debug grant to renew and no action deadline
+while you are paused inside the handler. Resume to receive the original
+click's result. **Cancel title action** is available while a click is pending:
+it discards the result and retires that action's frame, without retrying.
+If DevTools is still paused, resume it. A new deliberate click can load
+a new frame; re-select the original source and re-arm the breakpoint there.
+Switching to **Read only** cancels pending work, and returning to **Editor**
+does not load anything. Closing or leaving the page, replacing the selected
+frame, and losing the producer also interrupt pending work.
 
-A real click allows **two minutes** of invocation/inspection in the frame;
-the outer bridge allows **125 seconds**, including delivery. If either
-deadline expires, the editor reports a debug timeout, rejects the late
-result and retires the frame. Resume if still paused, run the action
-explicitly to load a replacement, and re-arm before the next debug click.
-Recovery does not replay the interrupted invocation or renew the grant.
+The pause guarantee is for the running handler, not module loading or
+factory activation. Policy, fetch, frame startup, activation, and cleanup
+still have bounds. A debugger pause may also block the renderer that would
+prepare a replacement: resume or cancel before relying on a save to select
+another frame.
 Do not use the generated JS or a console call as a substitute for the real
-action. These lengths apply only to this trusted local example, not the
-normal packed host.
+action. The normal packed host retains ordinary plan expiry and finite
+invocation bounds.
 
 ## Required QA gate
 
@@ -80,7 +81,7 @@ before running QA on a fresh machine:
 ```sh
 bun run test:quickstart:dev-browser
 bun run test:quickstart:packed
-bun tests/quickstart/dev-human.ts  # real ~76s idle/pause ARB probe
+bun tests/quickstart/dev-human.ts  # allow >2 minutes for the real CDP pause
 ```
 
 The first two are required in root `bun run test:e2e`, in this order. The first
@@ -93,12 +94,16 @@ coordinates internally; the test does not specify generated line numbers
 or run a synthetic preparation invocation. It also checks denied demand,
 sibling isolation, broken saves, superseded fetch cancellation, rejected
 activation, same-length tampering with the original ETag, and bounded
-cleanup of the owned frames, ports and parent port listeners. Controlled
-expiry, frame and bridge timeouts, and role revocation during a real pause
-check stale-reply rejection and recovery without replay. The real-time probe
-separately runs the documented launcher command and waits 65 seconds after
-the automatic swap, then inspects original TS locals for 11 seconds before
-resuming to the real result. It also checks launcher SIGINT cleanup. These
+cleanup of the owned frames, ports and parent port listeners. It interrupts
+an actual pause via Cancel, role switch, and real producer shutdown, then
+observes late replies without showing them or replaying the interrupted
+click. It also exercises replacement and page exit with a pending provider.
+The elapsed-time probe runs the documented launcher separately, advances the
+browser clock by **61 simulated minutes** (including a scheduled watch poll),
+then holds an actual original-source breakpoint for **126 real seconds**
+before resuming to the real result exactly once. It also checks launcher
+SIGINT cleanup. This supersedes the grant/timeout controls and shorter pause
+described in the [historical validation notes](validation.md). These
 are not general heap or leak tests. `PYLONS_CHROMIUM` may override
 `/usr/bin/chromium` for both dev proofs. The packed proof builds the unchanged baseline author
 sources and runs the normal install with no devhost reachable, including
@@ -126,7 +131,10 @@ both invocation orders and the unchanged editor hash.
   module cache. The parent bridge carries approved public metadata and
   bytes, bounded title text, and narrow results, not the parent invocation
   context, credential, or host context. The frame creates its own local
-  fixture context and runs the existing factory and registration ABI.
+  fixture context and a trusted local snapshot under `@pylons/core/local-debug`.
+  Frame retirement revokes the snapshot's lifetime. This does not promote
+  any serialized source plan or bypass the packed host's policy.
+  The frame runs the existing factory and registration ABI.
   Preparation only loads and activates; it never invokes the action.
   Production version reservations are neither touched nor cleared.
 - Promotion is to the most recent **observed** candidate; rapid saves may

@@ -22,3 +22,42 @@ const unsafeAuthority:InvocationAuthority={};
 runtime.provider;
 export {runtime,unsafeAuthority};
 `;
+
+export const coreLocalRuntimeConsumer = `import {createVersionOwnership} from "@pylons/core";
+import {createLocalDebugRuntime} from "@pylons/core/local-debug";
+const assert=value=>{if(!value)throw new Error("core-local-consumer-failed")};
+let cancel;
+const lifetime={cancelled:false,onCancel(listener){cancel=listener;return {dispose(){cancel=undefined}}}};
+const definition={schemaVersion:1,identity:{pluginId:"fixture",name:"fixture",definitionVersion:"v"},extensions:[],contributions:[],dependencies:[]};
+const runtime=createLocalDebugRuntime({
+  plan:{revision:"frame",plugins:[{definition,bindings:[],values:{}}]},lifetime,
+  context:{scope:{hostId:"host",tenantId:"tenant"},authorizationId:"verified"},host:"cli",hostContractVersion:"v",
+  loader:{async load(){throw new Error("unexpected load")}},
+  policy:{async evaluate(request){assert(!("validity" in request));return {kind:"allow"}}},
+  authority:{async authorize(){return {kind:"deny"}}},
+  clock:{now(){throw new Error("unexpected wall-clock check")},schedule(delay){assert(delay===101);return {dispose(){}}}},
+  observer:{observe(){}},diagnostics:{write(){}},
+  bounds:{policy:101,load:102,activation:103,replacement:104,cleanup:105},supportedContributionKinds:[],
+  securityStartupCapabilities:[],hostCapabilities:[],versionOwnership:createVersionOwnership(),
+});
+assert((await runtime.refresh()).success && runtime.metadata().length===1);
+lifetime.cancelled=true;
+cancel();
+assert(!(await runtime.refresh()).success && runtime.metadata().length===0);
+assert((await runtime.shutdown()).success && cancel===undefined);
+`;
+
+export const coreLocalTypeConsumer = `import type {Runtime, RuntimeOptions} from "@pylons/core";
+import {createLocalDebugRuntime,type LocalDebugOptions,type LocalFramePlan} from "@pylons/core/local-debug";
+import type {ResolvedPlan} from "@pylons/contracts";
+declare const options:LocalDebugOptions;
+declare const wire:ResolvedPlan;
+declare const ordinary:RuntimeOptions;
+const plan:LocalFramePlan=options.plan;
+const runtime:Runtime=createLocalDebugRuntime({...options,plan});
+// @ts-expect-error a wire plan cannot be promoted to a local frame
+createLocalDebugRuntime({...options,plan:wire});
+// @ts-expect-error source-backed options cannot become a debug frame
+createLocalDebugRuntime({...ordinary,plan,lifetime:options.lifetime});
+export {runtime};
+`;

@@ -2,7 +2,12 @@ import type { Clock, Disposable } from "@pylons/contracts";
 import type { Boundary } from "./boundary.js";
 import type { CancellationSource } from "./cancellation.js";
 
-export function invocationOperation<T>(work: () => Promise<T>, clock: Clock, duration: number, cancellation: CancellationSource): Promise<Boundary<T>> {
+export function invocationOperation<T>(
+  work: () => Promise<T>,
+  clock: Clock,
+  duration: number | undefined,
+  cancellation: CancellationSource,
+): Promise<Boundary<T>> {
   return new Promise((resolve) => {
     let settled = false;
     let timer: Disposable | undefined;
@@ -20,10 +25,10 @@ export function invocationOperation<T>(work: () => Promise<T>, clock: Clock, dur
       finish({ kind: "cancelled" });
       return;
     }
-    timer = clock.schedule(duration, () => finish({ kind: "timeout" }));
+    if (duration !== undefined) timer = clock.schedule(duration, () => finish({ kind: "timeout" }));
     subscription = cancellation.onCancel(() => finish({ kind: "cancelled" }));
     if (settled) {
-      timer.dispose();
+      timer?.dispose();
       subscription.dispose();
       return;
     }
