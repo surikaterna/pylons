@@ -6,7 +6,13 @@ The PRD/ARB/future proposals and their restoration checks remain unchanged.
 
 ## Data API
 
-The root `@pylons/contracts` facade exports five named parsers, readonly
+The root `@pylons/contracts` facade exports five document parsers:
+`parsePluginDefinition`, `parsePluginPackage`, `parseInstallationInventory`,
+`parseConfigSideband`, and `parseResolvedPlan`. It also exports a sixth reader,
+`parseArtifactBinding`, which shares the inventory's binding checks, and
+`snapshotJson`, a bounded helper that detaches and deeply freezes JSON data.
+The helper throws on invalid JSON data or exceeded bounds; it does not validate
+a document schema or authorize a binding. The facade also exports readonly
 data types, `JsonValue`, `Result`, sanitized parsing failures and neutral ports.
 Internal readers are not public subpaths. Unknown envelope keys fail closed.
 Strings naming IDs/artifact keys are logical identifiers (no URLs); revisions and
@@ -35,8 +41,8 @@ Schema dialect, prove artifact integrity, negotiate versions or detect dependenc
 
 ## Parser ownership and diagnostics
 
-Unknown inputs undergo descriptor-only bounded graph inspection and detached JSON
-snapshot creation **before** checking the contract. Accessors are not invoked;
+The readers and `snapshotJson` use descriptor-only bounded graph inspection and
+create a detached JSON snapshot **before** any contract checks. Accessors are not invoked;
 plain/null-prototype objects and ordinary dense arrays are accepted; cycles,
 class instances, symbols, sparse arrays, nonfinite numbers and executable values fail.
 Repeated acyclic references are allowed and copied per occurrence. Bounds are 10,000
@@ -44,9 +50,10 @@ visited values, depth 64 and 1,000,000 aggregate string/key characters, parsing 
 limits rather than production validity SLAs. JSON snapshots are recursively frozen;
 normalized contract objects and arrays are frozen individually. Adapter callers still own
 the obligation to supply immutable plan data: interfaces cannot freeze external data.
-Proxy traps are not sandboxed. Inspection failures become safe invalid-json results.
+Proxy traps are not sandboxed. The readers report inspection failures as safe
+`invalid-json` results.
 
-All five parsers use checked TypeScript constructors over the detached snapshot.
+All six readers use checked TypeScript constructors over the detached snapshot.
 Snapshot failure returns `invalid-json` with an empty frozen issues array, even
 when the non-JSON data is under an unknown field. Contract failure returns
 `invalid-contract` with one frozen issue, not the previous Zod issue list.

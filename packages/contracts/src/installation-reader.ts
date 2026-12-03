@@ -1,7 +1,8 @@
-import { type DeclarationPath, list, own, readPlanVersion, record, reject, requiredJson, text } from "./declaration-input.js";
+import { type DeclarationPath, list, own, parseDeclaration, readPlanVersion, record, reject, requiredJson, text } from "./declaration-input.js";
 import { isIdentifier, isVersion, readDefinitionRef } from "./declaration-reader.js";
 import type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Validity } from "./installation.js";
 import type { JsonValue } from "./json.js";
+import type { ParseFailure, Result } from "./parsing.js";
 
 export function readRevision(value: JsonValue | undefined, path: DeclarationPath): string {
   return text(value, path, (revision) => revision.length > 0 && revision.length <= 256);
@@ -37,6 +38,10 @@ function readBinding(value: JsonValue, path: DeclarationPath): ArtifactBinding {
     integrity: readIntegrity(own(input, "integrity"), [...path, "integrity"]),
     loaderId: text(own(input, "loaderId"), [...path, "loaderId"], isIdentifier),
   });
+}
+
+export function parseArtifactBinding(input: unknown): Result<ArtifactBinding, ParseFailure> {
+  return parseDeclaration(input, readBinding);
 }
 
 function readInstallation(value: JsonValue, path: DeclarationPath): Installation {

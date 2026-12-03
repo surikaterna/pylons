@@ -4,6 +4,7 @@ export type { Capability, Contribution, DefinitionRef, Dependency, Extension, Ho
 export type { Disposable } from "./disposable.js";
 export type { Event } from "./event.js";
 export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Validity } from "./installation.js";
+export { parseArtifactBinding } from "./installation-reader.js";
 export type { JsonValue } from "./json.js";
 export type { ParseFailure, Result, ValidationIssue } from "./parsing.js";
 export { parseConfigSideband, parseInstallationInventory, parseResolvedPlan } from "./parsing.js";
@@ -45,3 +46,4 @@ export type {
   RuntimeSnapshot,
   RuntimeState,
 } from "./runtime.js";
+export { snapshotJson } from "./snapshot.js";

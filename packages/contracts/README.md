@@ -5,10 +5,11 @@ declarations only; no CJS compatibility claim. The initial minor changeset recor
 additive 0.1.0 intent; no versioning or publication has occurred.
 
 Named parsers accept `unknown` and return `Result<T, ParseFailure>`:
-`parsePluginPackage`, `parsePluginDefinition`, `parseInstallationInventory`,
+`parsePluginPackage`, `parsePluginDefinition`, `parseArtifactBinding`, `parseInstallationInventory`,
 `parseConfigSideband`, `parseResolvedPlan`. Definition, inventory, private config
 and deployment binding are separate ownership boundaries. Zero executable
-extensions are valid.
+extensions are valid. Standalone `parseArtifactBinding` uses the same exact
+shape and bounds as inventory bindings; it does not authorize an artifact.
 
 `parsePluginPackage` accepts already-decoded JSON package data. It requires own
 `name`, `version`, and `pylons` fields. `pylons` accepts only `schemaVersion`,
@@ -43,7 +44,10 @@ expiry enforcement, dependency-cycle resolution, HTTP, federation, UI or logging
 
 Parsers own detached JSON snapshots: original values cannot mutate parsed data.
 JSON snapshots are recursively frozen, as are the normalized contract objects and
-arrays. This does not freeze external objects passed to adapter interfaces.
+arrays. For equality checks without a schema, `snapshotJson(unknown)` returns a
+detached, recursively frozen `JsonValue` and throws on invalid input or exceeded
+budgets. It does not validate any contract. This does not freeze external objects
+passed to adapter interfaces.
 Do not treat readonly TypeScript as a general runtime immutability or sandbox guarantee.
 Inputs are bounded to 10,000 visited values, 64 levels and 1,000,000 aggregate string/key
 characters. Shared acyclic references are accepted, duplicated into the snapshot and
@@ -51,7 +55,7 @@ counted per visit. Cycles, accessors, sparse arrays, classes, symbols and nonfin
 numbers fail safely. Own JSON `__proto__` keys are preserved. Proxy inspection traps
 can execute; this parser is not a hostile-code sandbox.
 
-All five readers use checked TypeScript constructors. Inventory, config and the
+All six readers use checked TypeScript constructors. Inventory, config and the
 resolved plan use wire version 2 without routing fields; definitions and package
 authoring remain version 1. Bind routing in the host, not in `VerifiedContext` or
 `Generation`. A successful `PlanSource` read supplies a deeply immutable,

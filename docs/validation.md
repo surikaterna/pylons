@@ -32,10 +32,18 @@ The armada-g3w4o Contracts ingress slice removed Zod. The host-routed cutover
 uses the v2 plan/inventory/config wire, without changing definition or package
 authoring versions. `bun run verify:packages` checks a fresh
 Contracts-only production install (one package), all emitted Contracts JS/types,
-all five installed parsers with valid current records and wrong roots, and strict
-no-DOM NodeNext/Bundler compiler closures. The older v3 graph below is historical.
+all six installed parsers with valid current records and wrong roots, the bounded
+frozen JSON snapshot, and strict no-DOM NodeNext/Bundler compiler closures. The
+older v3 graph below is historical.
 The quickstart packed editor's fixed raw pin is not renewed by this slice;
 packed/E2E acceptance remains outstanding until final integration.
+
+The MF admission slice uses the same compact definition and exact binding reader
+at construction. Both workspace and packed loader E2E assert real named factory
+activation/invocation with reordered metadata, zero executable requests for
+duplicates, array changes, malformed bindings and mapping mutations, and zero
+evaluation for a same-length modified HTTP response. See the
+[loader README](../packages/loader-mf/README.md) for the exact-match rules.
 
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
