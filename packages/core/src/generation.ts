@@ -2,12 +2,12 @@ import type {
   ActivatedInstance,
   Cancellation,
   Capability,
+  Generation as GenerationDescriptor,
   PluginFactory,
   Provider,
   Result,
   RuntimeSnapshot,
   RuntimeState,
-  ScopedGeneration,
 } from "@pylons/contracts";
 import { ActivationFlight } from "./activationflight.js";
 import { bounded } from "./boundary.js";
@@ -32,7 +32,7 @@ export class Generation {
   failureCode: RuntimeSnapshot["failureCode"];
   readonly providers: ProvisionalProviders;
   readonly resources: OwnedResources;
-  readonly descriptor: ScopedGeneration;
+  readonly descriptor: GenerationDescriptor;
   instance: ActivatedInstance | undefined;
   flight: ActivationFlight | undefined;
   closed = false;
@@ -54,7 +54,6 @@ export class Generation {
     this.desiredRevision = selection.configuration.revision;
     this.appliedRevision = selection.extension ? undefined : selection.configuration.revision;
     this.descriptor = Object.freeze({
-      scope: options.context.scope,
       definition: selection.installation.definition,
       generationId,
       desiredRevision: this.desiredRevision,

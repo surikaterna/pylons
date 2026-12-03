@@ -30,11 +30,10 @@ const clock: Clock = {
 };
 
 function emptyPlan() {
-  const scope = { hostId: "timeout-probe", tenantId: "a" };
   const until = clock.now() + 10000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 1,
-    inventory: { schemaVersion: 1, scope, revision: "r1", validity: { freshUntil: until, authorizedUntil: until }, installations: [] },
+    schemaVersion: 2,
+    inventory: { schemaVersion: 2, revision: "r1", validity: { freshUntil: until, authorizedUntil: until }, installations: [] },
     definitions: [],
     configs: [],
     provenance: { sourceId: "private-probe", revision: "r1", authorizationId: "verified-probe" },
@@ -87,7 +86,7 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     },
   };
   return {
-    context: { scope: plan.inventory.scope, authorizationId: "verified-probe" },
+    context: { authorizationId: "verified-probe" },
     host: "cli",
     hostContractVersion: "1",
     source: {

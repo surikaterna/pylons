@@ -15,14 +15,7 @@ export class MetadataReader {
     try {
       request = snapshotRequest(request);
       if (!validOptions(this.options) || cancellation.cancelled) return failure(cancellation.cancelled ? "cancelled" : "unavailable");
-      key = JSON.stringify([
-        request.context.scope.hostId,
-        request.context.scope.tenantId,
-        request.context.authorizationId,
-        request.kind,
-        request.definition?.pluginId,
-        request.definition?.definitionVersion,
-      ]);
+      key = JSON.stringify([request.context.authorizationId, request.kind, request.definition?.pluginId, request.definition?.definitionVersion]);
       const previous = this.active.get(key);
       this.active.set(key, own);
       previous?.cancel();
@@ -81,7 +74,6 @@ export class MetadataReader {
 
 function snapshotRequest(request: MetadataRequest): MetadataRequest {
   const context = Object.freeze({
-    scope: Object.freeze({ hostId: request.context.scope.hostId, tenantId: request.context.scope.tenantId }),
     authorizationId: request.context.authorizationId,
   });
   const definition = request.definition;

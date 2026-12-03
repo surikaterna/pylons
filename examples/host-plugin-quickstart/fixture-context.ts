@@ -2,7 +2,6 @@ import type { Cancellation, Clock, InvocationContext, VerifiedContext } from "@p
 import type { InvocationAuthority } from "@pylons/core";
 
 export const localContext: VerifiedContext = {
-  scope: { hostId: "title-editor", tenantId: "local-example" },
   authorizationId: "local-editor-session",
 };
 
@@ -44,7 +43,5 @@ export const localClock: Clock = {
 };
 
 export function matchesContext(actual: VerifiedContext, expected: VerifiedContext): boolean {
-  return (
-    actual.scope.hostId === expected.scope.hostId && actual.scope.tenantId === expected.scope.tenantId && actual.authorizationId === expected.authorizationId
-  );
+  return actual.authorizationId === expected.authorizationId;
 }

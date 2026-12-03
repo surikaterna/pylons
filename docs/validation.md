@@ -1,4 +1,4 @@
-# Tooling and contracts validation (.2)
+# Project validation
 
 ## Local scratch setup
 
@@ -28,6 +28,30 @@ own scratch children, not the shared parent.
 
 ## Validation gates
 
+Use Bun **1.4.2**, TypeScript **5.9.3** and Biome **2.4.13** as pinned. From the
+assigned worktree run `bun install --frozen-lockfile` and confirm `bun.lock`
+did not change. Run `bun run lint`, `bun run typecheck` (including
+`typecheck:quickstart:author`), `bun run test`, `bun test`, `bun run build`,
+`bun run verify:packages`, `bun run test:e2e`, and `git diff --check`; review
+staged, unstaged and untracked scope with `git status --short`.
+
+The [host-routed cutover](migration-v2.md) uses the v2 plan/inventory/config
+wire without changing definition or package authoring versions.
+`bun run verify:packages` checks a fresh
+Contracts-only production install (one package), all emitted Contracts JS/types,
+all six installed parsers with valid current records and wrong roots, the bounded
+frozen JSON snapshot, and strict no-DOM NodeNext/Bundler compiler closures. The
+older v3 graph below is historical.
+The [packed size report](size.md) reproduces the current editor pin and checks
+the 10 KiB compressed Core transfer budget without gating MF2 on that limit.
+
+The MF admission slice uses the same compact definition and exact binding reader
+at construction. Both workspace and packed loader E2E assert real named factory
+activation/invocation with reordered metadata, zero executable requests for
+duplicates, array changes, malformed bindings and mapping mutations, and zero
+evaluation for a same-length modified HTTP response. See the
+[loader README](../packages/loader-mf/README.md) for the exact-match rules.
+
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
 unit gates cover discovery, authorization and invocation boundaries.
@@ -44,9 +68,9 @@ Both configurations check the normal input closure and disabled dev routes.
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
 
-### Packed editor: ordinary catalog renewal (armada-cslp8)
+### Historical packed editor: ordinary catalog renewal (armada-cslp8)
 
-The fixed editor pin now covers the example-private catalog client and
+The previous editor pin covered the example-private catalog client and
 page-lifetime session controller. From `b4516e9a4722e9a8bbb2bda7dd63849d9970cf97`
 and from the renewal candidate, independently compile and pack each revision
 (twice for the candidate; Bun 1.4.2, TypeScript 5.9.3), install each set into a fresh consumer,
@@ -127,15 +151,15 @@ is unchanged. Both builds reproduced the already approved plugin releases:
 - slugify-title: 6275 bytes, `f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a`
 - title-case: 6310 bytes, `7c966ecf6b6ac638cd2414bf4cd6d4e1f077d92c02f2ac95c05bd7d30dd8a469`
 
-### Devhost and foundation gates
+### Current devhost gates
 
 The opt-in [devhost](devhost.md) adds one private workspace. Root lint and
 typecheck cover it, and root E2E invokes `bun run test:devhost:e2e` for standalone
 publication and real quickstart author checks. The private devhost project
 retains `skipLibCheck` for the pinned Vite 5.4.21 vendor declaration conflicts;
 its source is still strict and the author, root and public package projects
-do not inherit this setting. The public verification profiles and production
-dependency closures are unchanged.
+do not inherit this setting. Vite and devhost stay outside the normal packed
+client and production dependency closure.
 
 `bun run test:quickstart:dev-browser` is a separate required Chromium gate
 for the [actual opt-in title editor](devhost-title-editor.md), not the
@@ -143,11 +167,17 @@ producer-side harness. Root `test:e2e` runs it before the packed MF proof so
 the normal install follows verified producer shutdown. It asserts automatic
 selection on save, an actual debugger pause mapped to the edited TS during a
 real click, last-good rejection controls, and owned frame/port retirement.
-It also tests dev grant expiry, both inspection deadlines, and role
-revocation while paused, including explicit recovery with no replay.
-Run `bun tests/quickstart/dev-human.ts` separately for ARB: the documented
-one-command launcher, 65 seconds idle after selection, 11 seconds at the
+It also tests explicit cancellation, role revocation and producer shutdown
+while paused, including explicit recovery with no replay. The development
+handler has no timed debug grant or provider execution deadline.
+Run `bun tests/quickstart/dev-human.ts` separately for ARB: the real launcher,
+61 simulated minutes with a watch poll, more than 125 real seconds at the
 original-source breakpoint, then a real result and SIGINT cleanup.
+
+### Historical foundation gates (.2–.6)
+
+The sections below describe earlier stages, not current package counts or
+runtime dependencies. Zod3.25.76 was part of the .2 release graph.
 
 The .6 extension is documented in [MF loader](loader-mf.md). Exact inventory is
 now four public/six private manifests. Root lint/typecheck/unit gates include all

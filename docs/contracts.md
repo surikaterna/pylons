@@ -3,12 +3,19 @@
 Canonical issue armada-0wq76.2. This implementation is data schemas/parsers and
 declaration-only injected seams, **not a coordinator** or the proposed complete runtime.
 The PRD/ARB/future proposals and their restoration checks remain unchanged.
+Current wire and diagnostic changes are covered by the [v2 migration](migration-v2.md).
 
 ## Data API
 
-The root `@pylons/contracts` facade exports four named parsers, readonly inferred
+The root `@pylons/contracts` facade exports five document parsers:
+`parsePluginDefinition`, `parsePluginPackage`, `parseInstallationInventory`,
+`parseConfigSideband`, and `parseResolvedPlan`. It also exports a sixth reader,
+`parseArtifactBinding`, which shares the inventory's binding checks, and
+`snapshotJson`, a bounded helper that detaches and deeply freezes JSON data.
+The helper throws on invalid JSON data or exceeded bounds; it does not validate
+a document schema or authorize a binding. The facade also exports readonly
 data types, `JsonValue`, `Result`, sanitized parsing failures and neutral ports.
-Internal schemas/helpers are not public subpaths. Unknown envelope keys fail closed.
+Internal readers are not public subpaths. Unknown envelope keys fail closed.
 Strings naming IDs/artifact keys are logical identifiers (no URLs); revisions and
 definition/artifact/host/service versions are independent opaque equality tokens,
 not inferred semver compatibility. Locator syntax is operator data, not trust approval.
@@ -19,12 +26,12 @@ not inferred semver compatibility. Locator syntax is operator data, not trust ap
 | PluginDefinition | schemaVersion 1; identity pluginId/name/definitionVersion; explicit contributions/extensions/dependencies; optional JSON configurationSchema |
 | Contribution | id, namespaced `namespace:kind`, explicit required, JSON metadata, optional capabilityId/contractVersion provider |
 | Extension | id, logical artifactKey, server/browser/cli hosts, hostContractVersion, provides, startup or demand-capability activation, explicit plugin/capability required dependency edges |
-| InstallationInventory | schemaVersion 1; hostId/tenantId scope; revision; finite epoch freshUntil/authorizedUntil; definition/enabled/selectedExtensions/operatorBindings installations |
-| ConfigSideband | schemaVersion 1; scope/revision/definition; JSON values, separate from public discovery |
+| InstallationInventory | schemaVersion 2; revision; finite epoch freshUntil/authorizedUntil; definition/enabled/selectedExtensions/operatorBindings installations |
+| ConfigSideband | schemaVersion 2; revision/definition; JSON values, separate from public discovery |
 | ArtifactBinding | extensionId/artifactKey/artifactVersion/locator/loaderId; integrity algorithm sha256 and lowercase 64-character digest |
-| ResolvedPlan | schemaVersion 1; inventory/referenced definitions/configs; provenance sourceId/revision/authorizationId |
+| ResolvedPlan | schemaVersion 2; inventory/referenced definitions/configs; provenance sourceId/revision/authorizationId |
 
-Plan parsing checks equal inventory/config/provenance revision, equal scope, exact
+Plan parsing checks equal inventory/config/provenance revision, exact
 definition correspondence, duplicate identities/selections/bindings, unresolved
 extensions and selected artifactKey/extensionId matching. Every installation has
 exactly one config, even if empty, and every selected extension exactly one binding.
@@ -35,35 +42,51 @@ Schema dialect, prove artifact integrity, negotiate versions or detect dependenc
 
 ## Parser ownership and diagnostics
 
-Unknown inputs undergo descriptor-only bounded graph inspection and detached JSON
-snapshot creation **before** recursive Zod parsing. Accessors are not invoked;
+The readers and `snapshotJson` use descriptor-only bounded graph inspection and
+create a detached JSON snapshot **before** any contract checks. Accessors are not invoked;
 plain/null-prototype objects and ordinary dense arrays are accepted; cycles,
 class instances, symbols, sparse arrays, nonfinite numbers and executable values fail.
 Repeated acyclic references are allowed and copied per occurrence. Bounds are 10,000
 visited values, depth 64 and 1,000,000 aggregate string/key characters, parsing safety
 limits rather than production validity SLAs. JSON snapshots are recursively frozen;
-schema readonly nodes are shallow-frozen individually. Adapter callers still own
-the obligation to supply immutable scoped config: interfaces cannot freeze external data.
-Proxy traps are not sandboxed. Inspection failures become safe invalid-json results.
+normalized contract objects and arrays are frozen individually. Adapter callers still own
+the obligation to supply immutable plan data: interfaces cannot freeze external data.
+Proxy traps are not sandboxed. The readers report inspection failures as safe
+`invalid-json` results.
 
-Failures have only invalid-json/invalid-contract code and at most 32 path/category
-issues. Path segments come from a schema-field allowlist or numeric index; unknown
-segments are `*`. No rejected values, raw keys, Zod messages/errors or stacks escape.
-Required metadata/values use a JSON refinement, not `unknown` (which in v3 accepts
-omission). The recursive JSON anchor validates every value; its output is discarded
-because v3 record parsing drops own `__proto__`. The preserving refinement retains
-the detached snapshot, including that valid key, without a key ban or prototype mutation.
+All six readers use checked TypeScript constructors over the detached snapshot.
+Snapshot failure returns `invalid-json` with an empty frozen issues array, even
+when the non-JSON data is under an unknown field. Contract failure returns
+`invalid-contract` with one frozen issue, not the previous Zod issue list.
+The first failure wins: strict object keys are checked at the enclosing object
+before its fields, fields in constructor order, and array entries in index order.
+Definition and inventory duplicates are checked after reading their fields;
+plan link checks follow construction in provenance, reference, then selection
+order. A nested reader can report coherence before a later sibling's syntax error.
+Shape and value constraints (including a nonempty, unique hosts list) are
+`syntax`; declaration/installation duplicates and inconsistent plan links are
+`coherence`. Paths have at most eight segments and contain only fixed field names
+and snapshot array indexes, never raw keys, values, messages or stacks.
+Required `metadata` and `values` may contain any snapshot JSON value, including
+null and immutable own `__proto__` keys; missing fields are invalid.
+Definitions and package authoring still use `schemaVersion: 1`. The plan, inventory
+and config use `schemaVersion: 2` together; v1, mixed versions and `scope`, `hostId`
+or `tenantId` at contract boundaries are rejected. Diagnostic ordering, paths and
+counts are not promised to match the retired Zod implementation.
 
 ## Runtime seams and lifetimes
 
 `PlanSource.read(VerifiedContext, Cancellation)` returns operation-specific source
-failures or a resolved plan. Optional invalidation events are hints, never authority.
+failures or one deeply immutable, coherent resolved plan. Bind routing to the source
+in the host; `VerifiedContext.authorizationId` is grant identity, not a route.
+Optional `Event<void>` invalidations apply only to that bound source and are hints,
+never authority. Parse untrusted wire input before returning success.
 `DefinitionCatalog.read` is metadata-only, never installation/admission or execution.
 `ArtifactLoader.load` takes definition/extension/host/binding/cancellation and returns
 a **reusable PluginFactory**, not a tenant singleton. `AdmissionPolicy.evaluate`
-returns typed allow/deny over verified scoped selection, binding and validity.
+returns typed allow/deny over the verified context, selection, binding and validity.
 
-`PluginFactory.activate` asynchronously receives scoped generation, host, immutable
+`PluginFactory.activate` asynchronously receives runtime-local `Generation`, host, immutable
 config, neutral cancellation, ProviderRegistrar and ResourceOwnership. No principal,
 credential or transaction is in activation. Providers receive JSON input and narrow
 principal/credential-reference/transaction/cancellation plus optional opaque hostContext
@@ -77,7 +100,7 @@ ownership handoff, not an implemented coordinator. Optional config replacement e
 returns applied/restart-required/failed; applied revision advances only on real application.
 
 Snapshots declare absent/disabled/denied/unsupported/blocked/loading/activating/ready/
-failed/stopped/declaration-only/restart-required with scoped generation and desired/applied
+failed/stopped/declaration-only/restart-required with a runtime-local generation and desired/applied
 revision. Lifecycle observation is typed state, not parsed logs. DiagnosticSink accepts
 bounded levels/safe code enum and optional host-approved opaque correlation (sink must
 bound length), no arbitrary payload or raw errors. Clock schedules through Disposable,
@@ -96,8 +119,8 @@ plan/handoff remain planning inputs, not fabricated SHA links.
 
 Only sync Disposable and subscription Event concepts were selectively adapted,
 with new neutral Cancellation; no whole Ghost file copied. Strict schema/result
-ideas informed a new canonical data model. Types infer from schema instead of the
-source's unsafe result casts. ServiceToken/DI phantom typing is deferred. Weaver
+ideas informed a new canonical data model. Checked constructors now return explicit
+readonly structural types without unsafe result casts. ServiceToken/DI phantom typing is deferred. Weaver
 config catalog/backedges, UI/theme, routes, commands/actions, predicates, federation
 and legacy helpers/subpaths remain in Ghost, untouched.
 
@@ -106,14 +129,14 @@ and legacy helpers/subpaths remain in Ghost, untouched.
 | valid/minimal manifest; required identity errors | definition identity, zero extensions, required contribution obligation |
 | capabilities/dependency shapes | capabilityId/contractVersion and plugin/capability discriminated required edges; no version-range engine |
 | strict unexpected/nested fields | all canonical envelopes strict, missing/non-JSON values tested |
-| tenant descriptors/scope | separate scoped inventory/config/plan, zero-entry allowed; no legacy entry/compatibility fields |
-| source displayName/routes/hidden/slot when drift | intentionally unsupported canonical envelope/nested legacy fields tested; route Zod values not serializable |
+| tenant descriptors/scope | host-owned routing, coherent v2 inventory/config/plan, zero-entry allowed; no mandatory tenant or opaque route substitute |
+| historical source displayName/routes/hidden/slot drift | intentionally unsupported canonical envelope/nested legacy fields tested; legacy route schema objects were not serializable |
 | source action predicate fixture versus schema when | neither predicate nor when is an envelope API; inert JSON metadata may describe host-specific data but does not execute predicates |
 | action dispatch/composition/theme/gallery/compatibility tests | not ported as runtime semantics; retained Ghost responsibilities, no accidental compatibility claim |
 
 The source parser suite is characterization input, not an asserted executed passing
 Ghost baseline. New risk tests cover finite JSON/cycles/getters/own keys/bounds,
-coherence, type negatives, zero metadata execution, two factory scopes/request identities
+coherence, type negatives, zero metadata execution, independent activations and request identities
 and every injected port. Complete engine/security/transport race tests belong to later issues.
 
 ## Author fixture for .3 (not started)
@@ -130,9 +153,10 @@ HTTP execution and logging; these seam fakes/local tarballs are not that proof.
 
 ## Dependency/release decision
 
-Builder decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` approves exact Zod 3.25.76
-via `zod/v3` after v4 root declaration failure. No ambient shim or skipLibCheck
-exception. Zod is third-party MIT, unmodified. @changesets/cli 2.29.7 is exact-pinned
+Historically, Builder decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` approved exact
+Zod 3.25.76 via `zod/v3` after v4 root declaration failure. It was third-party MIT
+and unmodified. armada-g3w4o removes this runtime/declaration dependency without
+an ambient shim or skipLibCheck exception. @changesets/cli 2.29.7 is exact-pinned
 development-only for the real Changesets workflow/config, never package runtime.
 The package stays unpublished 0.0.0, initial MINOR changeset eventual 0.1.0 intent.
 No version/publish command, CJS claim, registry consumer or pre-audit commit/push.

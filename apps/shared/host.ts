@@ -15,7 +15,7 @@ export class DemoHost {
   readonly policy = new SecurityPolicy();
   private readonly ownership = createVersionOwnership();
   private readonly runtimes = new Map<Tenant, Runtime>();
-  private readonly events: { host: Host; event: LifecycleEvent; at: number }[] = [];
+  private readonly events: { host: Host; scope: Tenant; event: LifecycleEvent; at: number }[] = [];
   private readonly sourceOutcomes: SourceOutcome[] = [];
   private readonly changed = new Set<() => void>();
   private readonly remote: (RemoteEvent & { readonly host: Host; readonly order: number; readonly at: number })[] = [];
@@ -65,14 +65,17 @@ export class DemoHost {
         async evaluate(request) {
           const assigned =
             request.definition.identity.pluginId === "basic-validation" || (scope === "b" && request.definition.identity.pluginId === "reference-required");
-          return assigned && request.context.scope.tenantId === scope && request.selection.enabled && request.binding?.loaderId === "loader-mf"
+          return assigned &&
+            request.context.authorizationId === ports.context.authorizationId &&
+            request.selection.enabled &&
+            request.binding?.loaderId === "loader-mf"
             ? { kind: "allow" }
             : { kind: "deny", code: "unauthorized" };
         },
       },
-      authority: this.policy,
+      authority: this.policy.forTenant(scope, ports.context.authorizationId),
       clock: this.clock,
-      observer: { observe: (event) => this.observe(event) },
+      observer: { observe: (event) => this.observe(scope, event) },
       diagnostics,
       bounds: { source: 1500, policy: 1000, load: 1500, activation: 1500, invocation: 1000, replacement: 1000, cleanup: 1000 },
       supportedContributionKinds: ["demo:validation"],
@@ -137,8 +140,8 @@ export class DemoHost {
       },
     };
   }
-  private observe(event: LifecycleEvent): void {
-    this.events.push({ host: this.host, event, at: this.clock.now() });
+  private observe(scope: Tenant, event: LifecycleEvent): void {
+    this.events.push({ host: this.host, scope, event, at: this.clock.now() });
     if (event.kind === "provider-changed") this.notify();
   }
   private notify(): void {

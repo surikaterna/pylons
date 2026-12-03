@@ -78,8 +78,18 @@ async function bunHost(hostDirectory: string, origin: string, host: "server" | "
 }
 
 function verify(result: Proof, scenario: string, traces: readonly Trace[]) {
-  const positive = ["positive", "shared-cancel", "version-race", "alias"].includes(scenario);
-  const denied = ["denied", "origin", "binding", "fanout"].includes(scenario);
+  const positive = ["positive", "shared-cancel", "version-race", "alias", "reordered"].includes(scenario);
+  const denied = [
+    "denied",
+    "origin",
+    "binding",
+    "fanout",
+    "duplicate-row",
+    "duplicate-extension",
+    "array-order",
+    "malformed-binding",
+    "mutated-mapping",
+  ].includes(scenario);
   const code = positive
     ? "loaded"
     : denied
@@ -150,7 +160,7 @@ async function scenario(root: string, hostDirectory: string, browser: Browser, h
   const artifactRoot = join(root, `.loader-build/${mode === "fanout" ? `${target}-fanout` : target}`);
   const artifact = await readFile(join(artifactRoot, "remoteEntry.js"));
   const executableFiles = await readdir(artifactRoot);
-  const digest = mode === "hash" ? "a".repeat(64) : new Bun.CryptoHasher("sha256").update(artifact).digest("hex");
+  const digest = new Bun.CryptoHasher("sha256").update(artifact).digest("hex");
   const traces: Trace[] = [];
   const owned = fixtureServer(hostDirectory, mode, artifact, digest, executableFiles, traces);
   try {
@@ -176,7 +186,9 @@ async function serveArtifact(path: string, mode: string, artifact: Uint8Array, t
   const status = mode === "status" ? 503 : mode === "redirect" ? 302 : 200;
   traces.push({ path, status, bytes: status === 200 ? artifact.length : 0 });
   if (status === 302) return new Response(null, { status, headers: { location: "/unchecked-target" } });
-  return new Response(status === 200 ? new Uint8Array(artifact) : "PRIVATE_DOCUMENT_SENTINEL", { status, headers: { "content-type": "text/javascript" } });
+  const bytes = new Uint8Array(artifact);
+  if (mode === "hash") bytes[bytes.length - 1] = (bytes[bytes.length - 1] ?? 0) === 32 ? 10 : 32;
+  return new Response(status === 200 ? bytes : "PRIVATE_DOCUMENT_SENTINEL", { status, headers: { "content-type": "text/javascript" } });
 }
 
 export async function loaderE2E(root: string, hostDirectory: string) {
@@ -190,6 +202,12 @@ export async function loaderE2E(root: string, hostDirectory: string) {
         "origin",
         "binding",
         "fanout",
+        "reordered",
+        "duplicate-row",
+        "duplicate-extension",
+        "array-order",
+        "malformed-binding",
+        "mutated-mapping",
         "hash",
         "wrong-export",
         "status",

@@ -61,7 +61,7 @@ export function sourceFake(executable = false): PlanSource {
   return {
     async read(context, cancellation) {
       if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-      if (context.scope.tenantId !== "tenant-a") return { success: false, error: { code: "unauthorized" } };
+      if (context.authorizationId !== "verified") return { success: false, error: { code: "unauthorized" } };
       const parsed = parseResolvedPlan(plan(executable));
       return parsed.success ? parsed : { success: false, error: { code: "invalid-plan" } };
     },
@@ -122,7 +122,6 @@ export function factoryFake(contexts: ActivationContext[]): PluginFactory {
               data: {
                 input,
                 config: context.configuration.values,
-                tenant: context.generation.scope.tenantId,
                 generation: context.generation.generationId,
                 subject: request.principal.subjectId,
                 credential: request.credential.reference,

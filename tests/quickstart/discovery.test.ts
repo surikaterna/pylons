@@ -13,6 +13,7 @@ const { approvals } = await composeCatalog("http://127.0.0.1:8080", { packages, 
 
 async function inspectTitles(documents: readonly unknown[], approved: readonly Approval[]) {
   const host = await openTitleHost(documents, approved, {
+    expiresAt: Date.now() + 60_000,
     authority: {
       async authorize() {
         return { kind: "deny" };
@@ -69,15 +70,15 @@ test("a separately named fixture and capability need no change to the host match
   expect(discovery.loadAttempts).toBe(0);
 });
 
-test("scope and authorization in the local source are exact", async () => {
+test("the local source checks authorization without a routing identity", async () => {
   const source = localSource(localPlan(parseCatalog(packages), approvals, localContext, localClock.now() + 60_000), localContext);
   const cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
-  for (const context of [
-    { ...localContext, scope: { ...localContext.scope, tenantId: "other" } },
-    { ...localContext, authorizationId: "other" },
-  ]) {
-    expect(await source.read(context, cancellation)).toEqual({ success: false, error: { code: "unauthorized" } });
-  }
+  expect(await source.read({ authorizationId: "other" }, cancellation)).toEqual({ success: false, error: { code: "unauthorized" } });
+  const result = await source.read(localContext, cancellation);
+  if (!result.success) throw new Error("Expected local plan");
+  expect(result.data.schemaVersion).toBe(2);
+  expect(Object.isFrozen(result.data.inventory.validity)).toBe(true);
+  expect(Object.isFrozen(result.data.inventory.installations.flatMap((entry) => entry.operatorBindings)[0]?.integrity)).toBe(true);
 });
 
 test("an unapproved exact release is identified even with otherwise valid metadata", async () => {
@@ -203,6 +204,25 @@ test("invalid package declarations and duplicate catalog or approval rows fail c
   await expect(inspectTitles([{ pylons: {} }], approvals)).rejects.toThrow("Invalid plugin package");
   await expect(inspectTitles([...packages, slugifyTitle], approvals)).rejects.toThrow("invalid-plan");
   await expect(inspectTitles(packages, [...approvals, seeds().approval])).rejects.toThrow("Duplicate operator approval");
+});
+
+test.each([undefined, 0, Infinity, Date.now() + 120_000])("the browser host cannot manufacture a missing or invalid grant (%s)", async (expiresAt) => {
+  const ports = {
+    authority: {
+      async authorize(): Promise<{ kind: "deny" }> {
+        return { kind: "deny" };
+      },
+    },
+    loader() {
+      throw new Error("Loader construction must follow grant validation");
+    },
+  };
+  if (expiresAt === undefined) {
+    // @ts-expect-error a caller without an absolute grant is not a valid host
+    await expect(openTitleHost(packages, approvals, ports)).rejects.toThrow("grant is no longer current");
+  } else {
+    await expect(openTitleHost(packages, approvals, { ...ports, expiresAt })).rejects.toThrow("grant is no longer current");
+  }
 });
 
 test("the app's string v2 input and output domains are bounded", () => {

@@ -4,14 +4,13 @@ import { cancelSource, neverCancelled } from "./loader-fixture.js";
 async function scoped(factory: PluginFactory, request: LoadRequest, tenant: string, minimum: number) {
   let provider: Provider | undefined;
   const instance = await factory.activate({
-    generation: { scope: { hostId: "host", tenantId: tenant }, definition: request.definition.identity, generationId: tenant, desiredRevision: "1" },
+    generation: { definition: request.definition.identity, generationId: "g1", desiredRevision: "1" },
     host: request.host,
     configuration: {
-      schemaVersion: 1,
-      scope: { hostId: "host", tenantId: tenant },
+      schemaVersion: 2,
       revision: "1",
       definition: request.definition.identity,
-      values: { minimum },
+      values: { minimum, tenant },
     },
     cancellation: neverCancelled,
     providers: {

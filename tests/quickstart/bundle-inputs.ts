@@ -3,7 +3,7 @@ import { realpath } from "node:fs/promises";
 import { resolve, sep } from "node:path";
 
 const ordinaryInput =
-  /^(?:examples\/host-plugin-quickstart\/[^/]+\.ts|node_modules\/(?:@pylons\/(?:contracts|core|loader-mf)\/dist\/|@module-federation\/(?:runtime|runtime-core|sdk|error-codes)\/dist\/|zod\/v3\/))/;
+  /^(?:examples\/host-plugin-quickstart\/[^/]+\.ts|node_modules\/(?:@pylons\/(?:contracts|core|loader-mf)\/dist\/|@module-federation\/(?:runtime|runtime-core|sdk|error-codes)\/dist\/))/;
 const localCoreInput = /^node_modules\/@pylons\/core\/dist\/(?:candidate|local-debug|local-plan)\./;
 
 export async function verifyBundle(inputs: readonly string[]) {

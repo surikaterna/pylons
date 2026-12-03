@@ -40,15 +40,17 @@ There is no save, state management or HMR.
    return. The next click acquires a grant in place. Same-version MF
    factories can be reused; no action is retried automatically.
 2. [`host.ts`](host.ts) composes Pylons. [`local-plan.ts`](local-plan.ts) parses
-   the portable declarations and turns exact release/extension approvals into a
-   scoped plan. After `refresh()`, [`title-actions.ts`](title-actions.ts) projects
-   admitted metadata and selection snapshots. The declaration-only
+   the portable declarations and turns exact release/extension approvals into an
+   immutable v2 plan, using the catalog server's absolute expiry rather than
+   creating a grant in the browser. After `refresh()`,
+   [`title-actions.ts`](title-actions.ts) projects admitted metadata and selection
+   snapshots. The declaration-only
    `example:title-point` owns the `title-actions` point (v1), not a menu item.
    An `example:title-action` must refer to that exact owner, depend on it, and
    match the selected extension's provided and demand-activation capability.
    Ambiguous owners, provider references, or action IDs are rejected.
 3. [`dispatch.ts`](dispatch.ts) uses the selected contribution's provider,
-   not a plugin ID or filename. The app checks the current principal and scoped
+   not a plugin ID or filename. The app checks the current principal and verified
    context **before** `demand()` because demand can fetch/execute code. Core
    separately calls the fixture authority during `invoke()`, so a role change
    while waiting to load can still deny the call.
@@ -264,6 +266,10 @@ first click, a previously loaded action, and a suspended tab where the expiry
 callback did not run. It checks in-place back/forward-cache return, cold
 explicit reload, revocation, expired response replay, unavailable/changed
 operator metadata, a hung catalog request, and role changes during the read.
+The host owns its v2 source snapshot and keeps ordinary finite grants, with no
+Core tenant or routing label. Dev tooling installed but disabled must not
+enter the ordinary client import graph. See the [v2 migration](../../docs/migration-v2.md)
+and [packed size evidence](../../docs/size.md).
 
 ## Source provenance
 

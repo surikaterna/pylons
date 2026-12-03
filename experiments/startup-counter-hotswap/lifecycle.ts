@@ -7,8 +7,7 @@ import { createRuntime, createVersionOwnership } from "@pylons/core";
 import { type Command, counterCapability } from "./protocol.ts";
 
 type Stage = Extract<Command, { kind: "stage" }>;
-const scope = { hostId: "local-server", tenantId: "counter-dev" };
-const context = { scope, authorizationId: "trusted-local-counter" };
+const context = { authorizationId: "trusted-local-counter" };
 const versionOwnership = createVersionOwnership();
 const bounds = { source: 2000, policy: 2000, load: 2000, activation: 2000, invocation: 35_000, replacement: 2000, cleanup: 2000 };
 export const cancellation: Cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
@@ -36,16 +35,15 @@ function planFor(build: Stage, locator: string) {
   };
   const expires = Date.now() + 60 * 60 * 1000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 1,
+    schemaVersion: 2,
     inventory: {
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 2,
       revision,
       validity: { freshUntil: expires, authorizedUntil: expires },
       installations: [{ definition, enabled: true, selectedExtensions: [extension.id], operatorBindings: [binding] }],
     },
     definitions: [{ schemaVersion: 1, identity: { ...definition, name: "Startup counter" }, contributions: [], extensions: [extension], dependencies: [] }],
-    configs: [{ schemaVersion: 1, scope, revision, definition, values: {} }],
+    configs: [{ schemaVersion: 2, revision, definition, values: {} }],
     provenance: { sourceId: "local-save", revision, authorizationId: context.authorizationId },
   });
   if (!parsed.success) throw new Error("invalid local plan");

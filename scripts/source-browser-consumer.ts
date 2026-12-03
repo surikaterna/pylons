@@ -6,7 +6,7 @@ import { FoundationError } from "./policy.js";
 const fixture = `
 import { createHttpPlanSource } from '@pylons/source-http';
 import { createFetchTransport } from '@pylons/source-http/fetch';
-const context = { scope: { hostId: 'host', tenantId: 'tenant' }, authorizationId: 'grant' };
+const context = { authorizationId: 'grant' };
 const source = createHttpPlanSource({
   transport: createFetchTransport(), maxResponseBytes: 4096, timeoutMilliseconds: 2000,
   clock: { now: () => 1000, schedule: (delay, callback) => { const timer = setTimeout(callback, delay); return { dispose: () => clearTimeout(timer) }; } },
@@ -35,10 +35,9 @@ export async function sourceBrowserConsumer(cwd: string): Promise<void> {
       if (path === "/metadata") {
         requests++;
         return Response.json({
-          schemaVersion: 1,
+          schemaVersion: 2,
           inventory: {
-            schemaVersion: 1,
-            scope: { hostId: "host", tenantId: "tenant" },
+            schemaVersion: 2,
             revision: "r",
             validity: { freshUntil: 1500, authorizedUntil: 1500 },
             installations: [],

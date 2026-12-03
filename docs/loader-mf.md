@@ -37,14 +37,15 @@ not vendor-only preflight. Each clean target consumer installs loader directly
 with disclosed consumer-only contracts tarball override: NOT registry proof.
 Packed runtime manifests contain exact version edges, no workspace/file/link.
 
-Each installed graph has **7 packages**: loader, contracts, Zod3.25.76 and MF
-runtime/runtime-core/sdk/error-codes2.9.0. No core/Ghost/Weaver/React/logger/
+Each current installed graph has **6 packages**: loader, dependency-free
+contracts and MF runtime/runtime-core/sdk/error-codes2.9.0. No Zod (historically
+the seventh package) or core/Ghost/Weaver/React/logger/
 webpack/Node/Bun types package. Strict ES2022/types[]/skipLibCheckfalse NodeNext
-and Bundler each select **84 declaration files**, without vendor/DOM/ambient
+and Bundler select portable declarations, without vendor/DOM/ambient
 shim or unchosen facade. Private approved vendor-context/tooling declarations
 do not leak through public exports. No skipLibCheck weakening.
 
-Selected ESM static import/re-export closures each have **86 JS files**, paths
+Selected ESM static import/re-export closures have their paths
 emitted by verification, with the other Pylons target absent. Universal SDK Node
 helper is present: dynamic path/vm/node:module/node:url are not invoked by browser
 native loading. Runtime-core `utils/load.js` contains alternative computed ESM/

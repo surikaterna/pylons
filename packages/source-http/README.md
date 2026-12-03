@@ -8,21 +8,21 @@ is claimed. Owned source is MIT Copyright (c) Surikaterna.
 
 `createHttpPlanSource(options)` implements the existing `PlanSource` port.
 `createHttpDefinitionCatalog(options, verifiedContext)` implements the existing
-`DefinitionCatalog` port, bound to an externally verified host/tenant and
-authorization identity. Catalog reads discover metadata only, never install,
+`DefinitionCatalog` port, bound to an externally verified grant identity. Bind the
+route and credentials in each adapter's host-supplied options. Catalog reads discover metadata only, never install,
 import, load, or execute artifacts. There is no core, Weaver, MF, logger or UI edge.
 
-Both endpoints return **the existing canonical `ResolvedPlan` JSON object** on
+Both endpoints return **the canonical v2 `ResolvedPlan` JSON object** on
 HTTP 200: `schemaVersion`, `inventory`, `definitions`, `configs`, `provenance`.
-There is no new public wire envelope. The injected resolver receives the read
+Legacy routing fields and v1/mixed versions are rejected before success. The injected resolver receives the read
 kind, verified context and (for catalog) exact requested definition reference.
-The catalog uses the same canonical plan as proof of scoped revision/source/
+The catalog uses the same canonical plan as proof of revision/source/
 authorization correspondence, then returns only that exact definition. This
 catalog intentionally cannot expose unassigned/global definitions lacking that
 proof. It does not treat discovery as installation or execution permission.
 
 Canonical contracts parsing enforces inventory/config/definition/revision
-coherence. The source additionally requires exact scope, sourceId and
+coherence. The source additionally requires exact sourceId and
 authorizationId; finite unexpired validity; `authorizedUntil` no later than the
 policy grant; and `freshUntil` no later than request-start plus the explicit
 policy freshness horizon. Returned validity is not renewed or rewritten.
@@ -33,7 +33,7 @@ All options are explicit: `transport`, `resolveEndpoint`, `authorization`,
 `clock`, positive finite `timeoutMilliseconds`, positive safe-integer
 `maxResponseBytes`. There is no permissive default policy or universal TTL.
 `authorization.authorize(request, endpoint, cancellation)` must verify that
-this externally verified scope/authorization identity may read metadata from
+this externally verified authorization identity may read metadata from
 this exact endpoint/origin with these exact explicit credentials. It returns
 the trusted sourceId, finite authorizedUntil and finite positive
 maxFreshnessMilliseconds, or a typed denial. This is **metadata source trust**,
@@ -67,13 +67,13 @@ data. Callers must obey `min(freshUntil, authorizedUntil)` for retained plans.
 No invalidation event, SSE or polling is implemented; recovery is explicit
 caller reread. Source revocation returns `unauthorized` and fails closed.
 
-Within one adapter, the newest read for the same full host/tenant/authorization/
-kind/definition lane cancels the previous local request token. Opaque revision
+Within one bound adapter, the newest read for the same authorization/kind/
+definition lane cancels the previous local request token. Opaque revision
 strings are never ordered. Late transport or policy completion cannot be
 accepted after cancellation, timeout or supersession, even if a collaborator
-ignores cancellation. Distinct tenants and authorization identities have
-distinct lanes; terminal paths remove owned subscriptions, timers and lane
-entries. Separate adapter instances are independent.
+ignores cancellation. Distinct authorization identities have distinct lanes;
+terminal paths remove owned subscriptions, timers and lane entries. Use separate
+adapter instances for distinct routes, even if they share an authorization identity.
 
 Plan failures use only existing `SourceFailure` codes. Timeout/supersession use
 `cancelled`; 401/403 or invalid provenance/grant use `unauthorized`; malformed,

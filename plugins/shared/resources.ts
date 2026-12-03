@@ -1,6 +1,6 @@
 import type { ActivationContext } from "@pylons/contracts";
 import { object } from "../../apps/shared/domain.js";
-import { acquired } from "../../apps/shared/trace-contract.js";
+import { acquired, configTenant } from "../../apps/shared/trace-contract.js";
 
 export function resources(context: ActivationContext, plugin: string): void {
   const values = context.configuration.values;
@@ -15,10 +15,12 @@ export async function initialize(context: ActivationContext, plugin: string): Pr
   const values = context.configuration.values;
   if (!object(values)) return false;
   if (values.initMode === "hold" && typeof values.origin === "string") {
+    const tenant = configTenant(context);
+    if (tenant === undefined) return false;
     const controller = new AbortController();
     const subscription = values.ignoreCancel === true ? undefined : context.cancellation.onCancel(() => controller.abort());
     try {
-      await fetch(new URL(`init/${plugin}/${context.generation.scope.tenantId}`, values.origin), { signal: controller.signal });
+      await fetch(new URL(`init/${plugin}/${tenant}`, values.origin), { signal: controller.signal });
     } catch {
       return false;
     } finally {

@@ -4,7 +4,7 @@ import type { HttpSourceOptions } from "./types.js";
 
 export function createHttpDefinitionCatalog(options: HttpSourceOptions, context: VerifiedContext): DefinitionCatalog {
   const reader = new MetadataReader(options);
-  const bound = Object.freeze({ scope: Object.freeze({ ...context.scope }), authorizationId: context.authorizationId });
+  const bound = Object.freeze({ authorizationId: context.authorizationId });
   return {
     async read(definition, cancellation) {
       try {

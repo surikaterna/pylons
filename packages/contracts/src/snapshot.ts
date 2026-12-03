@@ -75,6 +75,7 @@ function clone(value: unknown, budget: Budget, depth: number): JsonValue {
   }
 }
 
+/** Detach and deeply freeze plain JSON data. Throws for invalid data or beyond the fixed depth, node or character budgets. */
 export function snapshotJson(value: unknown): JsonValue {
   return clone(value, { remaining: 10_000, characters: 1_000_000, active: new Set() }, 0);
 }

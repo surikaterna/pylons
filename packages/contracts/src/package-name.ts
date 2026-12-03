@@ -1,14 +1,13 @@
-import { z } from "zod/v3";
-
 const segment = "[a-z0-9][a-z0-9._-]*";
 const unscopedName = new RegExp(`^${segment}$`);
-const scopedName = new RegExp(`^@${segment}/${segment}$`);
+export const scopedName = new RegExp(`^@${segment}/${segment}$`);
 const reservedUnscopedNames = new Set(["node_modules", "favicon.ico"]);
-const maxPackageNameLength = 214;
+export const maxPackageNameLength = 214;
 
-export const scopedPackageNameSchema = z.string().max(maxPackageNameLength).regex(scopedName);
+export function isScopedPackageName(name: string): boolean {
+  return name.length <= maxPackageNameLength && scopedName.test(name);
+}
 
-export const packageNameSchema = z
-  .string()
-  .max(maxPackageNameLength)
-  .refine((name) => scopedName.test(name) || (unscopedName.test(name) && !reservedUnscopedNames.has(name)));
+export function isPackageName(name: string): boolean {
+  return isScopedPackageName(name) || (name.length <= maxPackageNameLength && unscopedName.test(name) && !reservedUnscopedNames.has(name));
+}

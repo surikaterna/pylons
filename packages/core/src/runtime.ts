@@ -71,7 +71,7 @@ export function assembleRuntime<T extends RuntimeServices>(
 function snapshotOptions<T extends RuntimeServices>(options: T): T {
   return Object.freeze({
     ...options,
-    context: Object.freeze({ ...options.context, scope: Object.freeze({ ...options.context.scope }) }),
+    context: Object.freeze({ authorizationId: options.context.authorizationId }),
     bounds: Object.freeze({ ...options.bounds }),
     supportedContributionKinds: Object.freeze([...options.supportedContributionKinds]),
     securityStartupCapabilities: Object.freeze(options.securityStartupCapabilities.map((capability) => Object.freeze({ ...capability }))),

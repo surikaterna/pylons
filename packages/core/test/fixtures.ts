@@ -88,8 +88,11 @@ export interface PluginFixture {
   readonly version?: string;
 }
 
-export function plan(plugins: readonly PluginFixture[] = [{ id: "base", entries: [extension()] }], revision = "r1", tenant = "a"): ResolvedPlan {
-  const scope = { hostId: "host", tenantId: tenant };
+export function plan(
+  plugins: readonly PluginFixture[] = [{ id: "base", entries: [extension()] }],
+  revision = "r1",
+  authorizationId = "verified",
+): ResolvedPlan {
   const definitions = plugins.map((plugin) => ({
     schemaVersion: 1,
     identity: { pluginId: plugin.id, name: plugin.id, definitionVersion: plugin.version ?? "v1" },
@@ -104,17 +107,16 @@ export function plan(plugins: readonly PluginFixture[] = [{ id: "base", entries:
     operatorBindings: (plugin.entries ?? []).map(binding),
   }));
   const result = parseResolvedPlan({
-    schemaVersion: 1,
-    inventory: { schemaVersion: 1, scope, revision, validity: { freshUntil: 1000, authorizedUntil: 2000 }, installations },
+    schemaVersion: 2,
+    inventory: { schemaVersion: 2, revision, validity: { freshUntil: 1000, authorizedUntil: 2000 }, installations },
     definitions,
     configs: installations.map((entry, index) => ({
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 2,
       revision,
       definition: entry.definition,
       values: { minimum: plugins[index]?.value ?? 3 },
     })),
-    provenance: { sourceId: "fixture", revision, authorizationId: "verified" },
+    provenance: { sourceId: "fixture", revision, authorizationId },
   });
   if (!result.success) throw new Error("invalid-fixture");
   return result.data;
@@ -195,7 +197,6 @@ function fixtureFactory(initial: ResolvedPlan, hooks: Hooks, state: FixtureState
                 subject: invocation.principal.subjectId,
                 credential: invocation.credential.reference,
                 transaction: invocation.transaction.id,
-                tenant: context.generation.scope.tenantId,
               },
             };
           },
@@ -226,7 +227,7 @@ function fixtureOptions(
   diagnostics: Diagnostic[],
 ): RuntimeOptions {
   return {
-    context: { scope: initial.inventory.scope, authorizationId: "verified" },
+    context: { authorizationId: initial.provenance.authorizationId },
     host: "server",
     hostContractVersion: "opaque",
     source,

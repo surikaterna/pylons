@@ -6,8 +6,8 @@ import { fields, rows } from "../../examples/host-plugin-quickstart/catalog-fiel
 import { serveEditor } from "../../examples/host-plugin-quickstart/serve.js";
 import { verifyBundle } from "./bundle-inputs.js";
 
-// Ordinary packed editor with server-issued catalog grants. See docs/validation.md.
-const editorSha256 = "25ee998ed68109a16c46172460349dd90c69681e541f1ea1db89330b64e1b728";
+// Ordinary packed editor with server-issued catalog grants. See docs/size.md.
+const editorSha256 = "67edeccfd6170913baf89c45bbe51e35e9c7f58cd327ffe47feb8a1330f0e3d4";
 const slug = { label: "Generate URL slug", file: "slugify-title.js", global: "example_slugify_title", output: "hello-world" };
 const titleCase = { label: "Convert to title case", file: "title-case.js", global: "example_title_case", output: "Hello World" };
 const input = "hello WORLD";

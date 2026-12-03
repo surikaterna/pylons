@@ -19,6 +19,7 @@ test("the pre-demand and per-call checks independently reject a denied role", as
   let authorityCalls = 0;
   const session = localSession(() => subject);
   const host = await openTitleHost(packages, approvals, {
+    expiresAt: Date.now() + 60_000,
     authority: {
       authorize(request) {
         authorityCalls++;
@@ -45,8 +46,8 @@ test("the pre-demand and per-call checks independently reject a denied role", as
     expect(host.loadAttempts()).toBe(1);
     expect(authorityCalls).toBe(1);
     subject = "local-editor";
-    const crossScope = { ...localContext, scope: { ...localContext.scope, tenantId: "other" } };
-    expect(await session.authority.authorize({ verifiedContext: crossScope, capability: action.provider, invocation: session.invocation() })).toEqual({
+    const wrongGrant = { ...localContext, authorizationId: "other" };
+    expect(await session.authority.authorize({ verifiedContext: wrongGrant, capability: action.provider, invocation: session.invocation() })).toEqual({
       kind: "deny",
     });
   } finally {
@@ -61,6 +62,7 @@ async function withFactory(
 ) {
   const session = localSession(() => "local-editor");
   const host = await openTitleHost(packages, approvals, {
+    expiresAt: Date.now() + 60_000,
     authority: session.authority,
     loader: () => ({
       async load() {

@@ -41,7 +41,7 @@ function artifact(value: unknown): value is Artifact {
   );
 }
 export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: HostClock) {
-  const context: VerifiedContext = { scope: { hostId: `${host}-demo`, tenantId: scope }, authorizationId: `demo-${scope}` };
+  const context: VerifiedContext = Object.freeze({ authorizationId: `demo-${scope}` });
   const token = `Bearer metadata-${host}-${scope}`;
   const grantUntil = clock.now() + 65000;
   const options: HttpSourceOptions = {
@@ -56,13 +56,7 @@ export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: 
     authorization: {
       async authorize(request, endpoint) {
         const expected = new URL(`${request.kind === "plan" ? "metadata" : "catalog"}/${host}/${scope}`, origin).href;
-        if (
-          endpoint.url !== expected ||
-          endpoint.headers.authorization !== token ||
-          request.context.authorizationId !== context.authorizationId ||
-          request.context.scope.hostId !== context.scope.hostId ||
-          request.context.scope.tenantId !== scope
-        )
+        if (endpoint.url !== expected || endpoint.headers.authorization !== token || request.context.authorizationId !== context.authorizationId)
           return { success: false, error: { code: "unauthorized" } };
         return { success: true, data: { sourceId: "loopback-fixture", authorizedUntil: grantUntil, maxFreshnessMilliseconds: 65000 } };
       },

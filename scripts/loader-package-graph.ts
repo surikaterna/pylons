@@ -27,14 +27,13 @@ export async function loaderInstalledGraph(cwd: string) {
     if (entry.startsWith("@")) for (const name of await readdir(join(modules, entry))) paths.push(join(modules, entry, name));
     else paths.push(join(modules, entry));
   }
-  if (paths.length !== 7) throw new FoundationError("loader-installed-count");
+  if (paths.length !== 6) throw new FoundationError("loader-installed-count");
   for (const path of paths) {
     if ((await lstat(path)).isSymbolicLink()) throw new FoundationError("loader-installed-link");
     const manifest = record(JSON.parse(await readFile(join(path, "package.json"), "utf8")));
     rejectRuntimeLinks(manifest);
     if (manifest.name === "@pylons/loader-mf") validateLoaderManifest(manifest);
     else if (manifest.name === "@pylons/contracts") validateContractsManifest(manifest);
-    else if (manifest.name === "zod" && manifest.version === "3.25.76") continue;
     else if (typeof manifest.name !== "string" || !vendors.has(manifest.name) || manifest.version !== "2.9.0")
       throw new FoundationError("loader-installed-vendor");
   }
@@ -43,7 +42,7 @@ export async function loaderInstalledGraph(cwd: string) {
 
 export function loaderDeclarations(files: readonly string[], target: "browser" | "server") {
   if (!files.some((file) => file.endsWith(`/@pylons/loader-mf/dist/${target}.d.ts`))) throw new FoundationError("loader-selected-declaration");
-  if (files.some((file) => /\/(@types|@module-federation|@pylons\/core|react|slf|debug)\/|lib\.dom|weaver|ghost/i.test(file)))
+  if (files.some((file) => /\/(@types|@module-federation|@pylons\/core|react|slf|debug|zod)\/|lib\.dom|weaver|ghost/i.test(file)))
     throw new FoundationError("loader-declaration-backedge");
   if (files.some((file) => file.endsWith(`/@pylons/loader-mf/dist/${target === "browser" ? "server" : "browser"}.d.ts`)))
     throw new FoundationError("loader-unchosen-declaration");
@@ -78,7 +77,7 @@ export async function loaderJavascript(cwd: string, target: "browser" | "server"
     files.add(file);
     for (const specifier of imports(await readFile(file, "utf8"), file)) pending.push(Bun.resolveSync(specifier, dirname(file)));
   }
-  if ([...files].some((file) => /\/(@pylons\/core|react|slf|debug)\/|weaver|ghost/i.test(file))) throw new FoundationError("loader-js-backedge");
+  if ([...files].some((file) => /\/(@pylons\/core|react|slf|debug|zod)\/|weaver|ghost/i.test(file))) throw new FoundationError("loader-js-backedge");
   if ([...files].some((file) => file.endsWith(`/@pylons/loader-mf/dist/${target === "browser" ? "server" : "browser"}.js`)))
     throw new FoundationError("loader-unchosen-js");
   return [...files].sort();

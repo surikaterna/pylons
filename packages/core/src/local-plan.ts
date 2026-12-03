@@ -1,11 +1,4 @@
-import {
-  type ArtifactBinding,
-  type JsonValue,
-  type PluginDefinition,
-  parseConfigSideband,
-  parsePluginDefinition,
-  type VerifiedContext,
-} from "@pylons/contracts";
+import { type ArtifactBinding, type JsonValue, type PluginDefinition, parseConfigSideband, parsePluginDefinition } from "@pylons/contracts";
 import type { PlanData } from "./candidate.js";
 import { RuntimeConfigurationError } from "./runtime.js";
 
@@ -23,7 +16,7 @@ export interface LocalFramePlan {
   readonly validity?: never;
 }
 
-export function constructLocalPlan(input: LocalFramePlan, context: VerifiedContext): PlanData {
+export function constructLocalPlan(input: LocalFramePlan): PlanData {
   // Only accept local construction inputs, not an envelope with discarded source validity.
   if (
     !input ||
@@ -35,7 +28,7 @@ export function constructLocalPlan(input: LocalFramePlan, context: VerifiedConte
     throw new RuntimeConfigurationError();
   const { revision, plugins } = input;
   if (typeof revision !== "string" || revision.length < 1 || revision.length > 256 || !Array.isArray(plugins)) throw new RuntimeConfigurationError();
-  const entries = plugins.map((plugin: LocalPlugin) => snapshotPlugin(plugin, revision, context));
+  const entries = plugins.map((plugin: LocalPlugin) => snapshotPlugin(plugin, revision));
   if (new Set(entries.map(({ definition }) => definition.identity.pluginId)).size !== entries.length) throw new RuntimeConfigurationError();
   return {
     inventory: { revision, installations: entries.map(({ installation }) => installation) },
@@ -44,13 +37,12 @@ export function constructLocalPlan(input: LocalFramePlan, context: VerifiedConte
   };
 }
 
-function snapshotPlugin(plugin: LocalPlugin, revision: string, context: VerifiedContext) {
+function snapshotPlugin(plugin: LocalPlugin, revision: string) {
   const definition = parsePluginDefinition(plugin.definition);
   if (!definition.success) throw new RuntimeConfigurationError();
   const { pluginId, definitionVersion } = definition.data.identity;
   const config = parseConfigSideband({
-    schemaVersion: 1,
-    scope: context.scope,
+    schemaVersion: 2,
     revision,
     definition: { pluginId, definitionVersion },
     values: plugin.values,

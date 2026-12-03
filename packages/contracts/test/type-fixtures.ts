@@ -45,8 +45,8 @@ export const ambientCancellation = (cancellation: Cancellation) => cancellation.
 export const badFactory: PluginFactory = { activate: async () => ({ success: false, error: { code: "arbitrary" } }) };
 
 export function readonlyConfig(value: ConfigSideband): void {
-  // @ts-expect-error config identity is immutable
-  value.scope.tenantId = "other";
+  // @ts-expect-error config has no public routing identity
+  value.scope;
   // @ts-expect-error revision is immutable
   value.revision = "other";
 }

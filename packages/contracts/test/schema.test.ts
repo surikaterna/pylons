@@ -155,8 +155,7 @@ test("rejects duplicate installs, selected extensions and bindings", () => {
 });
 
 test.each([
-  { configs: [config("other")] },
-  { configs: [config("tenant-a", "mixed")] },
+  { configs: [config("mixed")] },
   { configs: [] },
   { configs: [config(), config()] },
   { configs: [{ ...config(), definition: { pluginId: "unknown", definitionVersion: "1" } }] },
@@ -203,7 +202,7 @@ test("strict installation/config/binding envelopes reject unknown fields and abs
   expect(parseConfigSideband({ ...config(), extra: "private" }).success).toBe(false);
   const { values: _values, ...missingValues } = config();
   expect(parseConfigSideband(missingValues).success).toBe(false);
-  expect(parseInstallationInventory({ ...inventory(), scope: { ...inventory().scope, userId: "extra" } }).success).toBe(false);
+  expect(parseInstallationInventory({ ...inventory(), userId: "extra" }).success).toBe(false);
   const selected = inventory(true).installations[0];
   if (!selected) throw new Error("fixture");
   expect(parseInstallationInventory({ ...inventory(true), installations: [{ ...selected, operatorBindings: [{ ...binding, host: "extra" }] }] }).success).toBe(
