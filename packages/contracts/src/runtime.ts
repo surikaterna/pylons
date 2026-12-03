@@ -1,7 +1,7 @@
 import type { Cancellation } from "./cancellation.js";
 import type { Capability, DefinitionRef, Host } from "./definition.js";
 import type { Disposable } from "./disposable.js";
-import type { ConfigSideband, Scope } from "./installation.js";
+import type { ConfigSideband } from "./installation.js";
 import type { JsonValue } from "./json.js";
 import type { Result } from "./parsing.js";
 
@@ -18,8 +18,7 @@ export interface RegistrationFailure {
   readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider";
 }
 
-export interface ScopedGeneration {
-  readonly scope: Scope;
+export interface Generation {
   readonly definition: DefinitionRef;
   readonly generationId: string;
   readonly desiredRevision: string;
@@ -49,7 +48,7 @@ export interface ResourceOwnership {
 }
 
 export interface ActivationContext {
-  readonly generation: ScopedGeneration;
+  readonly generation: Generation;
   readonly host: Host;
   readonly configuration: ConfigSideband;
   readonly cancellation: Cancellation;
@@ -81,11 +80,11 @@ export type RuntimeState =
   | "declaration-only"
   | "restart-required";
 export interface RuntimeSnapshot {
-  readonly generation: ScopedGeneration;
+  readonly generation: Generation;
   readonly extensionId?: string;
   readonly state: RuntimeState;
   readonly failureCode?: "dependency-missing" | "dependency-cycle" | "load-failed" | "activation-failed" | "expired" | "cleanup-failed";
 }
 export type LifecycleEvent =
   | { readonly kind: "state-changed"; readonly snapshot: RuntimeSnapshot }
-  | { readonly kind: "provider-changed"; readonly generation: ScopedGeneration; readonly capability: Capability; readonly ready: boolean };
+  | { readonly kind: "provider-changed"; readonly generation: Generation; readonly capability: Capability; readonly ready: boolean };

@@ -40,13 +40,20 @@ test("credentials derive verified tenant and fresh request identity, not body cl
   const request = policy.request(credential);
   expect(
     (
-      await policy.authorize({
+      await policy.forTenant("b", "shared-grant").authorize({
         capability: validation,
-        verifiedContext: { scope: { hostId: "host", tenantId: "b" }, authorizationId: "b" },
+        verifiedContext: { authorizationId: "shared-grant" },
         invocation: request,
       })
     ).kind,
   ).toBe("deny");
+  expect(
+    await policy.forTenant("a", "shared-grant").authorize({
+      capability: validation,
+      verifiedContext: { authorizationId: "shared-grant" },
+      invocation: request,
+    }),
+  ).toEqual({ kind: "allow" });
   expect(policy.request(credential).transaction.id).not.toBe(request.transaction.id);
   expect(policy.initialize(false)).toBe(false);
   expect(authenticate("SECRET_HEADER_SENTINEL")).toBeUndefined();

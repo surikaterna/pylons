@@ -8,11 +8,10 @@ export async function assertFactory(source: string, definition: PluginDefinition
   assert(object(module) && object(module.factory) && typeof module.factory.activate === "function", "named object-ABI factory");
   const providers: Provider[] = [];
   const cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
-  const scope = { tenantId: "test", hostId: "producer-only" };
   const active: unknown = await module.factory.activate({
-    generation: { scope, definition: definition.identity, generationId: "test", desiredRevision: "test" },
+    generation: { definition: definition.identity, generationId: "test", desiredRevision: "test" },
     host: "browser",
-    configuration: { schemaVersion: 1, definition: definition.identity, scope, revision: "test", values: {} },
+    configuration: { schemaVersion: 2, definition: definition.identity, revision: "test", values: {} },
     cancellation,
     providers: {
       register(provided, provider) {

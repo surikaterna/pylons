@@ -3,7 +3,7 @@ export { parsePluginDefinition } from "./declaration-reader.js";
 export type { Capability, Contribution, DefinitionRef, Dependency, Extension, Host, PluginDefinition } from "./definition.js";
 export type { Disposable } from "./disposable.js";
 export type { Event } from "./event.js";
-export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Scope, Validity } from "./installation.js";
+export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Validity } from "./installation.js";
 export type { JsonValue } from "./json.js";
 export type { ParseFailure, Result, ValidationIssue } from "./parsing.js";
 export { parseConfigSideband, parseInstallationInventory, parseResolvedPlan } from "./parsing.js";
@@ -32,6 +32,7 @@ export type {
   ActivationFailure,
   CleanupFailure,
   ConfigReplacement,
+  Generation,
   InvocationContext,
   InvocationFailure,
   LifecycleEvent,
@@ -43,5 +44,4 @@ export type {
   ResourceOwnership,
   RuntimeSnapshot,
   RuntimeState,
-  ScopedGeneration,
 } from "./runtime.js";

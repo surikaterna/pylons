@@ -27,7 +27,7 @@ export function createLocalDebugRuntime(options: LocalDebugOptions): Runtime {
   const { policy, lifetime } = options;
   const signal = new CancellationSource();
   const candidate: Candidate = {
-    data: constructLocalPlan(options.plan, options.context),
+    data: constructLocalPlan(options.plan),
     valid: () => !signal.cancelled,
     evaluate: (request) => policy.evaluate({ ...request, lifetime: signal }),
   };

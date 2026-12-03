@@ -137,10 +137,15 @@ export class Coordinator {
     return this.securityReady() && this.providerReady(capability);
   }
 
-  async apply(plan: Candidate, selections: readonly Selection[], candidateCurrent: () => boolean): Promise<void> {
-    if (this.closed || !candidateCurrent()) return;
+  async apply(plan: Candidate, selections: readonly Selection[], candidateCurrent: () => boolean, onPublished?: () => void): Promise<boolean> {
+    if (this.closed || !candidateCurrent()) return false;
     const graph = buildSelectedPlan(selections, this.options.hostCapabilities);
-    if (this.closed || !candidateCurrent()) return;
+    if (this.closed || !candidateCurrent()) return false;
+    // A delayed expiry callback must not let a renewal revive the old admission epoch.
+    if (this.plan && !this.plan.valid()) {
+      this.expire(this.plan);
+      if (this.closed || !candidateCurrent()) return false;
+    }
     const previous = [...this.generations.values()];
     this.plan = plan;
     this.selections = selections;
@@ -149,6 +154,7 @@ export class Coordinator {
       this.admissionCancellation = new CancellationSource();
       this.revoked = false;
     }
+    onPublished?.();
     const active = () => this.plan === plan && this.admitting();
     const current = () => active() && candidateCurrent();
     const cleanup: Promise<boolean>[] = [];
@@ -160,13 +166,14 @@ export class Coordinator {
     }
     await Promise.all(cleanup);
     for (const selection of selections) {
-      if (!current()) return;
+      if (!current()) return true;
       await this.applySelection(selection, current);
     }
     for (const id of this.graph.optionalMissing) {
-      if (!current()) return;
+      if (!current()) return true;
       if (this.generations.has(id)) this.observation.diagnose("unsupported-kind");
     }
+    return true;
   }
 
   private async applySelection(selection: Selection, candidateCurrent: () => boolean): Promise<void> {
@@ -227,8 +234,8 @@ export class Coordinator {
     );
   }
 
-  expire(): void {
-    if (this.closed) return;
+  expire(plan: Candidate): void {
+    if (this.closed || this.revoked || this.plan !== plan) return;
     this.revoke();
     for (const generation of this.generations.values()) {
       if (this.closed) return;

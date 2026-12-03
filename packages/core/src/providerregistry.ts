@@ -1,4 +1,4 @@
-import type { Capability, Provider, ProviderRegistrar, ScopedGeneration } from "@pylons/contracts";
+import type { Capability, Generation, Provider, ProviderRegistrar } from "@pylons/contracts";
 import { capabilityKey } from "./compatibility.js";
 import type { Observation } from "./observation.js";
 
@@ -9,7 +9,7 @@ export class ProvisionalProviders implements ProviderRegistrar {
 
   constructor(
     private readonly declared: readonly Capability[],
-    private readonly generation: ScopedGeneration,
+    private readonly generation: Generation,
     private readonly observation: Observation,
   ) {}
 

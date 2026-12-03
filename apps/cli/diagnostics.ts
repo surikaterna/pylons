@@ -12,7 +12,7 @@ export function printDiagnostics(host: DemoHost, detailed: boolean, phase: strin
     if (snapshot.state === "blocked") console.error("  Not ready: demand or dependencies may be outstanding; state alone does not identify the cause.");
     if (detailed)
       console.error(
-        `  host=${value.scope.hostId} extension=${snapshot.extensionId ?? "unavailable"} declared=${capabilities?.join(",") ?? "metadata-unavailable"}`,
+        `  host=${view.host}-demo extension=${snapshot.extensionId ?? "unavailable"} declared=${capabilities?.join(",") ?? "metadata-unavailable"}`,
       );
   }
   if (!view.plugins.length) console.error("No plugin snapshots discovered; no plugin state is inferred.");

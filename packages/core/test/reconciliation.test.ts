@@ -75,6 +75,23 @@ test("source failure and invalid candidates do not renew finite prior validity",
   expect(h.clock.pending).toBe(0);
 });
 
+test("absolute expiry fences metadata, demand and invocation without a timer callback", async () => {
+  const h = harness();
+  await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
+  expect(h.runtime.metadata()).toHaveLength(1);
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
+  // Simulate a suspended scheduler, not a stopped clock.
+  h.clock.time = 1000;
+  expect(h.clock.pending).toBeGreaterThan(0);
+  expect(h.runtime.metadata()).toHaveLength(0);
+  expect((await h.runtime.demand(capability, signal())).success).toBe(false);
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect(h.counts().calls).toBe(1);
+  await h.runtime.shutdown();
+  expect(h.clock.pending).toBe(0);
+});
+
 test("serialized coalesced reread discards superseded source result", async () => {
   const first = deferred<Result<ResolvedPlan, SourceFailure>>();
   let reads = 0;

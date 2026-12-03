@@ -41,7 +41,6 @@ export async function activate(origin: string, host: Host, loader: ArtifactLoade
     const activated = await bounded(
       loaded.data.activate({
         generation: {
-          scope: plan.inventory.scope,
           definition: config.definition,
           generationId: "g1",
           desiredRevision: plan.inventory.revision,

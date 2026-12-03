@@ -51,7 +51,11 @@ counted per visit. Cycles, accessors, sparse arrays, classes, symbols and nonfin
 numbers fail safely. Own JSON `__proto__` keys are preserved. Proxy inspection traps
 can execute; this parser is not a hostile-code sandbox.
 
-All five readers use checked TypeScript constructors on the scoped v1 wire.
+All five readers use checked TypeScript constructors. Inventory, config and the
+resolved plan use wire version 2 without routing fields; definitions and package
+authoring remain version 1. Bind routing in the host, not in `VerifiedContext` or
+`Generation`. A successful `PlanSource` read supplies a deeply immutable,
+coherent plan; untrusted input must be parsed at ingress first.
 They return `invalid-json` with no issues or `invalid-contract` with one sanitized
 syntax or coherence issue. The first failing check wins. Paths contain at most
 eight fixed field names or array indexes, never input keys or values.

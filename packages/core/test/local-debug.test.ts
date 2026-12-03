@@ -27,7 +27,7 @@ function frame() {
     bindings: candidate.inventory.installations.find(({ definition: ref }) => ref.pluginId === definition.identity.pluginId)?.operatorBindings ?? [],
     values: {},
   }));
-  const context = { scope: candidate.inventory.scope, authorizationId: "verified" };
+  const context = { authorizationId: "verified" };
   const activate = providerActivation({
     invoke(_input, context) {
       state.invocations++;

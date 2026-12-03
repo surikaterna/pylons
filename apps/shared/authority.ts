@@ -15,7 +15,7 @@ export function authenticate(token: unknown): Credential | undefined {
   const subject = token;
   return Object.freeze({ tenant: scope, subject, reference: `credential:${subject}` });
 }
-export class SecurityPolicy implements InvocationAuthority {
+export class SecurityPolicy {
   private initialized = false;
   private sequence = 0;
   get ready(): boolean {
@@ -25,14 +25,19 @@ export class SecurityPolicy implements InvocationAuthority {
     this.initialized = success && authenticate("a-alice") !== undefined && authenticate("b-bob") !== undefined;
     return this.initialized;
   }
-  async authorize(request: Parameters<InvocationAuthority["authorize"]>[0]): ReturnType<InvocationAuthority["authorize"]> {
-    const credential = authenticate(request.invocation.principal.subjectId);
-    const allowed =
-      this.initialized &&
-      credential?.tenant === request.verifiedContext.scope.tenantId &&
-      credential.reference === request.invocation.credential.reference &&
-      request.invocation.transaction.id.startsWith("call-");
-    return allowed ? { kind: "allow" } : { kind: "deny" };
+  forTenant(route: Tenant, authorizationId: string): InvocationAuthority {
+    return {
+      authorize: async ({ verifiedContext, invocation }) => {
+        const credential = authenticate(invocation.principal.subjectId);
+        const allowed =
+          this.initialized &&
+          verifiedContext.authorizationId === authorizationId &&
+          credential?.tenant === route &&
+          credential.reference === invocation.credential.reference &&
+          invocation.transaction.id.startsWith("call-");
+        return allowed ? { kind: "allow" } : { kind: "deny" };
+      },
+    };
   }
   request(credential: Credential, cancellation = new Signal()): InvocationContext {
     return Object.freeze({

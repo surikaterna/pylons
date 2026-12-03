@@ -7,14 +7,14 @@ feasibility implementations remain unchanged. This is not the .7 integration dem
 
 ## API and authority
 
-`createRuntime(RuntimeOptions)` requires verified host/tenant/authorization context,
+`createRuntime(RuntimeOptions)` requires a verified authorization context,
 host and opaque host contract version, source, loader, admission policy, authoritative
 per-call authorization, clock, observer, diagnostic sink, explicit bounds for source,
 policy, load, activation, invocation, replacement and cleanup, supported contribution
 kinds, security startup capabilities, externally ready host capabilities and a shared
 version owner (`createVersionOwnership`). Share one owner across all coordinators
 using a process/module cache; retain it after shutdown because code cannot be unloaded. Empty
-security requirements must be explicit, never a permissive default. Options/scope and
+security requirements must be explicit, never a permissive default. Options and
 request identity/reference fields are detached; injected ports remain host-owned.
 
 The returned runtime has `refresh`, metadata-only `metadata`, `startup`, `demand`,
@@ -31,7 +31,7 @@ context; plugins/source payloads cannot grant themselves permission.
 ## Planner and eligibility semantics
 
 Nodes are selected extensions, or one declaration-only presence node for a selection
-with zero entries, within one verified host/tenant runtime generation. Definition-level
+with zero entries, within a runtime-local generation. Definition-level
 dependencies apply to every selected node; extension dependencies add edges. Required
 plugin dependencies need the exact enabled/admitted definition and require **every** selected
 entry to be eligible and initialize. An unsupported or policy-denied selected sibling blocks
@@ -68,20 +68,27 @@ diagnostics carry safe typed states/codes, not configs, input documents, raw err
 
 ## Refresh and limitations
 
-Rereads serialize and coalesce using local request tokens, never revision sorting. Parsing,
-scope, authorization provenance and finite validity precede acceptance. Read failures/hints
+Rereads serialize and coalesce using local request tokens, never revision sorting. The host
+routes the `PlanSource`; Core expects one deeply immutable, coherent plan and does not
+reparse successful reads. An HTTP or other wire source must parse before success. Core
+checks provenance, the verified grant identity and finite absolute deadlines. A bound
+source may publish payload-free invalidation hints to prompt a reread. Read failures/hints
 do not renew validity. An explicit unauthorized source result revokes admission immediately,
 including a result whose read token was superseded by another refresh or hint. Stale success
 candidates are discarded; explicit revocation is processed before that token filter.
-Revocation is a scoped coordinator-wide latch, including empty plans, externally ready host
+Revocation is a runtime-wide latch, including empty plans, externally ready host
 targets and external security providers. It cancels the current admission epoch and closes
 plugin generations. Startup, metadata, demand, provider resolution and protected invocation
 fail closed. In-flight invocation guards retain their original epoch and cannot publish a late
 result after revocation, even if a subsequent authorized read has already restored admission.
-Only a parsed, scope/provenance-valid, still-current authoritative candidate can restore the
+Only a provenance-valid, still-current authoritative candidate can restore the
 latch; read errors, invalid candidates or hints alone cannot. Recovery creates a fresh admission
-epoch and revoked plugin instances require activation again. Other scoped coordinators remain
-independent. Expiry closes the same scoped admission boundary.
+epoch and revoked plugin instances require activation again. Other runtimes remain
+independent even with the same grant, plugin and generation labels. Expiry closes the
+same admission boundary, including per-use checks when timers are suspended. A
+renewal received after the incumbent's deadline revokes that epoch and cancels
+its work before publishing, even for the same revision. A still-valid
+same-revision renewal can retain its generation.
 Last-good admission lasts only before the minimum freshness and
 authorization expiry; clock expiry withdraws readiness. `refresh` reports candidate-read
 acceptance; per-generation snapshots report actual application/failure separately.
@@ -93,7 +100,7 @@ Disable/revocation withdraw even an instance pending restart. Superseded replace
 publish; a later authoritative reread controls recovery. Changed evaluated artifact/definition
 identities cannot silently reuse the previous version: the mandatory shared version owner
 rejects conflicts before load across coordinators and after shutdown. Composition must share
-that owner for its process/module cache; this core does not claim isolated per-tenant module
+that owner for its process/module cache; Core does not provide isolated module
 namespaces or process-wide unload. Per-host physical bindings may differ; definition versions
 remain process-owner-wide opaque identities.
 
@@ -139,7 +146,8 @@ Actual Bun tarballs install in a clean consumer with only a core direct dependen
 only local override** resolves the unpublished exact-version contracts dependency to its actual
 sibling tarball; packed/installed runtime manifests remain registry-exact, never workspace/file/link.
 This is explicitly not registry-resolution evidence. Consumers run real ESM and strict ES2022,
-types[], skipLibCheck=false NodeNext/Bundler checks. Installed graph is core/contracts/Zod only.
+types[], skipLibCheck=false NodeNext/Bundler checks. The current installed graph is
+Core and Contracts only; Contracts has no runtime dependencies.
 
 Runtime reference `146f7336a3e70412e764c07e566edcbf54803836`, exact Ghost inputs:
 `packages/plugin-system/src/{event-emitter,capability-registry,capability-validation,compatibility}.ts`,

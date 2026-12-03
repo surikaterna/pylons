@@ -71,7 +71,7 @@ function requiredReady(report: unknown, plugin: string, state: string): number {
     return (
       get(event, "kind") === "state-changed" &&
       get(snapshot, "state") === state &&
-      get(get(generation, "scope"), "tenantId") === "b" &&
+      get(record, "scope") === "b" &&
       get(get(generation, "definition"), "pluginId") === plugin
     );
   });

@@ -5,11 +5,10 @@ import type { HttpSourceOptions, MetadataResponse, TransportFailure } from "../s
 import { Cancel, context, deferred, definition, options, plan, TestClock } from "./fixtures.js";
 
 test("catalog snapshots externally verified context at construction and requested ref at read", async () => {
-  const input = { scope: { ...context.scope }, authorizationId: context.authorizationId };
+  const input = { ...context };
   const ref = { ...definition };
   const pending = deferred<Result<MetadataResponse, TransportFailure>>();
   const catalog = createHttpDefinitionCatalog({ ...options("http://localhost"), transport: { read: () => pending.promise } }, input);
-  input.scope.tenantId = "other";
   input.authorizationId = "other";
   const result = catalog.read(ref, new Cancel());
   ref.pluginId = "other";
@@ -19,11 +18,10 @@ test("catalog snapshots externally verified context at construction and requeste
   expect(await result).toEqual({ success: true, data: expected });
 });
 test("plan read snapshots verified context across policy and transport awaits", async () => {
-  const input = { scope: { ...context.scope }, authorizationId: context.authorizationId };
+  const input = { ...context };
   const pending = deferred<Result<MetadataResponse, TransportFailure>>();
   const source = createHttpPlanSource({ ...options("http://localhost"), transport: { read: () => pending.promise } });
   const result = source.read(input, new Cancel());
-  input.scope.tenantId = "other";
   input.authorizationId = "other";
   pending.resolve({ success: true, data: { status: 200, body: JSON.stringify(plan()) } });
   expect(await result).toEqual({ success: true, data: plan() });

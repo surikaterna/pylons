@@ -1,15 +1,7 @@
-import { type DeclarationPath, list, own, record, reject, requiredJson, text } from "./declaration-input.js";
-import { isIdentifier, isVersion, readDefinitionRef, readSchemaVersion } from "./declaration-reader.js";
-import type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Scope, Validity } from "./installation.js";
+import { type DeclarationPath, list, own, readPlanVersion, record, reject, requiredJson, text } from "./declaration-input.js";
+import { isIdentifier, isVersion, readDefinitionRef } from "./declaration-reader.js";
+import type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Validity } from "./installation.js";
 import type { JsonValue } from "./json.js";
-
-function readScope(value: JsonValue | undefined, path: DeclarationPath): Scope {
-  const input = record(value, path, ["hostId", "tenantId"]);
-  return Object.freeze({
-    hostId: text(own(input, "hostId"), [...path, "hostId"], isIdentifier),
-    tenantId: text(own(input, "tenantId"), [...path, "tenantId"], isIdentifier),
-  });
-}
 
 export function readRevision(value: JsonValue | undefined, path: DeclarationPath): string {
   return text(value, path, (revision) => revision.length > 0 && revision.length <= 256);
@@ -70,21 +62,19 @@ function checkInstallationIds(installations: readonly Installation[], path: Decl
 }
 
 export function readInventory(value: JsonValue | undefined, path: DeclarationPath): InstallationInventory {
-  const input = record(value, path, ["schemaVersion", "scope", "revision", "validity", "installations"]);
-  const schemaVersion = readSchemaVersion(input, path);
-  const scope = readScope(own(input, "scope"), [...path, "scope"]);
+  const input = record(value, path, ["schemaVersion", "revision", "validity", "installations"]);
+  const schemaVersion = readPlanVersion(input, path);
   const revision = readRevision(own(input, "revision"), [...path, "revision"]);
   const validity = readValidity(own(input, "validity"), [...path, "validity"]);
   const installations = list(own(input, "installations"), [...path, "installations"], readInstallation);
   checkInstallationIds(installations, [...path, "installations"]);
-  return Object.freeze({ schemaVersion, scope, revision, validity, installations });
+  return Object.freeze({ schemaVersion, revision, validity, installations });
 }
 
 export function readConfig(value: JsonValue, path: DeclarationPath): ConfigSideband {
-  const input = record(value, path, ["schemaVersion", "scope", "revision", "definition", "values"]);
+  const input = record(value, path, ["schemaVersion", "revision", "definition", "values"]);
   return Object.freeze({
-    schemaVersion: readSchemaVersion(input, path),
-    scope: readScope(own(input, "scope"), [...path, "scope"]),
+    schemaVersion: readPlanVersion(input, path),
     revision: readRevision(own(input, "revision"), [...path, "revision"]),
     definition: readDefinitionRef(own(input, "definition"), [...path, "definition"]),
     values: requiredJson(own(input, "values"), [...path, "values"]),

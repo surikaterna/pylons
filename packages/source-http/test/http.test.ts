@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { ResolvedPlan, SourceFailure, VerifiedContext } from "@pylons/contracts";
+import type { ResolvedPlan, SourceFailure } from "@pylons/contracts";
 import { createHttpDefinitionCatalog, createHttpPlanSource } from "../src/index.js";
 import { Cancel, context, definition, options, plan, TestClock } from "./fixtures.js";
 
@@ -7,11 +7,27 @@ let server: ReturnType<typeof Bun.serve>;
 let origin = "";
 const requests: string[] = [];
 let redirected = 0;
+const legacyScope = { hostId: "legacy-host", tenantId: "legacy-tenant" };
+const routingCases: Record<string, (value: ResolvedPlan) => unknown> = {
+  v1: (value) => ({
+    ...value,
+    schemaVersion: 1,
+    inventory: { ...value.inventory, schemaVersion: 1, scope: legacyScope },
+    configs: value.configs.map((config) => ({ ...config, schemaVersion: 1, scope: legacyScope })),
+  }),
+  "mixed-inventory": (value) => ({ ...value, inventory: { ...value.inventory, schemaVersion: 1 } }),
+  "mixed-config": (value) => ({ ...value, configs: value.configs.map((config) => ({ ...config, schemaVersion: 1 })) }),
+  "extra-plan": (value) => ({ ...value, scope: legacyScope }),
+  "extra-inventory": (value) => ({ ...value, inventory: { ...value.inventory, hostId: legacyScope.hostId } }),
+  "extra-config": (value) => ({ ...value, configs: value.configs.map((config) => ({ ...config, tenantId: legacyScope.tenantId })) }),
+};
 const mutations: Record<string, (value: ResolvedPlan) => unknown> = {
   scope: (value) => ({ ...value, inventory: { ...value.inventory, scope: { hostId: "host", tenantId: "other" } } }),
   revision: (value) => ({ ...value, provenance: { ...value.provenance, revision: "other" } }),
   config: (value) => ({ ...value, configs: value.configs.map((config) => ({ ...config, revision: "other" })) }),
   configScope: (value) => ({ ...value, configs: value.configs.map((config) => ({ ...config, scope: { hostId: "other", tenantId: "other" } })) }),
+  legacy: (value) => ({ ...value, schemaVersion: 1 }),
+  mixed: (value) => ({ ...value, configs: value.configs.map((config) => ({ ...config, schemaVersion: 1 })) }),
   wrongRef: (value) => ({ ...value, definitions: value.definitions.map((entry) => ({ ...entry, identity: { ...entry.identity, pluginId: "other" } })) }),
   auth: (value) => ({ ...value, provenance: { ...value.provenance, authorizationId: "other" } }),
   source: (value) => ({ ...value, provenance: { ...value.provenance, sourceId: "other" } }),
@@ -30,11 +46,12 @@ function response(request: Request): Response {
   if (path === "declared") return new Response("small", { headers: { "content-length": "10000" } });
   if (path === "oversize") return streamed(10000);
   if (path === "utf8") return new Response(new Uint8Array([0xff]));
-  const scope: VerifiedContext = {
-    scope: { hostId: "host", tenantId: request.headers.get("x-tenant") ?? "tenant-a" },
-    authorizationId: request.headers.get("x-authorization") ?? "grant-a",
-  };
-  const value = plan(scope);
+  const value = plan({ authorizationId: request.headers.get("x-authorization") ?? "grant-a" });
+  const [kind, routingCase] = path.split("/");
+  if ((kind === "plan" || kind === "definition") && routingCase) {
+    const mutate = routingCases[routingCase];
+    return mutate ? Response.json(mutate(value)) : new Response(null, { status: 404 });
+  }
   return Response.json(mutations[path]?.(value) ?? value);
 }
 function streamed(bytes: number): Response {
@@ -57,7 +74,11 @@ test("real HTTP plan and catalog parse canonical metadata without code requests"
   const cancel = new Cancel();
   const clock = new TestClock();
   const settings = options(`${origin}/plan`, clock);
-  expect(await createHttpPlanSource(settings).read(context, cancel)).toEqual({ success: true, data: plan() });
+  const result = await createHttpPlanSource(settings).read(context, cancel);
+  expect(result).toEqual({ success: true, data: plan() });
+  if (!result.success || !result.data.configs[0]) throw new Error("Missing parsed plan");
+  expect(Object.isFrozen(result.data.configs[0].values)).toBe(true);
+  expect(Object.isFrozen(result.data.inventory.validity)).toBe(true);
   const expected = plan().definitions[0];
   if (!expected) throw new Error("Fixture definition missing");
   expect(await createHttpDefinitionCatalog(settings, context).read(definition, cancel)).toEqual({ success: true, data: expected });
@@ -83,6 +104,25 @@ for (const path of Object.keys(mutations)) {
     expect(result).toEqual({ success: false, error: { code: ["auth", "source", "authorization"].includes(path) ? "unauthorized" : "invalid-plan" } });
   });
 }
+for (const routingCase of Object.keys(routingCases)) {
+  test(`real HTTP plan and definition routes reject ${routingCase}`, async () => {
+    const base = options(origin);
+    const settings = {
+      ...base,
+      resolveEndpoint: (request: Parameters<typeof base.resolveEndpoint>[0]) => ({
+        ...base.resolveEndpoint(request),
+        url: `${origin}/${request.kind}/${routingCase}`,
+      }),
+    };
+    const before = requests.length;
+    expect(await createHttpPlanSource(settings).read(context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
+    expect(await createHttpDefinitionCatalog(settings, context).read(definition, new Cancel())).toEqual({
+      success: false,
+      error: { code: "invalid-definition" },
+    });
+    expect(requests.slice(before)).toEqual([`plan/${routingCase}`, `definition/${routingCase}`]);
+  });
+}
 for (const path of ["bad-json", "declared", "oversize", "utf8", "redirect"]) {
   test(`real HTTP rejects ${path} without following redirects`, async () => {
     const result = await createHttpPlanSource(options(`${origin}/${path}`)).read(context, new Cancel());
@@ -102,10 +142,11 @@ test("catalog requested ref exact, 404 and source denial mapped into existing ca
     error: { code: "unavailable" },
   });
 });
-test("concurrent real HTTP tenants and authorization identities stay separate; no cache", async () => {
+test("concurrent bound HTTP adapters with the same grant and distinct grants within an adapter do not supersede each other", async () => {
   const source = createHttpPlanSource(options(`${origin}/plan`));
-  const contexts = [context, { ...context, authorizationId: "grant-b" }, { scope: { hostId: "host", tenantId: "tenant-b" }, authorizationId: "grant-b" }];
-  const results = await Promise.all(contexts.map((entry) => source.read(entry, new Cancel())));
+  const other = createHttpPlanSource(options(`${origin}/bound-other-route`));
+  const contexts = [context, { authorizationId: "grant-b" }, context];
+  const results = await Promise.all(contexts.map((entry, index) => (index === 2 ? other : source).read(entry, new Cancel())));
   expect(results).toEqual(contexts.map((entry) => ({ success: true, data: plan(entry) })));
   const before = requests.length;
   await source.read(context, new Cancel());

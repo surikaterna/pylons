@@ -12,7 +12,7 @@ const artifact = {
   sha256: "a".repeat(64),
 } satisfies import("./artifact-index.js").Artifact;
 function plan() {
-  return fixturePlan("cli", origin, artifact);
+  return fixturePlan(origin, artifact);
 }
 
 function first<T>(values: readonly T[]): T {
@@ -27,11 +27,12 @@ test("metadata admission narrows readonly contracts without executable imports",
   expect(result.request.extension.activation.kind).toBe("demand-capability");
 });
 
-test("disabled, wrong scope, mixed revision, finite expiry and target/origin fail closed", () => {
+test("disabled, wrong grant, legacy routing, mixed revision, finite expiry and target/origin fail closed", () => {
   const disabled = plan();
   first(disabled.inventory.installations).enabled = false;
-  const scope = plan();
-  scope.inventory.scope.tenantId = "wrong";
+  const unauthorized = plan();
+  unauthorized.provenance.authorizationId = "wrong";
+  const legacy = { ...plan(), scope: { hostId: "cli", tenantId: "opaque-a" } };
   const revision = plan();
   first(revision.configs).revision = "mixed";
   const expired = plan();
@@ -42,7 +43,7 @@ test("disabled, wrong scope, mixed revision, finite expiry and target/origin fai
   first(first(target.inventory.installations).operatorBindings).locator = `${origin}browser/remoteEntry.js`;
   const foreign = plan();
   first(first(foreign.inventory.installations).operatorBindings).locator = "https://foreign.invalid/remoteEntry.js";
-  for (const candidate of [disabled, scope, revision, expired, infinite, target, foreign]) {
+  for (const candidate of [disabled, unauthorized, legacy, revision, expired, infinite, target, foreign]) {
     expect(() => admit(JSON.stringify(candidate), "cli", origin)).toThrow();
   }
 });

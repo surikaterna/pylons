@@ -1,17 +1,13 @@
-import { type DeclarationPath, list, own, record, reject, text } from "./declaration-input.js";
-import { isIdentifier, readDefinition, readSchemaVersion } from "./declaration-reader.js";
+import { type DeclarationPath, list, own, readPlanVersion, record, reject, text } from "./declaration-input.js";
+import { isIdentifier, readDefinition } from "./declaration-reader.js";
 import type { DefinitionRef, PluginDefinition } from "./definition.js";
-import type { Installation, Scope } from "./installation.js";
+import type { Installation } from "./installation.js";
 import { readConfig, readInventory, readRevision } from "./installation-reader.js";
 import type { JsonValue } from "./json.js";
 import type { ResolvedPlan } from "./plan.js";
 
 function key(ref: DefinitionRef): string {
   return JSON.stringify([ref.pluginId, ref.definitionVersion]);
-}
-
-function sameScope(left: Scope, right: Scope): boolean {
-  return left.hostId === right.hostId && left.tenantId === right.tenantId;
 }
 
 function checkSelections(installation: Installation, definition: PluginDefinition, path: DeclarationPath): void {
@@ -36,7 +32,7 @@ function checkReferences(plan: ResolvedPlan, path: DeclarationPath): void {
   const configCounts = new Map<string, number>();
   configs.forEach((config, index) => {
     const configPath: DeclarationPath = [...path, "configs", index];
-    if (!sameScope(config.scope, inventory.scope) || config.revision !== inventory.revision) reject(configPath, "coherence");
+    if (config.revision !== inventory.revision) reject(configPath, "coherence");
     const ref = key(config.definition);
     if (!references.has(ref)) reject([...configPath, "definition"], "coherence");
     configCounts.set(ref, (configCounts.get(ref) ?? 0) + 1);
@@ -62,7 +58,7 @@ function readProvenance(value: JsonValue | undefined, path: DeclarationPath): Re
 export function readPlan(value: JsonValue, path: DeclarationPath): ResolvedPlan {
   const input = record(value, path, ["schemaVersion", "inventory", "definitions", "configs", "provenance"]);
   const plan = Object.freeze({
-    schemaVersion: readSchemaVersion(input, path),
+    schemaVersion: readPlanVersion(input, path),
     inventory: readInventory(own(input, "inventory"), [...path, "inventory"]),
     definitions: list(own(input, "definitions"), [...path, "definitions"], readDefinition),
     configs: list(own(input, "configs"), [...path, "configs"], readConfig),

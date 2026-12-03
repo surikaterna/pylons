@@ -2,7 +2,7 @@ import type { ArtifactLoader, DiagnosticSink, PluginDefinition, RuntimeSnapshot 
 import { createRuntime, createVersionOwnership, type InvocationAuthority, type VersionOwnership } from "@pylons/core";
 import type { Finding } from "./diagnostics.js";
 import { localClock, localContext } from "./fixture-context.js";
-import { grantLifetime } from "./grant.js";
+import { grantIsCurrent } from "./grant.js";
 import { localPlan, localPolicy, localSource, parseCatalog } from "./local-plan.js";
 import { browserTarget } from "./mf-release.js";
 import type { Approval } from "./operator-catalog.js";
@@ -26,7 +26,7 @@ function rejectedSelections(snapshots: readonly RuntimeSnapshot[], definitions: 
 
 interface HostPorts {
   readonly authority: InvocationAuthority;
-  readonly expiresAt?: number;
+  readonly expiresAt: number;
   readonly versionOwnership?: VersionOwnership;
   loader(definitions: readonly PluginDefinition[], diagnostics: DiagnosticSink): ArtifactLoader;
   didFind?(finding: Finding): void;
@@ -34,7 +34,8 @@ interface HostPorts {
 
 export async function openTitleHost(packageDocuments: readonly unknown[], approvals: readonly Approval[], ports: HostPorts) {
   const definitions = parseCatalog(packageDocuments);
-  const plan = localPlan(definitions, approvals, localContext, ports.expiresAt ?? localClock.now() + grantLifetime);
+  if (!grantIsCurrent(ports.expiresAt)) throw new Error("The title catalog grant is no longer current");
+  const plan = localPlan(definitions, approvals, localContext, ports.expiresAt);
   const findings: Finding[] = [];
   const report = (finding: Finding) => {
     findings.push(finding);

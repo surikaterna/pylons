@@ -1,5 +1,6 @@
 import { cp, mkdtemp, rm, symlink } from "node:fs/promises";
 import { join } from "node:path";
+import { grantLifetime } from "../grant.js";
 import { startProducer } from "./producer-process.js";
 
 const example = join(import.meta.dir, "..");
@@ -37,7 +38,8 @@ async function serve() {
       if (url.pathname === "/dev/editor.js") return new Response(editor, { headers: javascript });
       if (url.pathname === "/dev/realm.js") return new Response(realm, { headers: javascript });
       if (url.pathname === "/dev/realm") return realmPage(server.url.origin);
-      if (url.pathname === "/dev/config" && origin) return Response.json({ origin, catalog }, { headers: { "cache-control": "no-store" } });
+      if (url.pathname === "/dev/config" && origin)
+        return Response.json({ origin, catalog, expiresAt: Date.now() + grantLifetime }, { headers: { "cache-control": "no-store" } });
       return new Response("Not found", { status: 404 });
     },
   });

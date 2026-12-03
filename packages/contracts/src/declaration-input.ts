@@ -29,9 +29,6 @@ export type DeclarationField =
   | "configurationSchema"
   | "definition"
   | "capability"
-  | "scope"
-  | "hostId"
-  | "tenantId"
   | "revision"
   | "validity"
   | "freshUntil"
@@ -79,6 +76,12 @@ export function record(value: FieldValue, path: DeclarationPath, fields?: readon
 
 export function own(value: JsonRecord, key: DeclarationField): FieldValue {
   return Object.hasOwn(value, key) ? value[key] : undefined;
+}
+
+export function readPlanVersion(input: JsonRecord, path: DeclarationPath): 2 {
+  const version = own(input, "schemaVersion");
+  if (version !== 2) reject([...path, "schemaVersion"]);
+  return version;
 }
 
 export function text(value: FieldValue, path: DeclarationPath, valid: (text: string) => boolean): string {

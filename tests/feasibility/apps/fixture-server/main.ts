@@ -36,7 +36,7 @@ async function respond(path: string, origin: string, output: string, artifacts: 
   if (path.startsWith("metadata/") && (host === "server" || host === "browser" || host === "cli")) {
     const artifact = artifacts.find((entry) => entry.target === (host === "browser" ? "browser" : "bun"));
     if (artifact) {
-      const plan = fixturePlan(host, origin, tamper === "hash" ? { ...artifact, sha256: "0".repeat(64) } : artifact);
+      const plan = fixturePlan(origin, tamper === "hash" ? { ...artifact, sha256: "0".repeat(64) } : artifact);
       const installation = plan.inventory.installations[0];
       if (tamper === "disabled" && installation) installation.enabled = false;
       return Response.json(plan);

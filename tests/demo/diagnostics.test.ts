@@ -8,7 +8,6 @@ import { observedPorts, type SourceOutcome, sourceGuidance } from "../../apps/sh
 
 const snapshot: RuntimeSnapshot = {
   generation: {
-    scope: { hostId: "cli-demo", tenantId: "a" },
     definition: { pluginId: "evil\u001b[31m\nplugin", definitionVersion: "1" },
     generationId: "g2",
     desiredRevision: "r1",
@@ -25,7 +24,7 @@ test("safe projection strips terminal escapes, bounds IDs and omits extra payloa
   expect(safeId("x".repeat(200))).toHaveLength(96);
   expect(projected.failureCode).toBe("expired");
   expect(projected.generation.appliedRevision).toBeUndefined();
-  const entry = { at: 1000, event: safeEvent({ kind: "state-changed", snapshot: value }) };
+  const entry = { at: 1000, scope: "a" as const, event: safeEvent({ kind: "state-changed", snapshot: value }) };
   expect(eventLine(entry)).toContain("1970-01-01T00:00:01.000Z");
   expect(eventLine(entry)).toContain("failed / expired");
   expect(eventLine(entry)).not.toContain("SENTINEL");
@@ -39,7 +38,7 @@ test("provider changes retain actual readiness and identity, not an inferred ins
     ready: false,
   });
   expect(event.kind).toBe("provider-changed");
-  expect(eventLine({ at: 0, event })).toContain("ready=false");
+  expect(eventLine({ at: 0, scope: "a", event })).toContain("ready=false");
 });
 
 test("source wrapper preserves typed operations, result identity and actual completion timestamps", async () => {
@@ -67,7 +66,7 @@ test("source wrapper preserves typed operations, result identity and actual comp
     (value) => outcomes.push(value),
   );
   const before = clock.now();
-  expect(await ports.source.read({ scope: { hostId: "cli-demo", tenantId: "b" }, authorizationId: "demo-b" }, new Signal())).toBe(plan);
+  expect(await ports.source.read({ authorizationId: "demo-b" }, new Signal())).toBe(plan);
   expect(await ports.catalog.read(snapshot.generation.definition, new Signal())).toBe(catalog);
   expect(outcomes.map((entry) => [entry.operation, entry.code, entry.scope])).toEqual([
     ["plan", "invalid-plan", "b"],

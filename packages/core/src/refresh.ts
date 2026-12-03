@@ -1,5 +1,4 @@
 import type { Disposable, Result } from "@pylons/contracts";
-import { parseResolvedPlan } from "@pylons/contracts";
 import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
 import type { Candidate } from "./candidate.js";
@@ -23,9 +22,7 @@ export class RefreshController {
     private readonly coordinator: Coordinator,
     private readonly observation: Observation,
   ) {
-    this.hint = options.source.onInvalidation?.((hint) => {
-      if (hint.scope.hostId === options.context.scope.hostId && hint.scope.tenantId === options.context.scope.tenantId) void this.refresh();
-    });
+    this.hint = options.source.onInvalidation?.(() => void this.refresh());
   }
 
   refresh(): Promise<Outcome> {
@@ -61,25 +58,29 @@ export class RefreshController {
       this.observation.diagnose("source-unavailable");
       return { success: false, error: { code: read.kind === "timeout" ? "timeout" : "unavailable" } };
     }
-    const candidate = parseResolvedPlan(read.value.data);
-    if (!candidate.success || !validPlan(candidate.data, this.options.context, this.options.clock.now())) {
+    const data = read.value.data;
+    if (!validPlan(data, this.options.context, this.options.clock.now())) {
       this.observation.diagnose("plan-invalid");
       return { success: false, error: { code: "invalid-plan" } };
     }
-    const data = candidate.data;
     const plan: Candidate = {
       data,
       valid: () => validPlan(data, this.options.context, this.options.clock.now()),
       evaluate: (request) => this.options.policy.evaluate({ ...request, validity: data.inventory.validity }),
     };
-    const current = () => token === this.requested && !this.coordinator.closed && plan.valid();
+    const current = () => plan.valid() && token === this.requested && !this.coordinator.closed;
     const selections = await selectPlan(plan, this.options, this.observation, this.cancellation);
-    if (!current()) return { success: false, error: { code: "cancelled" } };
-    this.timer?.dispose();
-    this.timer = this.options.clock.schedule(Math.max(0, expiry(candidate.data) - this.options.clock.now()), () => this.coordinator.expire());
-    await this.coordinator.apply(plan, selections, current);
+    const applied = await this.coordinator.apply(plan, selections, current, () => this.scheduleExpiry(plan, expiry(data)));
     if (this.coordinator.closed) return { success: false, error: { code: "closed" } };
-    return { success: true, data: undefined };
+    return applied ? { success: true, data: undefined } : { success: false, error: { code: "cancelled" } };
+  }
+
+  private scheduleExpiry(plan: Candidate, deadline: number): void {
+    this.timer?.dispose();
+    if (this.coordinator.closed) return;
+    const timer = this.options.clock.schedule(Math.max(0, deadline - this.options.clock.now()), () => this.coordinator.expire(plan));
+    if (this.coordinator.closed) timer.dispose();
+    else this.timer = timer;
   }
 
   close(): void {
