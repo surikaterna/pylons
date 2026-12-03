@@ -22,11 +22,11 @@ export const foundationManifest = Object.freeze({
   scripts: Object.freeze({
     lint: "biome check scripts tests apps plugins examples/host-plugin-quickstart packages/contracts/src packages/contracts/test packages/core/src packages/core/test packages/source-http/src packages/source-http/test packages/loader-mf/src packages/loader-mf/test && bun scripts/check.ts . && bun scripts/check-provenance.ts",
     typecheck:
-      "bun node_modules/typescript/bin/tsc --project packages/contracts/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/core/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/source-http/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/source-http/tsconfig.fetch.json && bun node_modules/typescript/bin/tsc --project packages/loader-mf/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project tsconfig.json && bun node_modules/typescript/bin/tsc --project packages/contracts/tsconfig.json && bun node_modules/typescript/bin/tsc --project packages/core/tsconfig.json",
+      "bun node_modules/typescript/bin/tsc --project packages/contracts/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/core/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/source-http/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project packages/source-http/tsconfig.fetch.json && bun node_modules/typescript/bin/tsc --project packages/loader-mf/tsconfig.build.json && bun node_modules/typescript/bin/tsc --project tsconfig.json && bun node_modules/typescript/bin/tsc --project packages/contracts/tsconfig.json && bun node_modules/typescript/bin/tsc --project packages/core/tsconfig.json && bun run typecheck:quickstart:author",
     test: "bun test tests packages/contracts/test packages/core/test packages/source-http/test packages/loader-mf/test",
     build: "bun scripts/build.ts && bun run build:feasibility && bun run build:loader && bun run build:demo",
     "test:e2e":
-      "bun scripts/e2e.ts && bun scripts/source-e2e.ts && bun run test:feasibility:e2e && bun run test:loader:e2e && bun run test:demo:e2e && bun run test:demo:interactive && bun tests/quickstart/cold-browser.ts",
+      "bun scripts/e2e.ts && bun scripts/source-e2e.ts && bun run test:feasibility:e2e && bun run test:loader:e2e && bun run test:demo:e2e && bun run test:demo:interactive && bun run test:quickstart:packed",
     "verify:packages":
       "bun scripts/verify-packages.ts && bun scripts/verify-core-package.ts && bun scripts/verify-source-package.ts && bun scripts/verify-loader-package.ts",
     "build:loader": "bun scripts/loader-build.ts",
@@ -44,6 +44,8 @@ export const foundationManifest = Object.freeze({
     demo: "bun scripts/demo-run.ts",
     "demo:cli": "bun .demo-build/hosts/cli.js",
     "demo:server": "bun .demo-build/hosts/server.js",
+    "typecheck:quickstart:author": "bun node_modules/typescript/bin/tsc --project examples/host-plugin-quickstart/author/tsconfig.json",
+    "test:quickstart:packed": "bun tests/quickstart/packed.ts",
   }),
   devDependencies: Object.freeze({
     "@pylons/contracts": "workspace:*",

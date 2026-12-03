@@ -2,10 +2,32 @@ import { expect, test } from "bun:test";
 import { localClock, localContext } from "../../examples/host-plugin-quickstart/fixture-context.js";
 import slugifyTitle from "../../examples/host-plugin-quickstart/fixtures/slugify-title.package.json" with { type: "json" };
 import titleTools from "../../examples/host-plugin-quickstart/fixtures/title-tools.package.json" with { type: "json" };
-import { inspectTitles } from "../../examples/host-plugin-quickstart/host.js";
+import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
 import { localPlan, localSource, parseCatalog } from "../../examples/host-plugin-quickstart/local-plan.js";
-import { type Approval, approvals, packages } from "../../examples/host-plugin-quickstart/operator-catalog.js";
+import { type Approval, localApprovals, packages } from "../../examples/host-plugin-quickstart/operator-catalog.js";
 import { isTitleInput, isTitleOutput } from "../../examples/host-plugin-quickstart/title-contract.js";
+
+const approvals = localApprovals("http://127.0.0.1:8080");
+
+async function inspectTitles(documents: readonly unknown[], approved: readonly Approval[]) {
+  const host = await openTitleHost(documents, approved, {
+    authority: {
+      async authorize() {
+        return { kind: "deny" };
+      },
+    },
+    loader: () => ({
+      async load() {
+        return { success: false, error: { code: "denied" } };
+      },
+    }),
+  });
+  try {
+    return { actions: host.actions, findings: host.findings, loadAttempts: host.loadAttempts() };
+  } finally {
+    await host.runtime.shutdown();
+  }
+}
 
 function seeds() {
   const action = structuredClone(slugifyTitle);

@@ -17,5 +17,3 @@ export interface Finding {
   readonly pluginId?: string;
   readonly contributionId?: string;
 }
-
-export const unavailable = "Discovered from metadata. Execution is not connected in this quickstart.";

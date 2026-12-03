@@ -1,5 +1,5 @@
-import type { PluginDefinition, RuntimeSnapshot } from "@pylons/contracts";
-import { createRuntime, createVersionOwnership } from "@pylons/core";
+import type { ArtifactLoader, DiagnosticSink, PluginDefinition, RuntimeSnapshot } from "@pylons/contracts";
+import { createRuntime, createVersionOwnership, type InvocationAuthority } from "@pylons/core";
 import type { Finding } from "./diagnostics.js";
 import { localClock, localContext } from "./fixture-context.js";
 import { localPlan, localPolicy, localSource, parseCatalog } from "./local-plan.js";
@@ -8,7 +8,7 @@ import { discoverTitleActions } from "./title-actions.js";
 import { sameDefinition, titleAction, titlePoint } from "./title-contract.js";
 
 const kinds: readonly string[] = [titlePoint.kind, titleAction.kind];
-const bounds = { source: 2000, policy: 2000, load: 2000, activation: 2000, invocation: 2000, replacement: 2000, cleanup: 2000 };
+const bounds = { source: 2000, policy: 2000, load: 4000, activation: 2000, invocation: 2000, replacement: 2000, cleanup: 2000 };
 
 function rejectedSelections(snapshots: readonly RuntimeSnapshot[], definitions: readonly PluginDefinition[], report: (finding: Finding) => void) {
   for (const { state, generation } of snapshots) {
@@ -22,11 +22,22 @@ function rejectedSelections(snapshots: readonly RuntimeSnapshot[], definitions: 
   }
 }
 
-export async function inspectTitles(packageDocuments: readonly unknown[], approvals: readonly Approval[]) {
+interface HostPorts {
+  readonly authority: InvocationAuthority;
+  loader(definitions: readonly PluginDefinition[], diagnostics: DiagnosticSink): ArtifactLoader;
+  didFind?(finding: Finding): void;
+}
+
+export async function openTitleHost(packageDocuments: readonly unknown[], approvals: readonly Approval[], ports: HostPorts) {
   const definitions = parseCatalog(packageDocuments);
   const plan = localPlan(definitions, approvals, localContext, localClock.now());
   const findings: Finding[] = [];
-  const report = (finding: Finding) => findings.push(finding);
+  const report = (finding: Finding) => {
+    findings.push(finding);
+    ports.didFind?.(finding);
+  };
+  const diagnostics: DiagnosticSink = { write: ({ code }) => report({ code }) };
+  const loader = ports.loader(definitions, diagnostics);
   let loadAttempts = 0;
   const runtime = createRuntime({
     context: localContext,
@@ -41,16 +52,12 @@ export async function inspectTitles(packageDocuments: readonly unknown[], approv
     hostCapabilities: [],
     versionOwnership: createVersionOwnership(),
     observer: { observe() {} },
-    diagnostics: { write: ({ code }) => report({ code }) },
-    authority: {
-      async authorize() {
-        return { kind: "deny" };
-      },
-    },
+    diagnostics,
+    authority: ports.authority,
     loader: {
-      async load() {
+      load(request) {
         loadAttempts++;
-        return { success: false, error: { code: "denied" } };
+        return loader.load(request);
       },
     },
   });
@@ -60,8 +67,9 @@ export async function inspectTitles(packageDocuments: readonly unknown[], approv
     const snapshots = runtime.snapshots();
     rejectedSelections(snapshots, definitions, report);
     const actions = discoverTitleActions(runtime.metadata(), snapshots, plan, report);
-    return { actions, findings, loadAttempts };
-  } finally {
+    return { runtime, actions, findings, loadAttempts: () => loadAttempts };
+  } catch (error) {
     await runtime.shutdown();
+    throw error;
   }
 }

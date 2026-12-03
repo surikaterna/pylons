@@ -1,11 +1,14 @@
 # Tooling and contracts validation (.2)
 
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
-root lint and typecheck include the example's TypeScript, unit gates include
-the discovery rejection controls, and `bun run test:e2e` ends with its Chromium
-cold-discovery trace. Run `bun tests/quickstart/cold-browser.ts` after compiling
-contracts/core to check the example alone. There is no new workspace or public
-manifest and the package verification profiles are unchanged.
+root lint and typecheck include the example and its strict author project;
+unit gates cover discovery, authorization and invocation boundaries.
+After `bun run typecheck`, `bun run test:quickstart:packed` runs the focused
+Chromium cold/denied/authorized trace against a clean tarball consumer.
+`bun run test:e2e` also ends with this proof. It requires system Chromium,
+`unshare`, `ip`, and Linux user/network namespace support (only the consumer's
+loopback is available during the browser run). There is no new workspace or
+public manifest, and the package verification profiles are unchanged.
 
 The .6 extension is documented in [MF loader](loader-mf.md). Exact inventory is
 now four public/six private manifests. Root lint/typecheck/unit gates include all

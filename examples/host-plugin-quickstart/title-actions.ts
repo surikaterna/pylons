@@ -3,7 +3,7 @@ import type { MetadataEntry } from "@pylons/core";
 import type { Finding } from "./diagnostics.js";
 import { sameCapability, sameDefinition, titleAction, titlePoint } from "./title-contract.js";
 
-interface TitleAction {
+export interface TitleAction {
   readonly id: string;
   readonly label: string;
   readonly definition: DefinitionRef;

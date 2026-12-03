@@ -21,7 +21,7 @@ export function parseCatalog(packages: readonly unknown[]): PluginDefinition[] {
 
 export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, now: number): ResolvedPlan {
   const { scope, authorizationId } = context;
-  const revision = "cold-local-1";
+  const revision = "local-title-editor-1";
   const approved = (definition: DefinitionRef) => approvals.find((entry) => sameDefinition(entry.definition, definition));
   if (new Set(approvals.map(({ definition }) => definition.pluginId)).size !== approvals.length) throw new Error("Duplicate operator approval");
   return {

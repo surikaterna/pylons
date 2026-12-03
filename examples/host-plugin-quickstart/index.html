@@ -25,8 +25,14 @@
         <ul id="actions" aria-label="Discovered title actions"></ul>
       </details>
       <p id="discovery" role="status">Discovering title actions…</p>
+      <label for="role">Local example role</label>
+      <select id="role">
+        <option value="local-editor">Editor</option>
+        <option value="local-reader">Read only</option>
+      </select>
+      <p>Action result: <output id="action-result" for="title" aria-live="polite"></output></p>
       <details>
-        <summary>Discovery diagnostics</summary>
+        <summary>Action diagnostics</summary>
         <ul id="diagnostics"></ul>
       </details>
     </main>
