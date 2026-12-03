@@ -70,7 +70,7 @@ test("a separately named fixture and capability need no change to the host match
 });
 
 test("scope and authorization in the local source are exact", async () => {
-  const source = localSource(localPlan(parseCatalog(packages), approvals, localContext, localClock.now()), localContext);
+  const source = localSource(localPlan(parseCatalog(packages), approvals, localContext, localClock.now() + 60_000), localContext);
   const cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
   for (const context of [
     { ...localContext, scope: { ...localContext.scope, tenantId: "other" } },

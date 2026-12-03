@@ -73,7 +73,7 @@ async function copyApp(cwd: string) {
     if (!file.isFile() || !/\.(ts|html)$/.test(file.name) || ["run.ts", "build-author.ts", "materialize-install.ts"].includes(file.name)) continue;
     await copyFile(join(root, example, file.name), join(app, file.name));
   }
-  for (const name of ["bundle-inputs.ts", "cold-browser.ts", "install-browser.ts"]) {
+  for (const name of ["bundle-inputs.ts", "cold-browser.ts", "install-browser.ts", "selection-browser.ts", "session-browser.ts"]) {
     await copyFile(join(root, "tests/quickstart", name), join(tests, name));
   }
 }
@@ -98,22 +98,34 @@ async function stageUpdate(cwd: string) {
   return update;
 }
 
-function runBrowser(cwd: string, script: string, ...args: string[]) {
+function browserCommand(script: string, args: readonly string[]) {
   // Only this consumer's loopback exists; other sessions' Vite/devhost are not reachable.
-  run(
-    [
-      "unshare",
-      "-Urn",
-      "sh",
-      "-ec",
-      'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; exec "$@"',
-      "packed-title-editor",
-      process.execPath,
-      `tests/quickstart/${script}`,
-      ...args,
-    ],
+  return [
+    "unshare",
+    "-Urn",
+    "sh",
+    "-ec",
+    'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1; exec "$@"',
+    "packed-title-editor",
+    process.execPath,
+    `tests/quickstart/${script}`,
+    ...args,
+  ];
+}
+
+function runBrowser(cwd: string, script: string, ...args: string[]) {
+  run(browserCommand(script, args), cwd);
+}
+
+function runIdleBrowser(cwd: string) {
+  // The actual 65-second idle is scoped to this probe, not the shared process runner.
+  const result = Bun.spawnSync(browserCommand("session-browser.ts", [join(cwd, "without-dev-slug-first")]), {
     cwd,
-  );
+    stdout: "inherit",
+    stderr: "inherit",
+    timeout: 110_000,
+  });
+  assert.equal(result.exitCode, 0, "Packed idle Chromium probe failed");
 }
 
 if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
@@ -132,6 +144,8 @@ try {
   const cold = join(cwd, "cold");
   await cp(install, cold, { recursive: true });
   runBrowser(cwd, "cold-browser.ts", cold);
+  runBrowser(cwd, "selection-browser.ts", join(cwd, "without-dev-slug-first"), join(cwd, "selection"));
+  runIdleBrowser(cwd);
   await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
   await installPacked(cwd, true);
   await compareInstalls(cwd, install, update, true);

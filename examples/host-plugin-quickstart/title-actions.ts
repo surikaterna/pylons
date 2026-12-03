@@ -1,6 +1,8 @@
-import type { Capability, Contribution, DefinitionRef, Extension, ResolvedPlan, RuntimeSnapshot } from "@pylons/contracts";
+import type { ArtifactBinding, Capability, Contribution, DefinitionRef, Extension, ResolvedPlan, RuntimeSnapshot } from "@pylons/contracts";
 import type { MetadataEntry } from "@pylons/core";
+import type { ArtifactMapping } from "@pylons/loader-mf/browser";
 import type { Finding } from "./diagnostics.js";
+import { sameBinding } from "./local-plan.js";
 import { sameCapability, sameDefinition, titleAction, titlePoint } from "./title-contract.js";
 
 export interface TitleAction {
@@ -10,9 +12,43 @@ export interface TitleAction {
   readonly provider: Capability;
 }
 
+export interface SelectedTitleAction extends TitleAction {
+  readonly binding: ArtifactBinding;
+}
+
+export interface PresentedAction extends TitleAction {
+  readonly definitionSha256: string;
+  readonly mapping: ArtifactMapping;
+}
+
+function sameMapping(left: ArtifactMapping, right: ArtifactMapping): boolean {
+  return (
+    sameBinding(left.binding, right.binding) &&
+    left.host === right.host &&
+    left.publisherId === right.publisherId &&
+    left.container === right.container &&
+    left.expose === right.expose &&
+    left.exportName === right.exportName &&
+    left.profile === right.profile &&
+    left.executableFiles.length === right.executableFiles.length &&
+    left.executableFiles.every((file, index) => file === right.executableFiles[index])
+  );
+}
+
+export function sameAction(left: PresentedAction, right: PresentedAction): boolean {
+  return (
+    left.id === right.id &&
+    sameDefinition(left.definition, right.definition) &&
+    left.definitionSha256 === right.definitionSha256 &&
+    sameCapability(left.provider, right.provider) &&
+    sameMapping(left.mapping, right.mapping)
+  );
+}
+
 interface SelectedExtension {
   readonly snapshot: RuntimeSnapshot;
   readonly extension: Extension;
+  readonly binding: ArtifactBinding | undefined;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -50,7 +86,9 @@ function selectedExtensions(plan: ResolvedPlan, snapshots: readonly RuntimeSnaps
     if (snapshot.state !== "blocked" || snapshot.extensionId === undefined) return [];
     const definition = plan.definitions.find(({ identity }) => sameDefinition(identity, snapshot.generation.definition));
     const extension = definition?.extensions.find(({ id }) => id === snapshot.extensionId);
-    return extension ? [{ snapshot, extension }] : [];
+    const installation = plan.inventory.installations.find(({ definition }) => sameDefinition(definition, snapshot.generation.definition));
+    const binding = installation?.operatorBindings.find(({ extensionId }) => extensionId === snapshot.extensionId);
+    return extension ? [{ snapshot, extension, binding }] : [];
   });
 }
 
@@ -67,8 +105,14 @@ function matchingAction(entry: MetadataEntry, contribution: Contribution, owners
   const providers = selected.filter(({ extension }) => extension.provides.some((value) => sameCapability(value, provider)));
   if (providers.length > 1) return "duplicate-provider";
   const candidate = providers[0];
-  if (!candidate || !matchesSelection(candidate, entry, owner, provider)) return "provider-mismatch";
-  return { id: contribution.id, label: point.label, definition: { pluginId: entry.pluginId, definitionVersion: entry.definitionVersion }, provider };
+  if (!candidate?.binding || !matchesSelection(candidate, entry, owner, provider)) return "provider-mismatch";
+  return {
+    id: contribution.id,
+    label: point.label,
+    definition: { pluginId: entry.pluginId, definitionVersion: entry.definitionVersion },
+    provider,
+    binding: candidate.binding,
+  };
 }
 
 function matchesSelection({ snapshot, extension }: SelectedExtension, ref: DefinitionRef, owner: DefinitionRef, provider: Capability): boolean {
@@ -86,7 +130,7 @@ export function discoverTitleActions(
   snapshots: readonly RuntimeSnapshot[],
   plan: ResolvedPlan,
   report: (finding: Finding) => void,
-): readonly TitleAction[] {
+): readonly SelectedTitleAction[] {
   const owners = pointOwners(metadata, snapshots, report);
   if (owners.length > 1) report({ code: "duplicate-point-owner" });
   const selected = selectedExtensions(plan, snapshots);

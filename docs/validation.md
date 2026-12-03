@@ -44,7 +44,51 @@ Both configurations check the normal input closure and disabled dev routes.
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
 
-### Packed editor baseline (armada-cslp8)
+### Packed editor: ordinary catalog renewal (armada-cslp8)
+
+The fixed editor pin now covers the example-private catalog client and
+page-lifetime session controller. From `b4516e9a4722e9a8bbb2bda7dd63849d9970cf97`
+and from the renewal candidate, independently compile and pack each revision
+(twice for the candidate; Bun 1.4.2, TypeScript 5.9.3), install each set into a fresh consumer,
+and measure the bytes fetched from the ordinary `/editor.js` route. SHA-256
+and byte counts below are for the raw response and deterministic local
+compression (`gzip -n -9 -c`, gzip 1.15; `brotli -q 11 -c < editor.raw`, Brotli 1.2.0).
+The server does not serve these compressed measurements. The historical
+Brotli hash below is not the pin or the reproduced baseline for this table.
+
+| Output | `b4516e9` bytes / SHA-256 | Renewal bytes / SHA-256 |
+| --- | --- | --- |
+| Raw | 369080 / `d4a6ba5840cac24256f0e9d4a2e8b64cc3cd107226e6855ad96268907ffd49da` | 376029 / `25ee998ed68109a16c46172460349dd90c69681e541f1ea1db89330b64e1b728` |
+| Gzip | 71081 / `db7e0cf257296e0c1869758f4cb916b0cd638e15438abcd3f3c54a20b85d14e2` | 73191 / `f3b98f6a19994bfed703052904eddc73ae3d58b8eb1af5cc788612d7677c3426` |
+| Brotli | 60435 / `69668adecb57de9bb94173a9056de484757fc8fc4cbd6ca591f5b8a521e3d8a8` | 61802 / `8a2f5c35762ce9a25b6950ba0d850982626f850795b124f2bb4ccc00ed4c1b78` |
+
+Inputs grew from 108 to 111, adding only `catalog-client.ts`,
+`editor-session.ts` and `grant.ts`. Comparing emitted module sections accounts
+for all 6,949 additional raw bytes: those new modules add 3,444, 3,773 and 371
+bytes; `dispatch.ts` −8, `editor.ts` −1,740, `host.ts` +61, `local-plan.ts` +2,
+and `title-actions.ts` +1,046. All other emitted sections match byte for byte.
+The installed public entries and packed tarball hashes are unchanged:
+Contracts `e08bbe100571ba5e2f3dbf0a105a6a2f7ccabc05a8a1d48a0db6986f6db2e341`,
+Core `4784088eb378c9610d7b4f3485522d4f85de043056e059fb52974a907ebe1edb`,
+and MF loader `196b98eb1a6fb3a781836b13f8642fa336446147c4c10722d610e1eee181905e`.
+Neither production Core expiration nor the separate 16,384-byte MF cap or
+either approved remote changed.
+
+The fixed pin is checked in 12 configurations: each initial plugin, staged
+second plugin, and both approved, with dev tooling either absent or installed
+but disabled. Both action orders execute cold, with no sibling execution on
+the first click. A separate packed Chromium subprocess has its own bound for
+a real 65-second idle; the general subprocess limit is unchanged. The probe
+also checks same-version reuse, suspended timers, back/forward-cache restore,
+explicit cold reload, and fail-closed catalog and role controls.
+The packed selection regression switches from one startup-verified operator
+mapping to another for the same visible action after back/forward-cache
+restore. Enter on the old focused button refreshes only metadata and moves
+focus to Refresh; no loader attempt, script evaluation, or invocation occurs
+until the replacement button is deliberately selected. Mixed artifact versions
+for one browser plugin still fail at startup.
+
+### Historical packed editor baseline (armada-cslp8)
 
 The prior editor pin at `fb48e4b` is historical; an intentional change
 to shipped Core can change the editor build. The new pin is for the local-frame

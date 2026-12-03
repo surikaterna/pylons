@@ -21,14 +21,24 @@ binding (URL and digest). Stop the server with Ctrl+C.
 
 The role selector is a local fixture, not authentication or a production
 authorization service. MF code runs in the app's browser realm, not a sandbox.
-The local plan has a one-minute validity window; reload to start a new session.
+Leave the tab idle for a minute, then run a title action again. The click
+checks fresh operator approval if the previous grant expired; no reload is
+needed. Your title, role and focus stay put when the exact selected action is
+still approved. If the selection changed, the click refreshes the menu but
+does not run the replacement, even if its label is unchanged. Choose the
+action again to run it. If the catalog is unavailable, fix the install and
+choose **Refresh title actions** to rediscover the menu. Refresh never runs one.
 There is no save, state management or HMR.
 
 ## What the app owns
 
 1. [`editor.ts`](editor.ts) keeps normal browser input and renders text, not
-   plugin-supplied HTML. It retains one runtime for the page and requests
-   shutdown on `pagehide`.
+   plugin-supplied HTML. [`editor-session.ts`](editor-session.ts) uses one
+   version owner for the life of the page, retires expired runtimes, and
+   rediscovers the menu cold before loading a still-approved selection.
+   `pagehide` retires the runtime without reloading on a back/forward-cache
+   return. The next click acquires a grant in place. Same-version MF
+   factories can be reused; no action is retried automatically.
 2. [`host.ts`](host.ts) composes Pylons. [`local-plan.ts`](local-plan.ts) parses
    the portable declarations and turns exact release/extension approvals into a
    scoped plan. After `refresh()`, [`title-actions.ts`](title-actions.ts) projects
@@ -78,10 +88,15 @@ mappings, with no duplicate selected extensions, artifact routes or containers.
 The install root and operator file are controlled by the local operator; the
 publisher ID is a local trust label, not a signature. The server rejects
 malformed or mismatched approval rows, missing or changed approved files, and
-symlinked install entries before listening. It serves a startup snapshot of
-metadata and checked artifact bytes rather than reading arbitrary paths per
-request. Stage changes separately and restart to apply them; this is not a
-production installer, signed registry or live catalog.
+symlinked install entries before listening. It serves immutable, checked
+startup artifact bytes, but bounds and rereads the install list, declarations
+and operator approvals for each no-store catalog request. Each grant expires
+one minute after its check began, not one minute after the browser receives
+it. Revocation affects the next grant, not one already issued and current.
+An unavailable catalog or an MF mapping that differs from the verified
+startup install cannot renew an old grant. Stage new executable releases
+separately and restart the server to apply them. This is not a production
+installer, signed registry or live executable update mechanism.
 
 ### Walkthrough: add “Convert to title case” without changing the app
 
@@ -243,6 +258,12 @@ served even though it remains in `artifacts/`. Overwriting the artifact on disk
 does not affect the original server's verified in-memory snapshot.
 Tests also exercise route ambiguity, the per-call role change, v1 payloads and
 invalid typed-handler results.
+
+The packed Chromium run also waits more than one real minute. It tests a
+first click, a previously loaded action, and a suspended tab where the expiry
+callback did not run. It checks in-place back/forward-cache return, cold
+explicit reload, revocation, expired response replay, unavailable/changed
+operator metadata, a hung catalog request, and role changes during the read.
 
 ## Source provenance
 

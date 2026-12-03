@@ -19,7 +19,7 @@ export function parseCatalog(packages: readonly unknown[]): PluginDefinition[] {
   });
 }
 
-export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, now: number): ResolvedPlan {
+export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, expiresAt: number): ResolvedPlan {
   const { scope, authorizationId } = context;
   const revision = "local-title-editor-1";
   const approved = (definition: DefinitionRef) => approvals.find((entry) => sameDefinition(entry.definition, definition));
@@ -30,7 +30,7 @@ export function localPlan(definitions: readonly PluginDefinition[], approvals: r
       schemaVersion: 1,
       scope,
       revision,
-      validity: { freshUntil: now + 60_000, authorizedUntil: now + 60_000 },
+      validity: { freshUntil: expiresAt, authorizedUntil: expiresAt },
       installations: definitions.map(({ identity }) => {
         const operatorBindings = approved(identity)?.bindings ?? [];
         return { definition: identityRef(identity), enabled: true, selectedExtensions: operatorBindings.map((b) => b.extensionId), operatorBindings };
@@ -69,7 +69,7 @@ export function localPolicy(approvals: readonly Approval[], context: VerifiedCon
   };
 }
 
-function sameBinding(left: Approval["bindings"][number], right: Approval["bindings"][number]): boolean {
+export function sameBinding(left: Approval["bindings"][number], right: Approval["bindings"][number]): boolean {
   return (
     left.extensionId === right.extensionId &&
     left.artifactKey === right.artifactKey &&

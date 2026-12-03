@@ -12,8 +12,8 @@ export async function dispatchTitle(
   session: ReturnType<typeof localSession>,
   { provider }: TitleAction,
   input: unknown,
+  invocation = session.invocation(),
 ): Promise<DispatchResult> {
-  const invocation = session.invocation();
   // Demand can load executable code before core's per-call authority runs.
   if (!session.canRun(localContext, invocation)) return { ok: false, phase: "authorization", code: "denied" };
   if (!isTitleInput(input)) return { ok: false, phase: "input", code: "invalid-input" };

@@ -8,6 +8,7 @@ import installed from "../../examples/host-plugin-quickstart/install/installed.j
 import approved from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };
 import { composeCatalog, definitionDigest } from "../../examples/host-plugin-quickstart/operator-catalog.js";
 import { readInstall } from "../../examples/host-plugin-quickstart/read-install.js";
+import { type PresentedAction, sameAction } from "../../examples/host-plugin-quickstart/title-actions.js";
 
 const origin = "http://127.0.0.1:8080";
 const packages = [owner, slug];
@@ -16,6 +17,44 @@ const slugApproval = approved.approvals[1];
 const releaseSeed = slugApproval?.releases[0];
 if (!ownerApproval || !slugApproval || !releaseSeed) throw new Error("Missing operator test seed");
 const release = releaseSeed;
+
+test("gesture identity compares each MF mapping field, not just the executable digest", async () => {
+  const { mappings } = await composeCatalog(origin, { packages, operator: approved });
+  const [mapping] = mappings;
+  expect(mapping).toBeDefined();
+  if (!mapping) throw new Error("Missing mapped release");
+  const action: PresentedAction = {
+    id: "generate-url-slug",
+    label: "Generate URL slug",
+    definition: mapping.definition.identity,
+    definitionSha256: slugApproval.definitionSha256,
+    provider: release.capability,
+    mapping,
+  };
+  expect(sameAction(action, structuredClone(action))).toBe(true);
+  expect(sameAction(action, { ...action, definitionSha256: "different" })).toBe(false);
+  for (const change of [
+    { host: "server" },
+    { publisherId: "other_publisher" },
+    { container: "other_container" },
+    { expose: "./other" },
+    { exportName: "another_factory" },
+    { executableFiles: [`${origin}/artifacts/alternate.js`] },
+    { executableFiles: [...mapping.executableFiles, `${origin}/artifacts/alternate.js`] },
+  ] satisfies Partial<PresentedAction["mapping"]>[]) {
+    expect(sameAction(action, { ...action, mapping: { ...mapping, ...change } })).toBe(false);
+  }
+  for (const change of [
+    { extensionId: "another_extension" },
+    { artifactKey: "another_factory" },
+    { artifactVersion: "3.0.0" },
+    { locator: `${origin}/artifacts/alternate.js` },
+    { loaderId: "another_loader" },
+    { integrity: { ...mapping.binding.integrity, digest: "0".repeat(64) } },
+  ] satisfies Partial<PresentedAction["mapping"]["binding"]>[]) {
+    expect(sameAction(action, { ...action, mapping: { ...mapping, binding: { ...mapping.binding, ...change } } })).toBe(false);
+  }
+});
 
 test("installation alone never creates an approval or artifact mapping", async () => {
   const operator = { ...approved, approvals: [ownerApproval] };
@@ -148,7 +187,7 @@ test("does not discover declarations or authorize executable files from ambient 
     await Bun.write(join(root, "operator.json"), JSON.stringify({ ...approved, approvals: [ownerApproval] }));
     const snapshot = await readInstall(root);
     expect(snapshot.artifacts.size).toBe(0);
-    expect(JSON.parse(snapshot.catalog).packages).toEqual(packages);
+    expect((await snapshot.checkedCatalog(new AbortController().signal)).packages).toEqual(packages);
   });
 });
 
