@@ -1,6 +1,7 @@
 # Title editor: install and run independent title actions
 
-From the Pylons repository root:
+First run the [local scratch setup](../../docs/validation.md#local-scratch-setup)
+to prepare or check `/tmp/opencode`. Then, from the Pylons repository root:
 
 ```sh
 export PATH=/home/sprawl/.local/share/mise/installs/bun/1.4.2/bin:$PATH
@@ -166,9 +167,27 @@ The author adapter derives the capability from the canonical `package.json`
 and handles registration, cleanup and runtime guards. `factory` is an ordinary
 named ESM export containing a Pylons factory object. The MF producer uses that
 same export; it does not generate a different handler. The opt-in
-[Vite devhost](../../docs/devhost.md) builds the same `handler.ts` files and
-lists the same portable declarations. It is not connected to the title editor
-and is not part of this installation walkthrough.
+[Vite devhost](../../docs/devhost-title-editor.md) builds the same `handler.ts`
+files for editing and debugging from this title editor's real action menu.
+It is a separate launcher and is not part of the installed MF path above.
+
+With the pinned tools installed and the scratch setup above complete, start
+the actual local editor and producer in one command:
+
+```sh
+bun examples/host-plugin-quickstart/dev/run.ts
+```
+
+Open the printed **Title editor** URL and edit the printed scratch file.
+The dev page shows the fixed one-hour grant and two-minute inspection
+budget. The [debug walkthrough](../../docs/devhost-title-editor.md) explains
+renewal and re-arming after expiry or timeout. With the same scratch setup,
+reproduce the browser controls and elapsed-time probe:
+
+```sh
+bun run test:quickstart:dev-browser
+bun tests/quickstart/dev-human.ts
+```
 
 The second author uses the same adapter and v2 predicates, but does not import
 the slug author. Its example algorithm trims the text, lowercases it, and
@@ -180,7 +199,8 @@ factory and rejects both v1 record input and record output for this handler.
 ## Reproduce the packed browser trace
 
 Use `/usr/bin/chromium`, `tar`, `unshare` and `ip` on Linux with user/network
-namespaces enabled:
+namespaces enabled. Complete the [local scratch setup](../../docs/validation.md#local-scratch-setup)
+before running these commands:
 
 ```sh
 bun run typecheck

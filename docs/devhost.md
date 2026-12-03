@@ -4,6 +4,8 @@
 Module Federation adapter or Webpack. No production package depends on it.
 This is a producer and read-only HTTP server, not a Pylons production loader or
 a host catalog/overlay. Only point it at trusted local source trees.
+For the actual title editor, use the separate
+[one-command editor launcher and debugger runbook](devhost-title-editor.md).
 
 ## Run it
 
@@ -24,10 +26,11 @@ bun packages/dev/quickstart/cli.ts --root "$example" 'author/*'
 The catalog contains `@pylons-demo/slugify-title` and `@pylons-demo/title-case`
 with distinct artifact URLs. `@pylons-demo/title-tools` is metadata-only:
 it has no `build` and `attempts` is zero. `--list` needs no artifacts or
-executable sources. The app does not load anything from this devhost yet.
+executable sources. This standalone command does not attach an app.
 
 To try saves without touching your worktree, stop the first server and start
-one on a scratch copy of the exact same author sources:
+one on a scratch copy of the exact same author sources. Run the
+[local scratch setup](validation.md#local-scratch-setup) first:
 
 ```sh
 scratch=$(mktemp -d /tmp/opencode/pylons-title-dev.XXXXXX)

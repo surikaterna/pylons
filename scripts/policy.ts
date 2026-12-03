@@ -27,7 +27,7 @@ export const foundationManifest = Object.freeze({
     test: "bun test tests packages/contracts/test packages/core/test packages/source-http/test packages/loader-mf/test",
     build: "bun scripts/build.ts && bun run build:feasibility && bun run build:loader && bun run build:demo",
     "test:e2e":
-      "bun scripts/e2e.ts && bun scripts/source-e2e.ts && bun run test:feasibility:e2e && bun run test:loader:e2e && bun run test:demo:e2e && bun run test:demo:interactive && bun run test:quickstart:packed && bun run test:devhost:e2e",
+      "bun scripts/e2e.ts && bun scripts/source-e2e.ts && bun run test:feasibility:e2e && bun run test:loader:e2e && bun run test:demo:e2e && bun run test:demo:interactive && bun run test:devhost:e2e && bun run test:quickstart:dev-browser && bun run test:quickstart:packed",
     "test:devhost:e2e": "bun test packages/dev/test",
     "verify:packages":
       "bun scripts/verify-packages.ts && bun scripts/verify-core-package.ts && bun scripts/verify-source-package.ts && bun scripts/verify-loader-package.ts",
@@ -48,6 +48,7 @@ export const foundationManifest = Object.freeze({
     "demo:server": "bun .demo-build/hosts/server.js",
     "typecheck:quickstart:author": "bun node_modules/typescript/bin/tsc --project examples/host-plugin-quickstart/author/tsconfig.json",
     "test:quickstart:packed": "bun tests/quickstart/packed.ts",
+    "test:quickstart:dev-browser": "bun tests/quickstart/dev-browser.ts",
   }),
   devDependencies: Object.freeze({
     "@pylons/contracts": "workspace:*",

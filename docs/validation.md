@@ -1,5 +1,33 @@
 # Tooling and contracts validation (.2)
 
+## Local scratch setup
+
+Before launching either title editor or running the quickstart QA (including
+root E2E), run this once as your normal user. Rerun it if `/tmp` is cleared:
+
+```sh
+(
+  scratch_parent=/tmp/opencode
+  if [ ! -e "$scratch_parent" ] && [ ! -L "$scratch_parent" ]; then
+    (umask 077; mkdir -m 700 -- "$scratch_parent") || exit 1
+  fi
+  if [ -z "$(find -P "$scratch_parent" -maxdepth 0 -type d -uid "$(id -u)" ! -perm /022 -print)" ] ||
+     [ ! -w "$scratch_parent" ] || [ ! -x "$scratch_parent" ]; then
+    printf '%s\n' 'Need a writable, searchable /tmp/opencode directory owned by you and not writable by group or others.' >&2
+    exit 1
+  fi
+  printf '%s\n' "Scratch parent ready: $scratch_parent"
+)
+```
+
+Only continue when it prints `Scratch parent ready: /tmp/opencode`. The
+check does not follow symlinks or change an existing directory. If it fails,
+do not use `sudo`, `chmod`, or delete someone else's path; ask the machine
+owner to resolve the conflict. Launchers and QA create and clean up their
+own scratch children, not the shared parent.
+
+## Validation gates
+
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
 unit gates cover discovery, authorization and invocation boundaries.
@@ -20,6 +48,18 @@ retains `skipLibCheck` for the pinned Vite 5.4.21 vendor declaration conflicts;
 its source is still strict and the author, root and public package projects
 do not inherit this setting. The public verification profiles and production
 dependency closures are unchanged.
+
+`bun run test:quickstart:dev-browser` is a separate required Chromium gate
+for the [actual opt-in title editor](devhost-title-editor.md), not the
+producer-side harness. Root `test:e2e` runs it before the packed MF proof so
+the normal install follows verified producer shutdown. It asserts automatic
+selection on save, an actual debugger pause mapped to the edited TS during a
+real click, last-good rejection controls, and owned frame/port retirement.
+It also tests dev grant expiry, both inspection deadlines, and role
+revocation while paused, including explicit recovery with no replay.
+Run `bun tests/quickstart/dev-human.ts` separately for ARB: the documented
+one-command launcher, 65 seconds idle after selection, 11 seconds at the
+original-source breakpoint, then a real result and SIGINT cleanup.
 
 The .6 extension is documented in [MF loader](loader-mf.md). Exact inventory is
 now four public/six private manifests. Root lint/typecheck/unit gates include all
