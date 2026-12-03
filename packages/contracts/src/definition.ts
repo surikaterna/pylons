@@ -1,5 +1,6 @@
 import { z } from "zod/v3";
 import { jsonValueSchema } from "./json.js";
+import { scopedPackageNameSchema } from "./package-name.js";
 
 export const identifierSchema = z
   .string()
@@ -7,7 +8,8 @@ export const identifierSchema = z
   .max(256)
   .regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/);
 export const versionSchema = z.string().min(1).max(128);
-export const definitionRefSchema = z.object({ pluginId: identifierSchema, definitionVersion: versionSchema }).strict().readonly();
+const pluginIdSchema = z.union([identifierSchema, scopedPackageNameSchema]);
+export const definitionRefSchema = z.object({ pluginId: pluginIdSchema, definitionVersion: versionSchema }).strict().readonly();
 export type DefinitionRef = z.infer<typeof definitionRefSchema>;
 
 export const capabilitySchema = z.object({ capabilityId: identifierSchema, contractVersion: versionSchema }).strict().readonly();
@@ -63,25 +65,31 @@ export const extensionSchema = z
   .readonly();
 export type Extension = z.infer<typeof extensionSchema>;
 
+export const displayNameSchema = z.string().min(1).max(256);
+export const definitionFields = z.object({
+  schemaVersion: z.literal(1),
+  contributions: z.array(contributionSchema).readonly(),
+  extensions: z.array(extensionSchema).readonly(),
+  dependencies: z.array(dependencySchema).readonly(),
+  configurationSchema: jsonValueSchema.optional(),
+});
+
+export function checkDeclarationIds(definition: z.infer<typeof definitionFields>, context: z.RefinementCtx): void {
+  const collections: readonly ("contributions" | "extensions")[] = ["contributions", "extensions"];
+  for (const key of collections) {
+    const ids = definition[key].map((entry) => entry.id);
+    if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path: [key], message: "duplicate" });
+  }
+}
+
+const { schemaVersion, ...declarations } = definitionFields.shape;
 export const pluginDefinitionSchema = z
   .object({
-    schemaVersion: z.literal(1),
-    identity: z
-      .object({ pluginId: identifierSchema, name: z.string().min(1).max(256), definitionVersion: versionSchema })
-      .strict()
-      .readonly(),
-    contributions: z.array(contributionSchema).readonly(),
-    extensions: z.array(extensionSchema).readonly(),
-    dependencies: z.array(dependencySchema).readonly(),
-    configurationSchema: jsonValueSchema.optional(),
+    schemaVersion,
+    identity: z.object({ pluginId: pluginIdSchema, name: displayNameSchema, definitionVersion: versionSchema }).strict().readonly(),
+    ...declarations,
   })
   .strict()
   .readonly()
-  .superRefine((definition, context) => {
-    const collections: readonly ("contributions" | "extensions")[] = ["contributions", "extensions"];
-    for (const key of collections) {
-      const ids = definition[key].map((entry) => entry.id);
-      if (new Set(ids).size !== ids.length) context.addIssue({ code: "custom", path: [key], message: "duplicate" });
-    }
-  });
+  .superRefine(checkDeclarationIds);
 export type PluginDefinition = z.infer<typeof pluginDefinitionSchema>;

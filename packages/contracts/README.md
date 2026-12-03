@@ -5,9 +5,36 @@ declarations only; no CJS compatibility claim. The initial minor changeset recor
 additive 0.1.0 intent; no versioning or publication has occurred.
 
 Named parsers accept `unknown` and return `Result<T, ParseFailure>`:
-`parsePluginDefinition`, `parseInstallationInventory`, `parseConfigSideband`,
-`parseResolvedPlan`. Definition, inventory, private config and deployment binding
-are separate ownership boundaries. Zero executable extensions are valid.
+`parsePluginPackage`, `parsePluginDefinition`, `parseInstallationInventory`,
+`parseConfigSideband`, `parseResolvedPlan`. Definition, inventory, private config
+and deployment binding are separate ownership boundaries. Zero executable
+extensions are valid.
+
+`parsePluginPackage` accepts already-decoded JSON package data. It requires own
+`name`, `version`, and `pylons` fields. `pylons` accepts only `schemaVersion`,
+`contributions`, `extensions`, `dependencies`, optional `configurationSchema`,
+and optional `displayName`. In particular, authored `pylons.identity` is invalid.
+The output is a normalized `PluginDefinition`: `identity.pluginId` and
+`identity.definitionVersion` are the exact package name and version;
+`identity.name` is `pylons.displayName` if supplied, otherwise the package name.
+Other npm fields are not projected. The parser does not resolve or read packages,
+execute code or scripts, or check registry availability.
+
+The portable name subset is at most 214 characters, with one lowercase ASCII
+letter-or-digit-led segment, or `@scope/name` with two such segments. Remaining
+segment characters may also be `.`, `_` or `-`; bare `node_modules` and
+`favicon.ico` are reserved, not their scoped forms. Package versions are exact
+SemVer strings (including prerelease/build identifiers), up to 128 characters
+with safe-integer core components. Tags, ranges, coercion and version
+normalization are not supported. `parsePluginDefinition` still accepts only
+normalized plan data. Scoped package names are allowed in plugin definition IDs
+and exact references, including plugin dependencies, without changing existing
+unscoped identifiers, portable definition versions, or other identifier and
+version contracts. Legacy unscoped IDs are not package-authoring aliases.
+
+This is a contracts-only boundary: existing demo plugins still use their
+normalized definitions, and the quickstart host and dev workflow are not part
+of this parser integration.
 
 The package also exports narrow types for source/catalog/loader/admission,
 factory/provider/cleanup, cancellation, clock, observation and safe diagnostics.

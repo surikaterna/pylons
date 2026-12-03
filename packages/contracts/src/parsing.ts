@@ -2,6 +2,7 @@ import type { z } from "zod/v3";
 import { type PluginDefinition, pluginDefinitionSchema } from "./definition.js";
 import { type ConfigSideband, configSidebandSchema, type InstallationInventory, installationInventorySchema } from "./installation.js";
 import { type ResolvedPlan, resolvedPlanSchema } from "./plan.js";
+import { pluginPackageSchema } from "./plugin-package.js";
 import { snapshotJson } from "./snapshot.js";
 
 export type Result<T, E> = { readonly success: true; readonly data: T } | { readonly success: false; readonly error: E };
@@ -19,6 +20,9 @@ const safeFields = new Set([
   "identity",
   "pluginId",
   "name",
+  "version",
+  "pylons",
+  "displayName",
   "definitionVersion",
   "contributions",
   "id",
@@ -86,6 +90,9 @@ function parse<T>(schema: z.ZodType<T, z.ZodTypeDef, unknown>, input: unknown): 
 
 export function parsePluginDefinition(input: unknown): Result<PluginDefinition, ParseFailure> {
   return parse(pluginDefinitionSchema, input);
+}
+export function parsePluginPackage(input: unknown): Result<PluginDefinition, ParseFailure> {
+  return parse(pluginPackageSchema, input);
 }
 export function parseInstallationInventory(input: unknown): Result<InstallationInventory, ParseFailure> {
   return parse(installationInventorySchema, input);
