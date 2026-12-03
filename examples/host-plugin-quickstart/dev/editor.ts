@@ -32,7 +32,7 @@ async function connect(signal: AbortSignal) {
   const peer = trustedPeer(config.origin);
   const catalog = await peer.catalog(signal);
   const { slots, packages, approvals } = await approvedSlots(config.catalog, catalog);
-  return { peer, cursor: catalog.cursor, slots, packages, approvals, origin: config.origin };
+  return { peer, cursor: catalog.cursor, slots, packages, approvals, origin: config.origin, operatorCatalog: config.catalog };
 }
 
 function bindActions(actions: readonly TitleAction[], session: ReturnType<typeof localSession>, selection: ReturnType<typeof selections>, signal: AbortSignal) {
@@ -96,8 +96,9 @@ async function show() {
   const notes = node("#diagnostics");
   const note = (text: string) => {
     const item = document.createElement("li");
-    item.textContent = text;
+    item.textContent = text.slice(0, 1000);
     notes.append(item);
+    if (notes.childElementCount > 128) notes.firstElementChild?.remove();
   };
   try {
     const data = await connect(signal);
@@ -117,7 +118,7 @@ async function show() {
     bindActions(metadata.actions, session, selection, signal);
     note("Dev · attached to the launcher’s explicitly approved local slots.");
     status.textContent = "Title action discovery complete.";
-    await selection.follow(data.cursor);
+    await selection.follow();
   } catch (error) {
     status.textContent = error instanceof Error ? error.message : "Local dev discovery failed.";
   }

@@ -120,22 +120,27 @@ Do not proxy or expose the worker or put secrets in these sources.
 
 | Route | Meaning |
 |---|---|
-| `/catalog` | `{ cursor, plugins: [{ name, version, definition, attempts, build? }] }`, with `build: { id, url, bytes }` only for executable plugins. Attempts count actual build invocations, including a failed rebuild; initial builds start at 1. |
-| `/changes?after=N` | `{ cursor, changes: [{ cursor, name, build }] }`. Initial cursor is `0`. Seed `N` from the catalog (or `0` to replay the current session); poll, apply returned changes in order, and advance to the response cursor. Ahead/invalid cursors are rejected. Restart from the newly printed URL/catalog on process restart. |
-| `/artifacts/<id>.js` | Immutable UTF-8 JS, `id` is hex SHA-256 over the served bytes (including its inline map), also used as ETag. `url` is relative to the printed base URL. |
+| `/catalog` | `{ cursor, plugins: [{ name, version, definition, attempts, build? }] }`, with `build: { id, url, bytes, publishedAt }` only for executable plugins. `publishedAt` is the cursor of that plugin's current publication (0 initially), not the global head. Attempts count actual build invocations, including a failed rebuild; initial builds start at 1. |
+| `/changes?after=N` | `{ cursor, changes: [{ cursor, name, build }] }` for a cursor from the oldest retained event minus one through the head, inclusive. Use the cursor from `/catalog` to start. Poll, apply the contiguous changes, and advance to the response cursor. An expired cursor returns `410 { "code": "cursor-expired" }`: read a fresh catalog rather than replaying. `N` must be a single canonical nonnegative decimal safe integer; ahead or invalid cursors return `400`. Use the new URL and catalog after a process restart. |
+| `/artifacts/<id>.js` | Immutable UTF-8 JS, `id` is hex SHA-256 over the served bytes (including its inline map), also used as ETag. `url` is relative to the printed base URL. An evicted exact URL returns `404`, never another build. |
 
-Failed or byte-identical rebuilds do not append events. Published bytes and
-events remain available until the worker stops. At 48 distinct artifacts
-(512 KiB each max) or 128 changes, updates that would exceed the respective
-bound preserve the current build/history and require restart to admit more.
-No client-side integrity enforcement is supplied. Modules have inline v3 maps
+The cursor starts at `0` and advances once for every successful changed build,
+including a revert. Failed or byte-identical rebuilds count as attempts only.
+The worker keeps the latest 128 descriptors and at most 48 distinct artifact
+bodies (512 KiB each). All current digests are pinned, even for idle siblings;
+adding new bytes evicts the oldest retained noncurrent body first, regardless of
+which plugin published it. Plugins sharing a digest share one body. A retained
+descriptor can outlive its bytes: after an exact `404`, read a fresh catalog
+before deciding what to fetch. Neither window requires restarting the worker.
+The standalone worker does not check client-side integrity. Modules have inline v3 maps
 with original TS `sourcesContent`, e.g.
 `pylons-source:///@pylons-demo/title-case/author/title-case/handler.ts`.
 Resolve the suffix after the scoped package name against the example root
 supplied to the wrapper. The URI is the same in a scratch copy or worktree
 and across digest changes; the mapped text is from the file actually built.
-This slice verifies bytes, object ABI and map positions, not browser
-replacement, original-source breakpoint binding, HMR, or production ESM support.
+The standalone gate verifies bytes, object ABI and map positions. For browser
+replacement and original-source breakpoints in the example, see
+[Title editor devhost](devhost-title-editor.md). Neither gate covers production ESM support.
 
 ## Import provenance
 

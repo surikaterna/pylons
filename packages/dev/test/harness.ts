@@ -21,16 +21,20 @@ export async function command(root: string, args: string[], entry = cli) {
   return { stdout, stderr, status };
 }
 
-async function firstLine(stream: ReadableStream<Uint8Array>, diagnostics: Promise<string>): Promise<unknown> {
+export async function firstLine(stream: ReadableStream<Uint8Array>, diagnostics: Promise<string>): Promise<unknown> {
   const reader = stream.getReader();
   const decoder = new TextDecoder();
   let text = "";
-  while (!text.includes("\n")) {
-    const { done, value } = await reader.read();
-    if (done) assert.fail(`Devhost exited before ready: ${await diagnostics}`);
-    text += decoder.decode(value, { stream: true });
+  try {
+    while (!text.includes("\n")) {
+      const { done, value } = await reader.read();
+      if (done) assert.fail(`Devhost exited before ready: ${await diagnostics}`);
+      text += decoder.decode(value, { stream: true });
+    }
+    return JSON.parse(text.slice(0, text.indexOf("\n")));
+  } finally {
+    reader.releaseLock();
   }
-  return JSON.parse(text.slice(0, text.indexOf("\n")));
 }
 
 export async function withHost(

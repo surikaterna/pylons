@@ -71,14 +71,14 @@ async function scratchCopy() {
   }
 }
 
-export async function launchEditor() {
+export async function launchEditor(start = startProducer) {
   if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
   const scratch = await scratchCopy();
   let app: Awaited<ReturnType<typeof serve>> | undefined;
   try {
     app = await serve();
     const { server } = app;
-    const producer = await startProducer(scratch, server.url.origin);
+    const producer = await start(scratch, server.url.origin);
     app.attach(producer.origin);
     return {
       url: server.url.href,

@@ -98,6 +98,12 @@ cleanup of the owned frames, ports and parent port listeners. It interrupts
 an actual pause via Cancel, role switch, and real producer shutdown, then
 observes late replies without showing them or replaying the interrupted
 click. It also exercises replacement and page exit with a pending provider.
+The retention trace uses a separate real HTTP worker with deterministic build
+history. It holds an editor and read-only peer past the 128-event window, then
+holds an artifact request until its body falls out of the 48-body window.
+Both recover to the latest approved build without loading cold siblings or
+replaying a click. It also checks a missing current body and loss of approval
+for an idle sibling.
 The elapsed-time probe runs the documented launcher separately, advances the
 browser clock by **61 simulated minutes** (including a scheduled watch poll),
 then holds an actual original-source breakpoint for **126 real seconds**
@@ -117,10 +123,25 @@ both invocation orders and the unchanged editor hash.
   exact loopback peer, and authorization to follow an executable slot comes
   only from a valid click in the page's current **Editor** role. Merely
   reading a catalog or switching roles does not demand code. A newer
-  observed digest for a demanded slot prepares automatically; a failed
-  candidate waits for a new publication. Role revocation or a lost peer
+  observed publication for a demanded slot prepares automatically if its
+  digest is not already active; a failed candidate waits for a new
+  publication. Role revocation or a lost peer
   closes the local selection. If the producer process stopped, restart the
   launcher and use its new URL.
+- No restart is required when the producer's rolling windows fill. A typed
+  expired cursor or missing exact artifact starts one fresh catalog read;
+  outdated polls and candidate work are fenced. The editor rechecks all
+  launcher approvals and accepts only a coherent snapshot at or beyond its
+  observed cursor. If the peer no longer matches the approvals, it closes
+  the selection instead of retaining a frame. A current body that still
+  cannot be fetched is not retried without a newer publication for that
+  slot. A revert to the same digest counts if that slot was republished;
+  sibling-only progress does not.
+- Catch-up prepares only the latest build for a previously demanded slot
+  that is still authorized. Unchanged live siblings keep their frames, and
+  untouched slots and readers only update metadata. The title, focus and last
+  displayed result remain in the page; the editor does not rerun an action
+  or navigate. If an action was in progress, run it again after catch-up.
 - The peer supplies the expected path, byte count and SHA-256. The editor
   streams at most the approved length (up to 512 KiB), requires that exact
   length and verifies SHA-256 before creating a frame. The transferred

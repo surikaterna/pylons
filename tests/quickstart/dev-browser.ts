@@ -7,6 +7,7 @@ import { launchEditor } from "../../examples/host-plugin-quickstart/dev/run.js";
 import { until } from "../../packages/dev/test/harness.js";
 import { observeDebugger } from "./dev-debugger.js";
 import { verifyRecovery } from "./dev-recovery.js";
+import { verifyRetention } from "./dev-retention.js";
 import { assertNoDeadline, tracePorts } from "./dev-trace.js";
 
 const name = "@pylons-demo/title-case";
@@ -253,6 +254,7 @@ try {
     await verify(page, app);
     await page.close();
     await verifyRecovery(browser, app);
+    await verifyRetention(browser);
   } finally {
     await browser.close();
   }

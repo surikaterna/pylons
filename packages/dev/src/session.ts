@@ -8,7 +8,7 @@ const retainedChanges = 128;
 
 type Build = { id: string; url: string; bytes: number };
 export type Publication = { metadata: Metadata; source?: string };
-type Current = { metadata: Metadata; build?: Build; attempts: number };
+type Current = { metadata: Metadata; build?: Build; attempts: number; publishedAt?: number };
 type Change = { cursor: number; name: string; build: Build };
 
 export const artifactPath = /^\/artifacts\/([a-f0-9]{64})\.js$/;
@@ -22,6 +22,7 @@ export class Session {
   private readonly current = new Map<string, Current>();
   private readonly artifacts = new Map<string, string>();
   private readonly changes: Change[] = [];
+  private head = 0;
 
   constructor(initial: Publication[]) {
     for (const { metadata, source } of initial) {
@@ -31,7 +32,7 @@ export class Session {
       }
       const build = dataFor(source);
       this.artifacts.set(build.id, source);
-      this.current.set(metadata.name, { metadata, build, attempts: 1 });
+      this.current.set(metadata.name, { metadata, build, attempts: 1, publishedAt: 0 });
     }
   }
 
@@ -42,23 +43,40 @@ export class Session {
     if (source === null) return;
     const build = dataFor(source);
     if (build.id === row.build.id) return;
-    if (this.changes.length >= retainedChanges || (!this.artifacts.has(build.id) && this.artifacts.size >= retainedBuilds)) {
-      console.error(`[${name}] Session retention limit reached; restart to publish more builds`);
-      return;
-    }
+    if (this.head === Number.MAX_SAFE_INTEGER) throw new Error("Devhost cursor exhausted");
     this.artifacts.set(build.id, source);
     row.build = build;
-    this.changes.push({ cursor: this.changes.length + 1, name, build });
+    row.publishedAt = ++this.head;
+    this.trimArtifacts();
+    this.changes.push({ cursor: this.head, name, build });
+    if (this.changes.length > retainedChanges) this.changes.shift();
+  }
+
+  private trimArtifacts() {
+    if (this.artifacts.size <= retainedBuilds) return;
+    const pinned = new Set([...this.current.values()].map(({ build }) => build?.id));
+    // At most one new body per report, and at most 12 current bodies.
+    for (const id of this.artifacts.keys()) {
+      if (pinned.has(id)) continue;
+      this.artifacts.delete(id);
+      return;
+    }
   }
 
   catalog() {
-    const plugins = [...this.current.values()].map(({ metadata, build, attempts }) => ({ ...metadata, build, attempts }));
-    return { cursor: this.changes.length, plugins };
+    const plugins = [...this.current.values()].map(({ metadata, build, attempts, publishedAt }) => ({
+      ...metadata,
+      build: build && { ...build, publishedAt },
+      attempts,
+    }));
+    return { cursor: this.head, plugins };
   }
 
   since(cursor: number) {
-    if (cursor > this.changes.length) return undefined;
-    return { cursor: this.changes.length, changes: this.changes.slice(cursor) };
+    if (!Number.isSafeInteger(cursor) || cursor < 0 || cursor > this.head) return "invalid-cursor";
+    const floor = this.head - this.changes.length;
+    if (cursor < floor) return "cursor-expired";
+    return { cursor: this.head, changes: this.changes.slice(cursor - floor) };
   }
 
   artifact(id: string) {
