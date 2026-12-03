@@ -105,7 +105,7 @@ To compare the editor bytes, use the printed URL in a second terminal
 (`curl -fsS http://127.0.0.1:PORT/editor.js | sha256sum`). Stop the server
 before updating the install directory.
 
-The second author supplies a [private package declaration](author/title-case/title-case.package.json)
+The second author supplies a [private package declaration](author/title-case/package.json)
 for `@pylons-demo/title-case@1.0.0` and a [typed handler](author/title-case/handler.ts).
 Build and inspect the release before installation:
 
@@ -127,7 +127,7 @@ updated installation list:
 cp -R "$demo/install" "$demo/install-with-title-case"
 next="$demo/install-with-title-case"
 cp "$demo/title-case-release/title-case.js" "$next/artifacts/"
-cp "$example/author/title-case/title-case.package.json" "$next/declarations/"
+cp "$example/author/title-case/package.json" "$next/declarations/title-case.package.json"
 cp "$example/install-with-title-case/installed.json" "$next/"
 ```
 
@@ -162,11 +162,13 @@ Open [`author/slugify-title/handler.ts`](author/slugify-title/handler.ts) in a
 TypeScript editor. `title` is inferred as a string and the result must be a
 bare string (or the adapter's `invalidInput` sentinel). The app-owned v2
 contract bounds the input and nonempty output to 200 UTF-16 code units.
-The author adapter derives the capability from the existing package declaration
+The author adapter derives the capability from the canonical `package.json`
 and handles registration, cleanup and runtime guards. `factory` is an ordinary
 named ESM export containing a Pylons factory object. The MF producer uses that
-same export; it does not generate a different handler. A future ESM producer
-can load it directly; no Vite or devhost is used here.
+same export; it does not generate a different handler. The opt-in
+[Vite devhost](../../docs/devhost.md) builds the same `handler.ts` files and
+lists the same portable declarations. It is not connected to the title editor
+and is not part of this installation walkthrough.
 
 The second author uses the same adapter and v2 predicates, but does not import
 the slug author. Its example algorithm trims the text, lowercases it, and

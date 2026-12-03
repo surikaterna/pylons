@@ -61,7 +61,7 @@ async function copyApp(cwd: string) {
 
 async function stageUpdate(cwd: string) {
   const app = join(root, example);
-  const declaration = join(app, "author/title-case/title-case.package.json");
+  const declaration = join(app, "author/title-case/package.json");
   const output = join(cwd, "title-case-release");
   const artifact = await buildRemote(join(app, "author/title-case/handler.ts"), output, "title-case.js", "example_title_case");
   const update = join(cwd, "update");

@@ -1,6 +1,6 @@
 import { isTitleInput, isTitleOutput } from "../../title-contract.js";
 import { defineAction, invalidInput } from "../providers.js";
-import declaration from "./title-case.package.json" with { type: "json" };
+import declaration from "./package.json" with { type: "json" };
 
 export const contract = { input: isTitleInput, output: isTitleOutput };
 

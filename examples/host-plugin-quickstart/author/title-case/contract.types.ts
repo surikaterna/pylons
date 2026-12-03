@@ -1,7 +1,7 @@
 import type { PluginFactory } from "@pylons/contracts";
 import { defineAction } from "../providers.js";
 import { contract, factory } from "./handler.js";
-import declaration from "./title-case.package.json" with { type: "json" };
+import declaration from "./package.json" with { type: "json" };
 
 export const typedFactory: PluginFactory = factory;
 

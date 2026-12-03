@@ -1,0 +1,147 @@
+# Standalone Vite devhost (experimental, local only)
+
+`@pylons/dev` is a private, opt-in Bun 1.4.2 workspace. It does not use a
+Module Federation adapter or Webpack. No production package depends on it.
+This is a producer and read-only HTTP server, not a Pylons production loader or
+a host catalog/overlay. Only point it at trusted local source trees.
+
+## Run it
+
+From the Pylons worktree, put pinned Bun 1.4.2 on `PATH`. Typecheck once to
+build the local contracts declarations and JS. Then select the real authors
+with a quoted glob (or pass the literal `author/slugify-title`,
+`author/title-case` and `author/title-tools` directories):
+
+```sh
+bun --version  # 1.4.2
+bun install --frozen-lockfile
+bun run typecheck
+example=examples/host-plugin-quickstart
+bun packages/dev/quickstart/cli.ts --root "$example" --list 'author/*'
+bun packages/dev/quickstart/cli.ts --root "$example" 'author/*'
+```
+
+The catalog contains `@pylons-demo/slugify-title` and `@pylons-demo/title-case`
+with distinct artifact URLs. `@pylons-demo/title-tools` is metadata-only:
+it has no `build` and `attempts` is zero. `--list` needs no artifacts or
+executable sources. The app does not load anything from this devhost yet.
+
+To try saves without touching your worktree, stop the first server and start
+one on a scratch copy of the exact same author sources:
+
+```sh
+scratch=$(mktemp -d /tmp/opencode/pylons-title-dev.XXXXXX)
+cp -R "$example/author" "$scratch/"
+cp "$example/title-contract.ts" "$scratch/"
+# Optional: make the already-built contracts types visible to a scratch editor.
+ln -s "$PWD/node_modules" "$scratch/node_modules"
+printf 'Edit %s/author/title-case/handler.ts\n' "$scratch"
+bun packages/dev/quickstart/cli.ts --root "$scratch" 'author/*'
+```
+
+In another terminal, take `BASE` from the startup JSON's `url`. In the
+printed scratch handler, change `initial.toUpperCase()` to
+`initial.toLowerCase()` and save:
+
+```sh
+BASE=http://127.0.0.1:NNNNN  # use the actual port from stdout
+curl -fsS "$BASE/catalog"
+curl -fsS "$BASE/changes?after=0"
+curl -fsS "$BASE/artifacts/OLD_TITLE_CASE_DIGEST.js"  # substitute the recorded digest
+```
+
+Poll `changes` if the save has not been observed yet. Expect exactly one
+title-case change at cursor 1, a new title-case digest, and unchanged slug
+digest and attempt count. Break the handler's TS syntax and save; `/catalog`
+retains the last valid build, its attempts increment, stderr diagnoses the
+edit, and `/changes?after=1` remains empty. Restore the exact previous text;
+another attempt with the same
+published bytes also emits no event. A build observed to be superseded is counted
+but not published; if its input returns as the stable save it can build again.
+An unchanged syntax failure is not retried. Stop with Ctrl-C and delete the scratch
+copy once done. `bun run test:devhost:e2e` automates these steps with both real
+factory objects in a producer-side harness. It also checks the map, boundary
+rejections, HTTP controls and retention.
+
+## Selection and author contract
+
+- Each input is a root-relative literal directory or a quoted glob (`*` and
+  `?` within a segment, `**` spanning directory levels). Every input must
+  match at least one package directory. The root is a container, not itself
+  a selected package. Absolute inputs, traversal, symlinks in selected or
+  traversed paths, nested selected packages, and distinct packages with the
+  same npm name are rejected. Overlapping inputs are deduplicated and results
+  ordered by path. Hidden names and `build`, `coverage`, `dist`, `node_modules`,
+  `out`, and `worktrees` are pruned.
+- A plugin is a private ESM `package.json` whose npm `name`, SemVer `version`
+  and portable `pylons` declarations are normalized by `parsePluginPackage`.
+  There is no dev-only declaration or `pylons.entry` field. Selection and
+  `--list` only read metadata; neither runs author code. Packages with zero
+  declared extensions are listed and never built or watched. The runner does not execute
+  package lifecycle scripts or load Vite config, tsconfig transform settings,
+  `.env` files or `public/` assets from the plugin. Restart to change selection
+  or manifests. Startup fails as a whole if any selected build fails.
+- The quickstart entry is the same `handler.ts` used by the MF builds. The
+  standalone fixture CLI (`packages/dev/src/cli.ts`) uses `src/factory.ts`.
+  Entries must export `factory`. This slice constrains value
+  imports to literal relative `.ts`, `.js` or `.mjs` files inside the plugin
+  (`.js` can resolve to `.ts`), plus the plugin's own static `./package.json`
+  import with `type: "json"`. The quickstart wrapper explicitly admits only the
+  two existing common TS inputs, `author/providers.ts` and `title-contract.ts`,
+  under the supplied example root. Those files share the same source bounds
+  and must not be symlinks. No flag, manifest field or import can add a path
+  to the allowlist. The producer compiles bounded snapshot strings
+  and validates their ESM edges before Vite's normal transform hooks. It rejects
+  other import attributes, nonliteral dynamic imports, author source-map directives,
+  and `import.meta` (including Vite asset, worker and glob forms). No aliases,
+  assets, bare value imports, arbitrary shared paths or sibling plugin imports. The
+  output must be exactly one ESM JS entry with no remaining static/dynamic
+  import or asset edges. This boundary is for trusted local development, not
+  a hostile-author sandbox or proof about what code does when invoked.
+- Limits: at most 16 inputs, 240 characters per input, 12 selection/source
+  directory levels, 4,096 entries scanned across glob inputs, 12 selected
+  plugins, 16 KiB per package manifest, and per plugin 512 source-tree entries,
+  256 KiB per module and 1 MiB total source. The build process checks snapshots
+  sequentially, with a 250 ms pause between sweeps. It can coalesce rapid saves;
+  it is not an edit-by-edit log. The filesystem is owner-controlled; this is
+  not designed for races against malicious path replacement.
+
+## HTTP contract
+
+The CLI starts a separate read-only HTTP worker on an ephemeral IPv4 loopback
+port. The worker serves no disk paths and accepts only GET routes with the
+exact loopback `Host`. Origin-less clients work; browsers on a different
+origin need an exact `--origin` and use ordinary CORS GETs without credentials
+or custom headers. This is not authentication against other local processes.
+Do not proxy or expose the worker or put secrets in these sources.
+
+| Route | Meaning |
+|---|---|
+| `/catalog` | `{ cursor, plugins: [{ name, version, definition, attempts, build? }] }`, with `build: { id, url, bytes }` only for executable plugins. Attempts count actual build invocations, including a failed rebuild; initial builds start at 1. |
+| `/changes?after=N` | `{ cursor, changes: [{ cursor, name, build }] }`. Initial cursor is `0`. Seed `N` from the catalog (or `0` to replay the current session); poll, apply returned changes in order, and advance to the response cursor. Ahead/invalid cursors are rejected. Restart from the newly printed URL/catalog on process restart. |
+| `/artifacts/<id>.js` | Immutable UTF-8 JS, `id` is hex SHA-256 over the served bytes (including its inline map), also used as ETag. `url` is relative to the printed base URL. |
+
+Failed or byte-identical rebuilds do not append events. Published bytes and
+events remain available until the worker stops. At 48 distinct artifacts
+(512 KiB each max) or 128 changes, updates that would exceed the respective
+bound preserve the current build/history and require restart to admit more.
+No client-side integrity enforcement is supplied. Modules have inline v3 maps
+with original TS `sourcesContent`, e.g.
+`pylons-source:///@pylons-demo/title-case/author/title-case/handler.ts`.
+Resolve the suffix after the scoped package name against the example root
+supplied to the wrapper. The URI is the same in a scratch copy or worktree
+and across digest changes; the mapped text is from the file actually built.
+This slice verifies bytes, object ABI and map positions, not browser
+replacement, original-source breakpoint binding, HMR, or production ESM support.
+
+## Import provenance
+
+The producer, fixture tools/tests and root wiring were selectively taken from
+the audited `devhost-spike` candidate at base
+`49f5f4722003ecc82e1ff10778cb271a9e76f85a` (changes outside that commit).
+Each selected source's `current_sha256` was checked against
+`/tmp/opencode/pylons-consumer.CJPlWR/final-ledger.tsv`, SHA-256
+`bc3f660778f38fa5c64f5c014a61ee29a49476ffceacd78369960f7963c27020`.
+The portable parser replaces the candidate fixture-only schema; existing root
+quickstart gates were preserved. No inherited experiment or browser consumer
+proof is required, and no sibling checkout is used at runtime.

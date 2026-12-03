@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
+import slugifyTitle from "../../examples/host-plugin-quickstart/author/slugify-title/package.json" with { type: "json" };
+import titleTools from "../../examples/host-plugin-quickstart/author/title-tools/package.json" with { type: "json" };
 import { localClock, localContext } from "../../examples/host-plugin-quickstart/fixture-context.js";
-import slugifyTitle from "../../examples/host-plugin-quickstart/fixtures/slugify-title.package.json" with { type: "json" };
-import titleTools from "../../examples/host-plugin-quickstart/fixtures/title-tools.package.json" with { type: "json" };
 import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
 import operator from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };
 import { localPlan, localSource, parseCatalog } from "../../examples/host-plugin-quickstart/local-plan.js";

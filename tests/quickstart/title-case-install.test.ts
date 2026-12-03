@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import { parsePluginPackage } from "@pylons/contracts";
-import titleCase from "../../examples/host-plugin-quickstart/author/title-case/title-case.package.json" with { type: "json" };
-import slug from "../../examples/host-plugin-quickstart/fixtures/slugify-title.package.json" with { type: "json" };
-import owner from "../../examples/host-plugin-quickstart/fixtures/title-tools.package.json" with { type: "json" };
+import slug from "../../examples/host-plugin-quickstart/author/slugify-title/package.json" with { type: "json" };
+import titleCase from "../../examples/host-plugin-quickstart/author/title-case/package.json" with { type: "json" };
+import owner from "../../examples/host-plugin-quickstart/author/title-tools/package.json" with { type: "json" };
 import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
 import installedBefore from "../../examples/host-plugin-quickstart/install/installed.json" with { type: "json" };
 import operatorBefore from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };

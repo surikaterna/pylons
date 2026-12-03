@@ -11,8 +11,15 @@ test compares the same raw editor bundle before and after the second action
 is installed and approved, then checks isolation in both invocation orders.
 `bun run test:e2e` also ends with this proof. It requires system Chromium,
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
-loopback is available during the browser run). There is no new workspace or
-public manifest, and the package verification profiles are unchanged.
+loopback is available during the browser run).
+
+The opt-in [devhost](devhost.md) adds one private workspace. Root lint and
+typecheck cover it, and root E2E invokes `bun run test:devhost:e2e` for standalone
+publication and real quickstart author checks. The private devhost project
+retains `skipLibCheck` for the pinned Vite 5.4.21 vendor declaration conflicts;
+its source is still strict and the author, root and public package projects
+do not inherit this setting. The public verification profiles and production
+dependency closures are unchanged.
 
 The .6 extension is documented in [MF loader](loader-mf.md). Exact inventory is
 now four public/six private manifests. Root lint/typecheck/unit gates include all
