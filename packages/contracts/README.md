@@ -41,9 +41,9 @@ factory/provider/cleanup, cancellation, clock, observation and safe diagnostics.
 It does **not** implement a runtime engine, authorization, compatibility negotiation,
 expiry enforcement, dependency-cycle resolution, HTTP, federation, UI or logging driver.
 
-Parsers own detached JSON snapshots: original values cannot mutate parsed config.
-JSON snapshots are recursively frozen; schema object/array `.readonly()` freezes
-only each schema node, not arbitrary external objects passed to adapter interfaces.
+Parsers own detached JSON snapshots: original values cannot mutate parsed data.
+JSON snapshots are recursively frozen, as are the normalized contract objects and
+arrays. This does not freeze external objects passed to adapter interfaces.
 Do not treat readonly TypeScript as a general runtime immutability or sandbox guarantee.
 Inputs are bounded to 10,000 visited values, 64 levels and 1,000,000 aggregate string/key
 characters. Shared acyclic references are accepted, duplicated into the snapshot and
@@ -51,9 +51,12 @@ counted per visit. Cycles, accessors, sparse arrays, classes, symbols and nonfin
 numbers fail safely. Own JSON `__proto__` keys are preserved. Proxy inspection traps
 can execute; this parser is not a hostile-code sandbox.
 
-Runtime dependency is exact `zod@3.25.76`; selected imports/declarations use `zod/v3`.
-Zod retains its own MIT terms. Package installation contains Zod's other files, but
-the selected executable/declaration closure is v3 only, with no ambient/DOM types.
+All five readers use checked TypeScript constructors on the scoped v1 wire.
+They return `invalid-json` with no issues or `invalid-contract` with one sanitized
+syntax or coherence issue. The first failing check wins. Paths contain at most
+eight fixed field names or array indexes, never input keys or values.
+The package has no runtime or declaration dependencies; its types need no DOM or
+ambient types.
 
 See repository docs/contracts.md for the full API, provenance, intentional legacy
 divergences and next-phase author fixture. Packed consumer validation is local proof,

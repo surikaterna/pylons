@@ -28,6 +28,14 @@ own scratch children, not the shared parent.
 
 ## Validation gates
 
+The armada-g3w4o Contracts ingress slice keeps the scoped v1 wire and removes the
+Contracts dependency on Zod. `bun run verify:packages` now checks a fresh
+Contracts-only production install (one package), all emitted Contracts JS/types,
+all five installed parsers with valid v1 records and wrong roots, and strict
+no-DOM NodeNext/Bundler compiler closures. The older v3 graph below is historical.
+The quickstart packed editor's fixed raw pin is not renewed by this slice;
+packed/E2E acceptance remains outstanding until final integration.
+
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
 unit gates cover discovery, authorization and invocation boundaries.

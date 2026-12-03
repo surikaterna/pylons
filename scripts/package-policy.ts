@@ -9,7 +9,6 @@ export const contractsManifest = {
   sideEffects: false,
   files: ["dist", "README.md", "LICENSE"],
   exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } },
-  dependencies: { zod: "3.25.76" },
 };
 
 export const coreManifest = {
@@ -83,7 +82,7 @@ function equal(left: unknown, right: unknown): boolean {
 
 export function validateContractsManifest(value: unknown): void {
   rejectRuntimeLinks(value);
-  if (!equal(value, contractsManifest)) throw new FoundationError("Contracts manifest must match approved ESM facade and exact dependency");
+  if (!equal(value, contractsManifest)) throw new FoundationError("Contracts manifest must match approved dependency-free ESM facade");
 }
 
 export type PackageProfile = "contracts" | "core" | "source-http";
@@ -103,8 +102,5 @@ export function validateInstalledManifest(value: unknown, profile: PackageProfil
     validateContractsManifest(value);
     return;
   }
-  if (manifest.name !== "zod" || manifest.version !== "3.25.76") throw new FoundationError("Unexpected installed runtime package");
-  for (const key of ["dependencies", "optionalDependencies", "peerDependencies"]) {
-    if (manifest[key] !== undefined && Object.keys(record(manifest[key])).length !== 0) throw new FoundationError("Unexpected transitive runtime dependency");
-  }
+  throw new FoundationError("Unexpected installed runtime package");
 }

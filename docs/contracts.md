@@ -6,9 +6,9 @@ The PRD/ARB/future proposals and their restoration checks remain unchanged.
 
 ## Data API
 
-The root `@pylons/contracts` facade exports four named parsers, readonly inferred
+The root `@pylons/contracts` facade exports five named parsers, readonly
 data types, `JsonValue`, `Result`, sanitized parsing failures and neutral ports.
-Internal schemas/helpers are not public subpaths. Unknown envelope keys fail closed.
+Internal readers are not public subpaths. Unknown envelope keys fail closed.
 Strings naming IDs/artifact keys are logical identifiers (no URLs); revisions and
 definition/artifact/host/service versions are independent opaque equality tokens,
 not inferred semver compatibility. Locator syntax is operator data, not trust approval.
@@ -36,23 +36,33 @@ Schema dialect, prove artifact integrity, negotiate versions or detect dependenc
 ## Parser ownership and diagnostics
 
 Unknown inputs undergo descriptor-only bounded graph inspection and detached JSON
-snapshot creation **before** recursive Zod parsing. Accessors are not invoked;
+snapshot creation **before** checking the contract. Accessors are not invoked;
 plain/null-prototype objects and ordinary dense arrays are accepted; cycles,
 class instances, symbols, sparse arrays, nonfinite numbers and executable values fail.
 Repeated acyclic references are allowed and copied per occurrence. Bounds are 10,000
 visited values, depth 64 and 1,000,000 aggregate string/key characters, parsing safety
 limits rather than production validity SLAs. JSON snapshots are recursively frozen;
-schema readonly nodes are shallow-frozen individually. Adapter callers still own
+normalized contract objects and arrays are frozen individually. Adapter callers still own
 the obligation to supply immutable scoped config: interfaces cannot freeze external data.
 Proxy traps are not sandboxed. Inspection failures become safe invalid-json results.
 
-Failures have only invalid-json/invalid-contract code and at most 32 path/category
-issues. Path segments come from a schema-field allowlist or numeric index; unknown
-segments are `*`. No rejected values, raw keys, Zod messages/errors or stacks escape.
-Required metadata/values use a JSON refinement, not `unknown` (which in v3 accepts
-omission). The recursive JSON anchor validates every value; its output is discarded
-because v3 record parsing drops own `__proto__`. The preserving refinement retains
-the detached snapshot, including that valid key, without a key ban or prototype mutation.
+All five parsers use checked TypeScript constructors over the detached snapshot.
+Snapshot failure returns `invalid-json` with an empty frozen issues array, even
+when the non-JSON data is under an unknown field. Contract failure returns
+`invalid-contract` with one frozen issue, not the previous Zod issue list.
+The first failure wins: strict object keys are checked at the enclosing object
+before its fields, fields in constructor order, and array entries in index order.
+Definition and inventory duplicates are checked after reading their fields;
+plan link checks follow construction in provenance, reference, then selection
+order. A nested reader can report coherence before a later sibling's syntax error.
+Shape and value constraints (including a nonempty, unique hosts list) are
+`syntax`; declaration/installation duplicates and inconsistent plan links are
+`coherence`. Paths have at most eight segments and contain only fixed field names
+and snapshot array indexes, never raw keys, values, messages or stacks.
+Required `metadata` and `values` may contain any snapshot JSON value, including
+null and immutable own `__proto__` keys; missing fields are invalid.
+Normalized field order and the scoped v1 wire are retained; diagnostic ordering,
+paths and counts are not promised to match the retired schema implementation.
 
 ## Runtime seams and lifetimes
 
@@ -96,8 +106,8 @@ plan/handoff remain planning inputs, not fabricated SHA links.
 
 Only sync Disposable and subscription Event concepts were selectively adapted,
 with new neutral Cancellation; no whole Ghost file copied. Strict schema/result
-ideas informed a new canonical data model. Types infer from schema instead of the
-source's unsafe result casts. ServiceToken/DI phantom typing is deferred. Weaver
+ideas informed a new canonical data model. Checked constructors now return explicit
+readonly structural types without unsafe result casts. ServiceToken/DI phantom typing is deferred. Weaver
 config catalog/backedges, UI/theme, routes, commands/actions, predicates, federation
 and legacy helpers/subpaths remain in Ghost, untouched.
 
@@ -130,9 +140,10 @@ HTTP execution and logging; these seam fakes/local tarballs are not that proof.
 
 ## Dependency/release decision
 
-Builder decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` approves exact Zod 3.25.76
-via `zod/v3` after v4 root declaration failure. No ambient shim or skipLibCheck
-exception. Zod is third-party MIT, unmodified. @changesets/cli 2.29.7 is exact-pinned
+Historically, Builder decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` approved exact
+Zod 3.25.76 via `zod/v3` after v4 root declaration failure. It was third-party MIT
+and unmodified. armada-g3w4o removes this runtime/declaration dependency without
+an ambient shim or skipLibCheck exception. @changesets/cli 2.29.7 is exact-pinned
 development-only for the real Changesets workflow/config, never package runtime.
 The package stays unpublished 0.0.0, initial MINOR changeset eventual 0.1.0 intent.
 No version/publish command, CJS claim, registry consumer or pre-audit commit/push.
