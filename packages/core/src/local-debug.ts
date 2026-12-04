@@ -4,8 +4,8 @@ import type { Candidate, SelectionRequest } from "./candidate.js";
 import type { Coordinator } from "./coordinator.js";
 import { constructLocalPlan, type LocalFramePlan } from "./local-plan.js";
 import type { Observation } from "./observation.js";
+import { preparePlan } from "./reconciliation.js";
 import { assembleRuntime, RuntimeConfigurationError, validateServices } from "./runtime.js";
-import { selectPlan } from "./selection.js";
 import type { Runtime, RuntimeOptions, RuntimeServices } from "./types.js";
 
 export type { LocalFramePlan } from "./local-plan.js";
@@ -28,7 +28,6 @@ export function createLocalDebugRuntime(options: LocalDebugOptions): Runtime {
   const signal = new CancellationSource();
   const candidate: Candidate = {
     data: constructLocalPlan(options.plan),
-    valid: () => !signal.cancelled,
     evaluate: (request) => policy.evaluate({ ...request, lifetime: signal }),
   };
   const runtime = assembleRuntime(
@@ -37,16 +36,17 @@ export function createLocalDebugRuntime(options: LocalDebugOptions): Runtime {
     undefined,
     true,
   );
-  return ownFrame(runtime, signal, lifetime);
+  return ownFrame(runtime, lifetime);
 }
 
-function localRefresh(candidate: Candidate, signal: Cancellation, options: RuntimeServices, coordinator: Coordinator, observation: Observation) {
+function localRefresh(candidate: Candidate, signal: CancellationSource, options: RuntimeServices, coordinator: Coordinator, observation: Observation) {
   let started: ReturnType<Runtime["refresh"]> | undefined;
   async function apply(): ReturnType<Runtime["refresh"]> {
-    const selections = await selectPlan(candidate, options, observation, signal);
+    const prepared = await preparePlan(candidate, options, observation, signal);
     if (signal.cancelled) return { success: false, error: { code: "closed" } };
-    await coordinator.apply(candidate, selections, candidate.valid);
-    return signal.cancelled ? { success: false, error: { code: "closed" } } : { success: true, data: undefined };
+    if (prepared.kind !== "value") return { success: false, error: { code: prepared.kind === "failed" ? "unavailable" : prepared.kind } };
+    const applied = await coordinator.apply(prepared.value, () => !signal.cancelled);
+    return applied && !signal.cancelled ? { success: true, data: undefined } : { success: false, error: { code: "closed" } };
   }
   return {
     refresh(): ReturnType<Runtime["refresh"]> {
@@ -55,11 +55,12 @@ function localRefresh(candidate: Candidate, signal: Cancellation, options: Runti
       started ??= Promise.resolve().then(() => (signal.cancelled ? { success: false, error: { code: "closed" } } : apply()));
       return started;
     },
+    fence: () => () => signal.cancel(),
     close() {},
   };
 }
 
-function ownFrame(runtime: Runtime, signal: CancellationSource, lifetime: Cancellation): Runtime {
+function ownFrame(runtime: Runtime, lifetime: Cancellation): Runtime {
   let subscription: Disposable | undefined;
   let closing: ReturnType<Runtime["shutdown"]> | undefined;
   function shutdown(): ReturnType<Runtime["shutdown"]> {
@@ -68,7 +69,6 @@ function ownFrame(runtime: Runtime, signal: CancellationSource, lifetime: Cancel
     let cleanup: ReturnType<Runtime["shutdown"]>;
     closing = Promise.resolve().then(() => cleanup);
     cleanup = runtime.shutdown();
-    signal.cancel();
     subscription?.dispose();
     subscription = undefined;
     return closing;

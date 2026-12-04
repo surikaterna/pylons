@@ -52,43 +52,53 @@ async function start(plugins: Plugin[], origin: string | undefined): Promise<voi
   await watch(subjects, initial, origin);
 }
 
-async function watch(subjects: Watched[], initial: Publication[], origin: string | undefined): Promise<void> {
-  let ready = false;
-  const child = Bun.spawn([process.execPath, join(import.meta.dir, "serve.ts"), ...(origin ? [origin] : [])], {
+function spawnWorker(initial: Publication[], origin: string | undefined, active: () => boolean, ready: () => void) {
+  return Bun.spawn([process.execPath, join(import.meta.dir, "serve.ts"), ...(origin ? [origin] : [])], {
     stdout: "inherit",
     stderr: "inherit",
     ipc(message: unknown, worker) {
-      if (message === "boot") worker.send(initial);
-      if (message === "ready") ready = true;
+      if (message === "boot" && active()) worker.send(initial);
+      if (message === "ready") ready();
     },
   });
+}
+
+async function watch(subjects: Watched[], initial: Publication[], origin: string | undefined): Promise<void> {
+  let ready = false;
+  let child: ReturnType<typeof spawnWorker> | undefined;
   let stopping = false;
-  const active = () => !stopping && child.exitCode === null && child.signalCode === null;
+  const live = (worker: ReturnType<typeof spawnWorker>) => worker.exitCode === null && worker.signalCode === null;
+  const active = () => !stopping && child !== undefined && live(child);
   const stop = () => {
+    if (stopping) return;
     stopping = true;
-    child.kill();
+    if (child && live(child)) child.kill();
   };
-  const sweep = async () => {
+  const sweep = async (worker: ReturnType<typeof spawnWorker>) => {
     for (const state of subjects) {
       if (!active()) return;
       const report = await update(state);
-      if (report && active()) child.send(report);
+      if (report && active()) worker.send(report);
     }
   };
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
+  // A group signal and its forwarded copy can both arrive before the worker is reaped.
+  process.on("SIGINT", stop);
+  process.on("SIGTERM", stop);
   try {
+    child = spawnWorker(initial, origin, active, () => {
+      ready = true;
+    });
     const deadline = Date.now() + 5000;
     while (!ready && active() && Date.now() < deadline) await Bun.sleep(20);
     if (!ready && !stopping) throw new Error("HTTP worker did not become ready");
     while (active()) {
-      await sweep();
+      await sweep(child);
       await Bun.sleep(250);
     }
     if (!stopping) throw new Error(`HTTP worker exited unexpectedly: ${child.exitCode ?? child.signalCode}`);
   } finally {
     stop();
-    await child.exited;
+    await child?.exited;
     process.off("SIGINT", stop);
     process.off("SIGTERM", stop);
   }

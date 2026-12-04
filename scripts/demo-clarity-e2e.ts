@@ -79,11 +79,13 @@ async function transitions(page: Page, consumer: Client, fixture: Fixture): Prom
 
 async function revisions(page: Page, consumer: Client, fixture: Fixture): Promise<void> {
   fixture.scopes.a.revision = "r2";
-  await consumer.command({ op: "refresh", tenant: "a" });
+  await page.locator("#refresh").click();
+  await page.locator('#lifecycle article[data-plugin="basic-validation"] dd').filter({ hasText: /^r2$/ }).waitFor({ state: "attached" });
   await matchesReport(page, consumer, "a");
   await page.locator("#tenant").selectOption("b");
   await consumer.command({ op: "validate", token: "b-bob", document: { title: "A long document title", reference: "REF-1" } });
   fixture.scopes.b.revision = "r2";
+  fixture.scopes.b.values["reference-required"].initMode = "partial-fail";
   await consumer.command({ op: "refresh", tenant: "b" });
   await page.waitForSelector('#lifecycle article[data-state="restart-required"]');
   await matchesReport(page, consumer, "b");

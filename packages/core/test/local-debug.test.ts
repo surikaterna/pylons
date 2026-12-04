@@ -148,6 +148,32 @@ test("local authority still times out and provider never starts", async () => {
   await runtime.shutdown();
 });
 
+test("explicit revoke is terminal for a fixed frame even while its unbounded handler is pending", async () => {
+  const f = frame();
+  const runtime = createLocalDebugRuntime(f.options);
+  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.demand(capability, signal())).success).toBe(true);
+  const invoking = runtime.invoke(capability, "", request());
+  const context = await f.entered.promise;
+  f.clock.advance(86_400_000);
+  expect(context.cancellation.cancelled).toBe(false);
+  const revoking = runtime.revoke();
+  expect(context.cancellation.cancelled).toBe(true);
+  expect((await invoking).success).toBe(false);
+  expect((await revoking).success).toBe(true);
+  f.completion.resolve({ success: true, data: "stale" });
+  expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
+  expect((await runtime.demand(capability, signal())).success).toBe(false);
+  expect(f.state).toMatchObject({ loads: 1, invocations: 1 });
+  await runtime.shutdown();
+  expect(f.lifetime.subscriptions).toBe(0);
+
+  const fresh = createLocalDebugRuntime(frame().options);
+  expect((await fresh.refresh()).success).toBe(true);
+  expect((await fresh.demand(capability, signal())).success).toBe(true);
+  await fresh.shutdown();
+});
+
 test("local frame requires local construction and a live host lifetime", async () => {
   const { options, candidate, lifetime, state } = frame();
   expect(() =>

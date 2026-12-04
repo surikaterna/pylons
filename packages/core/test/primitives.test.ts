@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { capabilityKey, compatible } from "../src/compatibility.js";
 import type { PlanNode } from "../src/dependencyplan.js";
-import { planDependencies } from "../src/dependencyplan.js";
+import { analyzeDependencies, planDependencies } from "../src/dependencyplan.js";
 import { createEventEmitter } from "../src/eventemitter.js";
 
 function node(id: string, required: readonly string[] = []): PlanNode {
@@ -44,4 +44,20 @@ test("multiple cycles distinguish actual members from downstream nodes", () => {
   expect(plan.cycles).toEqual(new Set(["a", "b", "c"]));
   expect(plan.blocked).toEqual(new Set(["d"]));
   expect(plan.layers).toEqual([["p"], ["q"]]);
+});
+
+test("analysis works without layers; explicit layering keeps input order within each level", () => {
+  const entries = [
+    node("last", ["middle-z", "middle-a", "root-z", "root-a"]),
+    node("middle-z", ["root-a", "root-z"]),
+    node("root-z"),
+    node("middle-a", ["root-z", "root-a"]),
+    node("root-a"),
+  ];
+  expect(analyzeDependencies(entries)).toEqual({
+    nodes: new Map(entries.map((entry) => [entry.id, entry])),
+    cycles: new Set(),
+    blocked: new Set(),
+  });
+  expect(planDependencies(entries).layers).toEqual([["root-z", "root-a"], ["middle-z", "middle-a"], ["last"]]);
 });

@@ -21,28 +21,32 @@ binding (URL and digest). Stop the server with Ctrl+C.
 
 The role selector is a local fixture, not authentication or a production
 authorization service. MF code runs in the app's browser realm, not a sandbox.
-Leave the tab idle for a minute, then run a title action again. The click
-checks fresh operator approval if the previous grant expired; no reload is
-needed. Your title, role and focus stay put when the exact selected action is
-still approved. If the selection changed, the click refreshes the menu but
-does not run the replacement, even if its label is unchanged. Choose the
-action again to run it. If the catalog is unavailable, fix the install and
-choose **Refresh title actions** to rediscover the menu. Refresh never runs one.
-There is no save, state management or HMR.
+Leave the tab idle for a minute, go offline, and run the already loaded
+action again. It runs without a catalog read or another script request.
+**Refresh title actions** requests a new operator snapshot; if it fails, the
+last accepted menu stays available. A changed action requires a fresh gesture,
+even if its label is unchanged. Refresh never runs an action. **Revoke title
+action access** withdraws the current editor authority and cancels work in
+progress. Refresh explicitly to recover, then choose an action again.
+Read-only role denial is a separate per-call check. This is not offline first
+launch or persistence: an unfetched script needs the network, and a new page
+needs its own catalog. There is no save or HMR.
 
 ## What the app owns
 
 1. [`editor.ts`](editor.ts) keeps normal browser input and renders text, not
    plugin-supplied HTML. [`editor-session.ts`](editor-session.ts) uses one
-   version owner for the life of the page, retires expired runtimes, and
-   rediscovers the menu cold before loading a still-approved selection.
-   `pagehide` retires the runtime without reloading on a back/forward-cache
-   return. The next click acquires a grant in place. Same-version MF
-   factories can be reused; no action is retried automatically.
+   runtime and version owner for the life of the page. A successful refresh
+   reconciles the complete plan without retiring unchanged ready siblings.
+   Restoring from the back/forward cache keeps that page's plan. A real
+   departure shuts it down; no action is retried automatically.
 2. [`host.ts`](host.ts) composes Pylons. [`local-plan.ts`](local-plan.ts) parses
    the portable declarations and turns exact release/extension approvals into an
-   immutable v2 plan, using the catalog server's absolute expiry rather than
-   creating a grant in the browser. After `refresh()`,
+   immutable v3 plan. Its opaque revision identifies the catalog contents;
+   the server's absolute grant deadline only gates metadata acceptance, not
+   the installed plan. [`editor-host.ts`](editor-host.ts) binds each plan's
+   exact approved bindings to immutable loader entries and reuses an
+   unchanged entry. After `refresh()`,
    [`title-actions.ts`](title-actions.ts) projects admitted metadata and selection
    snapshots. The declaration-only
    `example:title-point` owns the `title-actions` point (v1), not a menu item.
@@ -89,16 +93,19 @@ mappings, with no duplicate selected extensions, artifact routes or containers.
 
 The install root and operator file are controlled by the local operator; the
 publisher ID is a local trust label, not a signature. The server rejects
-malformed or mismatched approval rows, missing or changed approved files, and
-symlinked install entries before listening. It serves immutable, checked
-startup artifact bytes, but bounds and rereads the install list, declarations
-and operator approvals for each no-store catalog request. Each grant expires
-one minute after its check began, not one minute after the browser receives
-it. Revocation affects the next grant, not one already issued and current.
-An unavailable catalog or an MF mapping that differs from the verified
-startup install cannot renew an old grant. Stage new executable releases
-separately and restart the server to apply them. This is not a production
-installer, signed registry or live executable update mechanism.
+malformed approvals, missing or modified newly approved files, and symlinked
+install entries. Each no-store catalog request rereads the bounded install
+list, declarations and operator approvals, and verifies all newly approved
+bytes before publishing the candidate. A grant expires one minute after the
+check began, not one minute after the browser receives it. An operator edit
+does not reach other open pages until they refresh. Each server retains at
+most four immutable artifact routes, including earlier published routes so
+an accepted cold snapshot can still demand its pinned bytes. An unchanged
+route continues to serve the checked bytes even if its file changes on disk.
+The server does not publish different bytes at the same route, and the
+editor does not hot-swap an executable or MF routing under an already loaded
+identity. This is not a production installer, signed registry or unload
+mechanism.
 
 ### Walkthrough: add “Convert to title case” without changing the app
 
@@ -120,8 +127,8 @@ bun "$example/serve.ts" "$demo/install"
 In the browser, open **Title actions** and verify that **Generate URL slug**
 is the only button. Enter `hello WORLD` and run it: the result is `hello-world`.
 To compare the editor bytes, use the printed URL in a second terminal
-(`curl -fsS http://127.0.0.1:PORT/editor.js | sha256sum`). Stop the server
-before updating the install directory.
+(`curl -fsS http://127.0.0.1:PORT/editor.js | sha256sum`). Leave the server and
+editor running.
 
 The second author supplies a [private package declaration](author/title-case/package.json)
 for `@pylons-demo/title-case@1.0.0` and a [typed handler](author/title-case/handler.ts).
@@ -138,28 +145,23 @@ sha256sum "$demo/title-case-release/title-case.js"
 The build produces one browser MF script, not an operator approval. Compare
 its digest and the parsed declaration digest against the reviewed
 [`operator.json`](install-with-title-case/operator.json) before deploying.
-Stage a copy of the install, then add only the artifact, declaration, and
-updated installation list:
+Stage the artifact, declaration, and updated installation list:
 
 ```sh
-cp -R "$demo/install" "$demo/install-with-title-case"
-next="$demo/install-with-title-case"
+next="$demo/install"
 cp "$demo/title-case-release/title-case.js" "$next/artifacts/"
 cp "$example/author/title-case/package.json" "$next/declarations/title-case.package.json"
 cp "$example/install-with-title-case/installed.json" "$next/"
 ```
 
-If you serve `$next` now, title case still does not appear and the server
-returns 404 for its executable URL. Stop that server before the next step.
-Once the operator approves, install the new approval file and start the same
-server against the updated directory:
+Refresh now: title case still does not appear and the server returns 404 for
+its executable URL. Once the operator approves, install the new approval file:
 
 ```sh
 cp "$example/install-with-title-case/operator.json" "$next/"
-bun "$example/serve.ts" "$next"
 ```
 
-Open the new URL and check `editor.js` again: its SHA-256 is unchanged within
+Refresh again and check `editor.js`: its SHA-256 is unchanged within
 this install comparison. A workspace bundle and a packed-consumer bundle do
 not have to share a hash.
 Enter `hello WORLD`. **Convert to title case** produces `Hello World`;
@@ -261,15 +263,17 @@ does not affect the original server's verified in-memory snapshot.
 Tests also exercise route ambiguity, the per-call role change, v1 payloads and
 invalid typed-handler results.
 
-The packed Chromium run also waits more than one real minute. It tests a
-first click, a previously loaded action, and a suspended tab where the expiry
-callback did not run. It checks in-place back/forward-cache return, cold
-explicit reload, revocation, expired response replay, unavailable/changed
-operator metadata, a hung catalog request, and role changes during the read.
-The host owns its v2 source snapshot and keeps ordinary finite grants, with no
-Core tenant or routing label. Dev tooling installed but disabled must not
-enter the ordinary client import graph. See the [v2 migration](../../docs/migration-v2.md)
-and [packed size evidence](../../docs/size.md).
+The standalone functional command `bun tests/quickstart/lifetime-packed.ts`
+runs the lifetime and cold-path checks in the packed consumer; it does not
+replace the fixed served-bundle hash gate above. It crosses the former minute
+with a remotely loaded action, goes offline, and tests failed explicit
+refresh, a cold approved script, missing or expired metadata at acceptance,
+and in-place back/forward-cache return. It also checks live staged approval,
+invalid new bytes, stale gestures, and explicit revocation during held demand
+and invocation. There is no Core tenant or routing label. Dev tooling
+installed but disabled must not enter the ordinary client import graph. See
+the [v3 migration](../../docs/explicit-plan-lifetime.md) and
+[packed size evidence](../../docs/size.md).
 
 ## Source provenance
 

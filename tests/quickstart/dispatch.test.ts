@@ -19,7 +19,6 @@ test("the pre-demand and per-call checks independently reject a denied role", as
   let authorityCalls = 0;
   const session = localSession(() => subject);
   const host = await openTitleHost(packages, approvals, {
-    expiresAt: Date.now() + 60_000,
     authority: {
       authorize(request) {
         authorityCalls++;
@@ -62,7 +61,6 @@ async function withFactory(
 ) {
   const session = localSession(() => "local-editor");
   const host = await openTitleHost(packages, approvals, {
-    expiresAt: Date.now() + 60_000,
     authority: session.authority,
     loader: () => ({
       async load() {

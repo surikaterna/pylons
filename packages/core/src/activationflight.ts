@@ -11,6 +11,10 @@ export class ActivationFlight {
   private settled = false;
   private readonly result: Promise<Outcome>;
 
+  get pending(): boolean {
+    return !this.settled;
+  }
+
   constructor(
     work: (cancellation: Cancellation) => Promise<Outcome>,
     private readonly abandoned: () => void,

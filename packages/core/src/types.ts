@@ -98,5 +98,6 @@ export interface Runtime {
   demand(capability: Capability, cancellation: Cancellation): Promise<Result<undefined, CoreFailure>>;
   invoke(capability: Capability, input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
   snapshots(): readonly RuntimeSnapshot[];
+  revoke(): ReturnType<Runtime["shutdown"]>;
   shutdown(): Promise<Result<undefined, { readonly code: "cleanup-failed" }>>;
 }

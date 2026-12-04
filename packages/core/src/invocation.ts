@@ -1,6 +1,6 @@
 import type { Cancellation, Capability, InvocationContext, InvocationFailure, JsonValue, Provider, Result } from "@pylons/contracts";
+import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
-import { invocationOperation } from "./invocation-operation.js";
 import type { RuntimeServices } from "./types.js";
 
 export interface InvocationGuard {
@@ -43,11 +43,13 @@ async function invoke(
   });
   if (context.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
   if (!guard.ready() || !(await guard.admit())) return { success: false, error: { code: "unavailable" } };
-  const authorization = await invocationOperation(
+  const onTimeout = () => cancellation.cancel();
+  const authorization = await bounded(
     () => options.authority.authorize({ verifiedContext: options.context, capability, invocation: context }),
     options.clock,
     options.bounds.policy,
     cancellation,
+    onTimeout,
   );
   if (authorization.kind === "timeout") return { success: false, error: { code: "denied" } };
   if (authorization.kind !== "value" || authorization.value.kind !== "allow")
@@ -55,9 +57,10 @@ async function invoke(
   if (!guard.ready() || !(await guard.admit()) || context.cancellation.cancelled) return { success: false, error: { code: "unavailable" } };
   const provider = guard.provider();
   if (!provider) return { success: false, error: { code: "unavailable" } };
-  const result = await invocationOperation(() => provider.invoke(input, context), options.clock, guard.providerTimeout, cancellation);
+  const result = await bounded(() => provider.invoke(input, context), options.clock, guard.providerTimeout, cancellation, onTimeout);
   if (result.kind === "timeout") return { success: false, error: { code: "provider-failed" } };
   if (!guard.ready()) return { success: false, error: { code: "unavailable" } };
-  if (result.kind !== "value") return { success: false, error: { code: context.cancellation.cancelled ? "cancelled" : "provider-failed" } };
+  if (context.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
+  if (result.kind !== "value") return { success: false, error: { code: "provider-failed" } };
   return result.value;
 }

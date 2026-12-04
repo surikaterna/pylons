@@ -1,4 +1,7 @@
-# Packed browser size evidence (armada-g3w4o)
+# Historical packed browser size evidence (armada-g3w4o)
+
+For the explicit-lifetime comparison, see
+[current size and pin qualification](validation.md#separate-size-and-pin-qualification).
 
 Run from the Pylons worktree, with `bun` 1.4.2 on `PATH`, Git, `tar`, GNU
 `gzip` 1.15 and `brotli` 1.2.0 available. The compression programs are external
@@ -21,6 +24,17 @@ compilation and actual Bun-packed installs into sibling consumers. It asserts
 identical sizes, SHA-256, imports and graphs between each pair. The JSON
 `measurements` records include full hashes for **every** encoding and profile,
 metafile input paths, package attribution in raw bytes, and exact installed graph.
+The archived author compiler also stages small files under `/tmp/opencode`
+independently of `PYLONS_SIZE_SCRATCH`; when that filesystem is over quota,
+restore scratch capacity before retrying or bind a private disk-backed directory
+at that path inside a private mount namespace.
+
+The tool resolves both revisions to commit IDs. Only the exact recorded
+`627f590` commit on the baseline side expects Zod 3.25.76. All other
+baselines and every candidate require the exact Zod-free graph and the Zod-free
+packed-code/manifest scan. The strict standalone Core gate applies to the
+candidate; the separate raw plugin cap applies to both sides. The JSON reports
+the selected profile for each side.
 
 ## What is measured
 
@@ -43,16 +57,17 @@ metafile input paths, package attribution in raw bytes, and exact installed grap
   it does not fetch hidden parser code. Cold/denied requests and actual lazy
   execution are checked by the packed browser gate.
 
-## Bytes and budget
+## Historical bytes and budget
 
-Each triple is **raw / gzip / Brotli**. Delta is candidate minus baseline.
-The baseline is the #5 head, not a reconstruction. Core, bare MF2 and editor
+Each triple is **raw / gzip / Brotli**. Delta is the historical lean cutover
+minus its pre-cutover baseline. Neither column measures the explicit-lifetime
+candidate. Core, bare MF2 and editor
 match the prior recorded totals. For combined, this exact export fixture
 reproducibly gives `175754 / 46631 / 41055`; the earlier reference was
 `175754 / 46633 / 41065`. No compressed byte identity with that earlier
 combined probe is claimed; this table compares the same fixture on both sides.
 
-| Profile | Before | After | Delta |
+| Profile | Historical Zod baseline (`627f590`) | Historical lean (`76606d3`) | Delta |
 | --- | ---: | ---: | ---: |
 | Core (trusted) | 92883 / 22516 / 19882 | 27024 / 7117 / 6490 | −65859 / −15399 / −13392 |
 | Core (checked) | 92907 / 22528 / 19887 | 37287 / 9729 / 8886 | −55620 / −12799 / −11001 |
@@ -62,24 +77,24 @@ combined probe is claimed; this table compares the same fixture on both sides.
 | Bare MF2 | 73502 / 21438 / 19227 | 73502 / 21438 / 19227 | 0 / 0 / 0 |
 | Served editor | 376029 / 73191 / 61802 | 265894 / 55507 / 47571 | −110135 / −17684 / −14231 |
 
-Both standalone Core profiles pass the compressed transfer gate: gzip and
-Brotli must each be **strictly below 10 KiB (10,240 bytes)**. Trusted Core is
+Both historical lean standalone Core profiles passed the transfer gate: gzip
+and Brotli must each be **strictly below 10 KiB (10,240 bytes)**. Trusted Core is
 3,123 gzip / 3,750 Brotli bytes below that threshold; checked Core is
 511 gzip / 1,354 Brotli bytes below it. Neither fits 10 KiB raw
 (over by 16,784 and 27,047 bytes). Checked ingress costs 10,263 raw / 2,612 gzip /
 2,396 Brotli beyond trusted Core. This is measured in the shipped implementation,
 not an empty parser entry or scratch-only parser.
 
-On the candidate, the browser adapter adds **17057 / 5224 / 4606** over bare
+On `76606d3`, the browser adapter adds **17057 / 5224 / 4606** over bare
 MF2; Core + adapter adds **44179 / 12062 / 10701**; checked Core + adapter adds
 **47722 / 12917 / 11359**. These are incremental differences of measured whole
 bundles, not estimators obtained by adding compressed modules. Bare MF2 alone
 exceeds the Core target. No MF profile is exempted from dependency accounting
 or claimed to fit.
 
-## Closure and editor pin
+## Historical closure and editor pin
 
-All emitted Pylons JS/declaration files and manifests in the four candidate
+All emitted Pylons JS/declaration files and manifests in the four lean-cutover
 tarballs were scanned for Zod, and `verify:packages` exercises installed JS and
 strict no-DOM compiler closures. Contracts has no runtime or declaration
 dependencies. Core and HTTP source depend on Contracts; the adapter depends on
@@ -97,13 +112,13 @@ loader 15,367 → 17,909; app 31,090 → 31,966. MF inputs total 151,535
 unchanged. The remainder outside per-input attribution is 5,847 → 5,615
 bytes. These changes account for the entire 110,135-byte raw reduction.
 
-| Served editor | #5 SHA-256 | Candidate SHA-256 |
+| Served editor | `627f590` SHA-256 | `76606d3` SHA-256 |
 | --- | --- | --- |
 | Raw (test pin) | `25ee998ed68109a16c46172460349dd90c69681e541f1ea1db89330b64e1b728` | `67edeccfd6170913baf89c45bbe51e35e9c7f58cd327ffe47feb8a1330f0e3d4` |
 | Gzip | `f3b98f6a19994bfed703052904eddc73ae3d58b8eb1af5cc788612d7677c3426` | `3fb7e1540f3ef97174d95a387bd3937de75d4758634fe3a98440ed57412e7b10` |
 | Brotli | `8a2f5c35762ce9a25b6950ba0d850982626f850795b124f2bb4ccc00ed4c1b78` | `35ad8a74cdcdb910fd88c2bd934e62b3e74a054c0f165f02c3f35d1da7c6a6df` |
 
-| Tarball | #5 bytes / SHA-256 | `76606d3` archive bytes / SHA-256 |
+| Tarball | `627f590` archive bytes / SHA-256 | `76606d3` archive bytes / SHA-256 |
 | --- | --- | --- |
 | Contracts | 15053 / `e08bbe100571ba5e2f3dbf0a105a6a2f7ccabc05a8a1d48a0db6986f6db2e341` | 12004 / `8e5359fca894fc7a168914508d803123245454c5793859281ea1a83c2eab6b06` |
 | Core | 18743 / `4784088eb378c9610d7b4f3485522d4f85de043056e059fb52974a907ebe1edb` | 18913 / `c92e5d31297d4c9ded8af24a3f4c58020f1b7df9da7db9072f3d457d05d6d30f` |

@@ -5,10 +5,13 @@ import {
   list,
   own,
   parseDeclaration,
+  readBoolean,
+  readField,
+  readList,
+  readText,
   record,
   reject,
   requiredJson,
-  text,
 } from "./declaration-input.js";
 import type { Capability, Contribution, DefinitionRef, Dependency, Extension, Host, PluginDefinition } from "./definition.js";
 import type { JsonValue } from "./json.js";
@@ -42,32 +45,26 @@ function isContributionKind(value: string): boolean {
 function readIdentity(value: JsonValue | undefined, path: DeclarationPath): PluginDefinition["identity"] {
   const identity = record(value, path, ["pluginId", "name", "definitionVersion"]);
   return Object.freeze({
-    pluginId: text(own(identity, "pluginId"), [...path, "pluginId"], isPluginId),
-    name: text(own(identity, "name"), [...path, "name"], isDisplayName),
-    definitionVersion: text(own(identity, "definitionVersion"), [...path, "definitionVersion"], isVersion),
+    pluginId: readText(identity, path, "pluginId", isPluginId),
+    name: readText(identity, path, "name", isDisplayName),
+    definitionVersion: readText(identity, path, "definitionVersion", isVersion),
   });
 }
 
 export function readDefinitionRef(value: JsonValue | undefined, path: DeclarationPath): DefinitionRef {
   const ref = record(value, path, ["pluginId", "definitionVersion"]);
   return Object.freeze({
-    pluginId: text(own(ref, "pluginId"), [...path, "pluginId"], isPluginId),
-    definitionVersion: text(own(ref, "definitionVersion"), [...path, "definitionVersion"], isVersion),
+    pluginId: readText(ref, path, "pluginId", isPluginId),
+    definitionVersion: readText(ref, path, "definitionVersion", isVersion),
   });
 }
 
 export function readCapability(value: JsonValue | undefined, path: DeclarationPath): Capability {
   const capability = record(value, path, ["capabilityId", "contractVersion"]);
   return Object.freeze({
-    capabilityId: text(own(capability, "capabilityId"), [...path, "capabilityId"], isIdentifier),
-    contractVersion: text(own(capability, "contractVersion"), [...path, "contractVersion"], isVersion),
+    capabilityId: readText(capability, path, "capabilityId", isIdentifier),
+    contractVersion: readText(capability, path, "contractVersion", isVersion),
   });
-}
-
-function readRequired(input: JsonRecord, path: DeclarationPath): boolean {
-  const required = own(input, "required");
-  if (typeof required !== "boolean") reject([...path, "required"]);
-  return required;
 }
 
 export function readDependency(value: JsonValue, path: DeclarationPath): Dependency {
@@ -75,21 +72,21 @@ export function readDependency(value: JsonValue, path: DeclarationPath): Depende
   const kind = own(input, "kind");
   if (kind === "plugin") {
     record(input, path, ["kind", "definition", "required"]);
-    return Object.freeze({ kind, definition: readDefinitionRef(own(input, "definition"), [...path, "definition"]), required: readRequired(input, path) });
+    return Object.freeze({ kind, definition: readField(input, path, "definition", readDefinitionRef), required: readBoolean(input, path, "required") });
   }
   if (kind === "capability") {
     record(input, path, ["kind", "capability", "required"]);
-    return Object.freeze({ kind, capability: readCapability(own(input, "capability"), [...path, "capability"]), required: readRequired(input, path) });
+    return Object.freeze({ kind, capability: readField(input, path, "capability", readCapability), required: readBoolean(input, path, "required") });
   }
   return reject([...path, "kind"]);
 }
 
 function readContribution(value: JsonValue, path: DeclarationPath): Contribution {
   const input = record(value, path, ["id", "kind", "required", "metadata", "provider"]);
-  const id = text(own(input, "id"), [...path, "id"], isIdentifier);
-  const kind = text(own(input, "kind"), [...path, "kind"], isContributionKind);
-  const required = readRequired(input, path);
-  const metadata = requiredJson(own(input, "metadata"), [...path, "metadata"]);
+  const id = readText(input, path, "id", isIdentifier);
+  const kind = readText(input, path, "kind", isContributionKind);
+  const required = readBoolean(input, path, "required");
+  const metadata = readField(input, path, "metadata", requiredJson);
   const provider = own(input, "provider");
   if (provider === undefined) return Object.freeze({ id, kind, required, metadata });
   return Object.freeze({ id, kind, required, metadata, provider: readCapability(provider, [...path, "provider"]) });
@@ -104,7 +101,7 @@ function readActivation(value: JsonValue | undefined, path: DeclarationPath): Ex
   }
   if (kind === "demand-capability") {
     record(input, path, ["kind", "capability"]);
-    return Object.freeze({ kind, capability: readCapability(own(input, "capability"), [...path, "capability"]) });
+    return Object.freeze({ kind, capability: readField(input, path, "capability", readCapability) });
   }
   return reject([...path, "kind"]);
 }
@@ -123,13 +120,13 @@ function readHosts(value: JsonValue | undefined, path: DeclarationPath): readonl
 export function readExtension(value: JsonValue, path: DeclarationPath): Extension {
   const input = record(value, path, ["id", "artifactKey", "hosts", "hostContractVersion", "provides", "activation", "dependencies"]);
   return Object.freeze({
-    id: text(own(input, "id"), [...path, "id"], isIdentifier),
-    artifactKey: text(own(input, "artifactKey"), [...path, "artifactKey"], isIdentifier),
-    hosts: readHosts(own(input, "hosts"), [...path, "hosts"]),
-    hostContractVersion: text(own(input, "hostContractVersion"), [...path, "hostContractVersion"], isVersion),
-    provides: list(own(input, "provides"), [...path, "provides"], readCapability),
-    activation: readActivation(own(input, "activation"), [...path, "activation"]),
-    dependencies: list(own(input, "dependencies"), [...path, "dependencies"], readDependency),
+    id: readText(input, path, "id", isIdentifier),
+    artifactKey: readText(input, path, "artifactKey", isIdentifier),
+    hosts: readField(input, path, "hosts", readHosts),
+    hostContractVersion: readText(input, path, "hostContractVersion", isVersion),
+    provides: readList(input, path, "provides", readCapability),
+    activation: readField(input, path, "activation", readActivation),
+    dependencies: readList(input, path, "dependencies", readDependency),
   });
 }
 
@@ -144,9 +141,9 @@ function requireUniqueIds(entries: readonly (Contribution | Extension)[], path: 
 }
 
 export function readDeclarations(input: JsonRecord, path: DeclarationPath): Omit<PluginDefinition, "schemaVersion" | "identity"> {
-  const contributions = list(own(input, "contributions"), [...path, "contributions"], readContribution);
-  const extensions = list(own(input, "extensions"), [...path, "extensions"], readExtension);
-  const dependencies = list(own(input, "dependencies"), [...path, "dependencies"], readDependency);
+  const contributions = readList(input, path, "contributions", readContribution);
+  const extensions = readList(input, path, "extensions", readExtension);
+  const dependencies = readList(input, path, "dependencies", readDependency);
   const configurationSchema = own(input, "configurationSchema");
   requireUniqueIds(contributions, [...path, "contributions"]);
   requireUniqueIds(extensions, [...path, "extensions"]);
@@ -157,7 +154,7 @@ export function readDeclarations(input: JsonRecord, path: DeclarationPath): Omit
 export function readDefinition(value: JsonValue, path: DeclarationPath): PluginDefinition {
   const input = record(value, path, [...declarationKeys, "identity"]);
   const schemaVersion = readSchemaVersion(input, path);
-  const identity = readIdentity(own(input, "identity"), [...path, "identity"]);
+  const identity = readField(input, path, "identity", readIdentity);
   return Object.freeze({ schemaVersion, identity, ...readDeclarations(input, path) });
 }
 

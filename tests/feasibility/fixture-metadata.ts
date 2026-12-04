@@ -33,12 +33,11 @@ function binding(origin: string, artifact: Artifact) {
 
 export function fixturePlan(origin: string, artifact: Artifact) {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     definitions: [structuredClone(definition)],
     inventory: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: "r1",
-      validity: { freshUntil: Date.now() + 60_000, authorizedUntil: Date.now() + 60_000 },
       installations: [{ definition: identity, enabled: true, selectedExtensions: ["validation"], operatorBindings: [binding(origin, artifact)] }],
     },
     configs: [{ schemaVersion: 2, revision: "r1", definition: identity, values: { minLength: 3 } }],

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { cp, rename } from "node:fs/promises";
+import { cp, rename, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parsePluginPackage } from "@pylons/contracts";
 import { chromium, type Page } from "playwright-core";
@@ -37,7 +37,7 @@ async function alternateRelease(directory: string, release: Record<string, unkno
     container: alternateContainer,
     digest: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
   };
-  return { definitionSha256: await definitionDigest(parsed.data), alternate: releaseForAlternate };
+  return { definitionSha256: await definitionDigest(parsed.data), alternate: releaseForAlternate, script };
 }
 
 async function prepare(install: string, directory: string) {
@@ -50,14 +50,14 @@ async function prepare(install: string, directory: string) {
   const [original] = rows(slugApproval.releases, "releases");
   assert.ok(original && typeof original === "object");
   const release = Object.fromEntries(Object.entries(original));
-  const { definitionSha256, alternate } = await alternateRelease(directory, release);
+  const { definitionSha256, alternate, script } = await alternateRelease(directory, release);
   async function select(releases: readonly unknown[]) {
     const next = approvals.map((entry) => (entry === slugApproval ? { ...entry, definitionSha256, releases } : entry));
     const pending = `${operatorPath}.next`;
     await Bun.write(pending, JSON.stringify({ ...operator, approvals: next }));
     await rename(pending, operatorPath);
   }
-  return { select, release, alternate };
+  return { select, release, alternate, script };
 }
 
 function counts(page: Page) {
@@ -75,59 +75,67 @@ function counts(page: Page) {
   ]);
 }
 
-async function exercise(page: Page, origin: string, switchSelection: () => Promise<void>) {
+async function exercise(page: Page, origin: string, switchSelection: () => Promise<void>, restoreBytes: () => Promise<void>) {
   const paths: string[] = [];
   page.on("request", (request) => paths.push(request.url().startsWith("blob:") ? "blob" : new URL(request.url()).pathname));
-  await page.addInitScript(() => {
-    window.addEventListener("pageshow", ({ persisted }) => {
-      document.documentElement.dataset.restored = String(persisted);
-    });
-  });
   await page.goto(origin);
   await page.getByLabel("Document title").fill(title);
-  await page.getByText("Title actions", { exact: true }).click();
+  await page.getByText("Title actions", { exact: true }).press("Enter");
   const button = page.getByRole("button", { name: "Generate URL slug" });
   const result = page.locator("#action-result");
   await button.press("Enter");
   await result.getByText("hello-world", { exact: true }).waitFor();
   assert.deepEqual(await counts(page), ["1", 1, 1, false]);
-  await button.evaluate((node) => node.setAttribute("data-fixture-old-selection", "yes"));
-  const staleButton = page.locator("[data-fixture-old-selection]");
-  await page.goto(new URL("/no-such-page", origin).href);
+  const staleButton = await button.elementHandle();
   await switchSelection();
-  await page.goBack({ waitUntil: "commit" });
-  await page.waitForFunction(() => document.documentElement.dataset.restored === "true", undefined, { timeout: 3_000 });
-  assert.equal(await page.getByLabel("Document title").inputValue(), title);
-  assert.ok(await staleButton.evaluate((node) => node === document.activeElement));
-  const before = paths.length;
-  await page.keyboard.press("Enter");
-  await result.filter({ hasText: /\S/ }).waitFor();
-  assert.deepEqual(paths.slice(before), [catalog]);
-  assert.match((await result.textContent()) ?? "", /Choose an action again from the refreshed menu/);
-  assert.deepEqual(await counts(page), ["1", 1, 1, false]);
-  assert.equal(await staleButton.count(), 0);
   const refresh = page.getByRole("button", { name: "Refresh title actions" });
+  const before = paths.length;
+  // Keep the action focused while the operator snapshot is explicitly refreshed.
+  await refresh.dispatchEvent("click");
+  await page
+    .locator("#discovery")
+    .getByText(/^Could not refresh/)
+    .waitFor();
+  assert.equal((await fetch(new URL(alternatePath, origin))).status, 404);
+  assert.ok(await staleButton.evaluate((node) => node === document.activeElement));
+  await staleButton.dispatchEvent("click");
+  await result.getByText("hello-world", { exact: true }).waitFor();
+  assert.deepEqual(await counts(page), ["1", 1, 1, false]);
+  await restoreBytes();
+  await refresh.dispatchEvent("click");
+  await page.locator("#discovery").getByText("Title action discovery complete.").waitFor();
+  assert.equal(await staleButton.evaluate((node) => node.isConnected), false);
   assert.ok(await refresh.evaluate((node) => node === document.activeElement));
+  await staleButton.dispatchEvent("click");
+  assert.match((await result.textContent()) ?? "", /Choose an action again from the refreshed menu/);
+  assert.deepEqual(paths.slice(before), [catalog, catalog]);
   await button.click();
   await result.getByText("hello-world", { exact: true }).waitFor();
-  assert.deepEqual(await counts(page), ["2", 2, 2, true]);
-  assert.deepEqual(paths.slice(before), [catalog, alternatePath, "blob"]);
+  assert.deepEqual(await counts(page), ["2", 2, 1, true]);
+  assert.deepEqual(paths.slice(before), [catalog, catalog, alternatePath, "blob"]);
+  assert.equal(await page.getByLabel("Document title").inputValue(), title);
   assert.equal(page.url(), origin);
-  console.log(JSON.stringify({ case: "BFCache stale selection stayed cold; new deliberate selection invoked B", paths }));
+  console.log(JSON.stringify({ case: "new approved release must verify; stale gesture rejected; fresh selection invokes B", paths }));
 }
 
 const [install, directory] = process.argv.slice(2);
 if (!install || !directory) throw new Error("Expected private packed install and selection fixture directories");
-const { select, release, alternate } = await prepare(install, directory);
+const { select, release, alternate, script } = await prepare(install, directory);
 await select([release, { ...alternate, artifactVersion: "3.0.0" }]);
 await assert.rejects(() => serveEditor(0, directory), /Conflicting MF artifact versions/);
-await select([release, alternate]);
+await select([release]);
 const { server } = await serveEditor(0, directory);
 try {
-  await select([release]);
-  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"], ignoreDefaultArgs: ["--disable-back-forward-cache"] });
+  const file = join(directory, alternatePath);
+  await writeFile(file, script.replace("true", "false"));
+  const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", args: ["--no-sandbox"] });
   try {
-    await exercise(await browser.newPage(), server.url.href, () => select([alternate]));
+    await exercise(
+      await browser.newPage(),
+      server.url.href,
+      () => select([alternate]),
+      () => writeFile(file, script),
+    );
   } finally {
     await browser.close();
   }

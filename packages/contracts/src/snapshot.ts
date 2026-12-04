@@ -23,38 +23,39 @@ function primitive(value: unknown, budget: Budget): JsonValue | undefined {
   return value;
 }
 
-function entries(value: object, remaining: number): readonly (readonly [string, unknown])[] {
-  const keys = Reflect.ownKeys(value);
-  if (keys.length > remaining + 1) fail();
-  const pairs: (readonly [string, unknown])[] = [];
+function sample(value: object, keys: readonly PropertyKey[]): unknown[] {
+  const values: unknown[] = [];
   for (const key of keys) {
     if (typeof key !== "string") fail();
     const descriptor = Object.getOwnPropertyDescriptor(value, key);
     if (!descriptor || !("value" in descriptor)) fail();
     if (Array.isArray(value) && key === "length") continue;
     if (!descriptor.enumerable) fail();
-    pairs.push([key, descriptor.value]);
+    values.push(descriptor.value);
   }
-  return pairs;
+  return values;
 }
 
-function arraySnapshot(value: readonly unknown[], pairs: readonly (readonly [string, unknown])[], budget: Budget, depth: number): JsonValue {
-  if (pairs.length !== value.length) fail();
+function arraySnapshot(value: readonly unknown[], keys: readonly PropertyKey[], values: readonly unknown[], budget: Budget, depth: number): JsonValue {
+  if (values.length !== value.length) fail();
   const output: JsonValue[] = [];
-  for (let index = 0; index < pairs.length; index++) {
-    const pair = pairs[index];
-    if (!pair || pair[0] !== String(index)) fail();
-    output.push(clone(pair[1], budget, depth + 1));
+  let index = 0;
+  for (const key of keys) {
+    if (key === "length") continue;
+    if (key !== String(index)) fail();
+    output.push(clone(values[index++], budget, depth + 1));
   }
   return Object.freeze(output);
 }
 
-function objectSnapshot(pairs: readonly (readonly [string, unknown])[], budget: Budget, depth: number): JsonValue {
+function objectSnapshot(keys: readonly PropertyKey[], values: readonly unknown[], budget: Budget, depth: number): JsonValue {
   const output: { [key: string]: JsonValue } = {};
-  for (const [key, value] of pairs) {
+  let index = 0;
+  for (const key of keys) {
+    if (typeof key !== "string") fail();
     budget.characters -= key.length;
     if (budget.characters < 0) fail();
-    Object.defineProperty(output, key, { value: clone(value, budget, depth + 1), enumerable: true });
+    Object.defineProperty(output, key, { value: clone(values[index++], budget, depth + 1), enumerable: true });
   }
   return Object.freeze(output);
 }
@@ -68,8 +69,11 @@ function clone(value: unknown, budget: Budget, depth: number): JsonValue {
   if (Array.isArray(value) ? prototype !== Array.prototype : prototype !== Object.prototype && prototype !== null) fail();
   budget.active.add(value);
   try {
-    const pairs = entries(value, budget.remaining);
-    return Array.isArray(value) ? arraySnapshot(value, pairs, budget, depth) : objectSnapshot(pairs, budget, depth);
+    const keys = Reflect.ownKeys(value);
+    if (keys.length > budget.remaining + 1) fail();
+    // Sample all siblings before a descendant can re-enter and change them.
+    const values = sample(value, keys);
+    return Array.isArray(value) ? arraySnapshot(value, keys, values, budget, depth) : objectSnapshot(keys, values, budget, depth);
   } finally {
     budget.active.delete(value);
   }

@@ -5,13 +5,12 @@ import type { HttpSourceOptions } from "../src/types.js";
 
 export const context: VerifiedContext = { authorizationId: "grant-a" };
 export const definition = { pluginId: "metadata", definitionVersion: "1.0.0" };
-export function plan(grant = context, revision = "z", until = 1500): ResolvedPlan {
+export function plan(grant = context, revision = "z"): ResolvedPlan {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     inventory: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision,
-      validity: { freshUntil: until, authorizedUntil: until },
       installations: [{ definition, enabled: true, selectedExtensions: [], operatorBindings: [] }],
     },
     definitions: [{ schemaVersion: 1, identity: { ...definition, name: "Metadata" }, contributions: [], extensions: [], dependencies: [] }],
@@ -63,7 +62,7 @@ export function options(url: string, clock = new TestClock()): HttpSourceOptions
     resolveEndpoint: (request) => ({ url, headers: { "x-authorization": request.context.authorizationId } }),
     authorization: {
       async authorize(request, endpoint) {
-        if (new URL(endpoint.url).origin !== origin || request.context.authorizationId === "revoked")
+        if (new URL(endpoint.url).origin !== origin || request.context.authorizationId === "metadata-denied")
           return { success: false, error: { code: "unauthorized" } };
         return { success: true, data: { sourceId: "fixture", authorizedUntil: 2000, maxFreshnessMilliseconds: 1000 } };
       },

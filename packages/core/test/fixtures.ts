@@ -10,6 +10,7 @@ import type {
   Diagnostic,
   Extension,
   InvocationContext,
+  JsonValue,
   LifecycleEvent,
   PlanSource,
   PluginFactory,
@@ -85,6 +86,8 @@ export interface PluginFixture {
   readonly dependencies?: readonly Dependency[];
   readonly enabled?: boolean;
   readonly value?: number;
+  readonly values?: JsonValue;
+  readonly locator?: string;
   readonly version?: string;
 }
 
@@ -104,17 +107,17 @@ export function plan(
     definition: { pluginId: plugin.id, definitionVersion: plugin.version ?? "v1" },
     enabled: plugin.enabled ?? true,
     selectedExtensions: (plugin.entries ?? []).map((entry) => entry.id),
-    operatorBindings: (plugin.entries ?? []).map(binding),
+    operatorBindings: (plugin.entries ?? []).map((entry) => binding(entry, plugin.locator)),
   }));
   const result = parseResolvedPlan({
-    schemaVersion: 2,
-    inventory: { schemaVersion: 2, revision, validity: { freshUntil: 1000, authorizedUntil: 2000 }, installations },
+    schemaVersion: 3,
+    inventory: { schemaVersion: 3, revision, installations },
     definitions,
     configs: installations.map((entry, index) => ({
       schemaVersion: 2,
       revision,
       definition: entry.definition,
-      values: { minimum: plugins[index]?.value ?? 3 },
+      values: plugins[index]?.values ?? { minimum: plugins[index]?.value ?? 3 },
     })),
     provenance: { sourceId: "fixture", revision, authorizationId },
   });
@@ -122,12 +125,12 @@ export function plan(
   return result.data;
 }
 
-function binding(entry: Extension) {
+function binding(entry: Extension, locator = "https://fixture.invalid/artifact") {
   return {
     extensionId: entry.id,
     artifactKey: entry.artifactKey,
     artifactVersion: "artifact",
-    locator: "https://fixture.invalid/artifact",
+    locator,
     integrity: { algorithm: "sha256", digest: "a".repeat(64) },
     loaderId: "fixture",
   };

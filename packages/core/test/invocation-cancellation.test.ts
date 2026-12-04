@@ -1,7 +1,5 @@
 import { expect, test } from "bun:test";
-import type { Cancellation, Clock, InvocationContext, InvocationFailure, JsonValue, Result } from "@pylons/contracts";
-import { CancellationSource } from "../src/cancellation.js";
-import { invocationOperation } from "../src/invocation-operation.js";
+import type { Cancellation, InvocationContext, InvocationFailure, JsonValue, Result } from "@pylons/contracts";
 import { capability, extension, flush, harness, plan, signal, TestClock } from "./fixtures.js";
 import { countedProvider, invocationHarness, pendingOperation, providerActivation, start, TrackedSignal } from "./invocation-cancellation-fixtures.js";
 
@@ -29,7 +27,7 @@ for (const later of laterActions) {
     expect(caller.cancelled).toBe(false);
     expect(caller.subscriptions).toBe(0);
     expect(await pending).toEqual({ success: false, error: { code: "provider-failed" } });
-    expect(clock.pending).toBe(1);
+    expect(clock.pending).toBe(0);
     if (later === "caller") caller.cancel();
     await fixture.runtime.shutdown();
     expect(work.state().cancellations).toBe(1);
@@ -271,38 +269,51 @@ for (const settlement of authoritySettlements) {
   });
 }
 
-test("synchronous deadline callback cancels locally and releases parents/timer without operation entry", async () => {
-  let entries = 0;
-  let disposed = 0;
-  const clock: Clock = {
-    now: () => 0,
-    schedule(_delay, callback) {
-      callback();
-      return {
-        dispose: () => {
-          disposed++;
-        },
-      };
-    },
-  };
-  const caller = new TrackedSignal();
-  const local = new CancellationSource([caller]);
-  const result = await invocationOperation(
-    async () => {
-      entries++;
-      return successful;
-    },
-    clock,
-    1,
-    local,
-  );
-  expect(result).toEqual({ kind: "timeout" });
-  expect(local.cancelled).toBe(true);
-  expect(caller.cancelled).toBe(false);
-  expect(caller.subscriptions).toBe(0);
-  expect(disposed).toBe(1);
-  expect(entries).toBe(0);
-});
+for (const inline of [true, false]) {
+  test(`throwing ${inline ? "inline" : "asynchronous"} provider timer disposal preserves request timeout`, async () => {
+    const steps: string[] = [];
+    let armed = false;
+    const clock = new (class extends TestClock {
+      override schedule(delay: number, callback: () => void) {
+        if (!armed) return super.schedule(delay, callback);
+        armed = false;
+        const timer = super.schedule(delay, callback);
+        if (inline) callback();
+        return {
+          dispose() {
+            steps.push("dispose");
+            timer.dispose();
+            callback();
+            throw new Error("host timer release failed");
+          },
+        };
+      }
+    })();
+    const caller = new TrackedSignal();
+    const work = pendingOperation<Outcome>(clock, cancelled);
+    const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock, {
+      async authorize({ invocation }) {
+        invocation.cancellation.onCancel(() => steps.push("cancel"));
+        armed = true;
+        return { kind: "allow" };
+      },
+    });
+    await start(fixture);
+    const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
+    if (!inline) {
+      await flush();
+      expect(work.state().active).toBe(true);
+      clock.advance(100);
+    }
+    expect(await pending).toEqual({ success: false, error: { code: "provider-failed" } });
+    expect(work.state()).toEqual({ active: false, cancellations: Number(!inline), cancelled: !inline });
+    expect(steps).toEqual(["dispose", "cancel"]);
+    expect(caller.cancelled).toBe(false);
+    expect(caller.subscriptions).toBe(0);
+    expect(clock.pending).toBe(0);
+    await fixture.runtime.shutdown();
+  });
+}
 
 test("late timed-out provider cannot publish into a recovered scoped plugin generation", async () => {
   const clock = new TestClock();

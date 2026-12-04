@@ -1,6 +1,9 @@
 export function runtimeConsumer(specifier: string): string {
   return `import {parseArtifactBinding, parsePluginPackage, parsePluginDefinition, parseInstallationInventory, parseConfigSideband, parseResolvedPlan, snapshotJson} from ${JSON.stringify(specifier)};
-const assert = (condition) => { if (!condition) throw new Error("Contracts consumer assertion failed"); };
+${runtimeAssertions}`;
+}
+
+const runtimeAssertions = `const assert = (condition) => { if (!condition) throw new Error("Contracts consumer assertion failed"); };
 const definition = {schemaVersion:1,identity:{pluginId:"fixture",name:"Fixture",definitionVersion:"definition-1"},contributions:[],extensions:[],dependencies:[]};
 const ref = {pluginId:definition.identity.pluginId,definitionVersion:definition.identity.definitionVersion};
 const extension={id:"validation",artifactKey:"validation-code",hosts:["server","browser","cli"],hostContractVersion:"1",provides:[{capabilityId:"validation",contractVersion:"1"}],activation:{kind:"startup"},dependencies:[]};
@@ -28,10 +31,10 @@ const loader = {async load(){loads++; return {success:true,data:factory};}};
 assert(loads===0 && activations===0);
 const cancellation={cancelled:false,onCancel(){return {dispose(){}};}};
 const config=(minimum)=>({schemaVersion:2,revision:"r",definition:ref,values:{minimum}});
-const inventory={schemaVersion:2,revision:"r",validity:{freshUntil:10,authorizedUntil:20},installations:[{definition:ref,enabled:true,selectedExtensions:["validation"],operatorBindings:[binding]}]};
+const inventory={schemaVersion:3,revision:"r",installations:[{definition:ref,enabled:true,selectedExtensions:["validation"],operatorBindings:[binding]}]};
 const installed=parseInstallationInventory(inventory);
-assert(installed.success && !("scope" in installed.data) && installed.data.validity.authorizedUntil===20 && installed.data.installations[0].operatorBindings[0].integrity.digest==="a".repeat(64));
-const wire={schemaVersion:2,inventory,definitions:[{...definition,extensions:[extension]}],configs:[config(3)],provenance:{sourceId:"fixture",revision:"r",authorizationId:"verified"}};
+assert(installed.success && !("scope" in installed.data) && !("validity" in installed.data) && installed.data.installations[0].operatorBindings[0].integrity.digest==="a".repeat(64));
+const wire={schemaVersion:3,inventory,definitions:[{...definition,extensions:[extension]}],configs:[config(3)],provenance:{sourceId:"fixture",revision:"r",authorizationId:"verified"}};
 const plan=parseResolvedPlan(wire);
 assert(plan.success && plan.data.provenance.authorizationId==="verified" && plan.data.configs[0].values.minimum===3 && plan.data.definitions[0].extensions[0].artifactKey==="validation-code" && plan.data.inventory.installations[0].selectedExtensions[0]==="validation");
 const loaded=await loader.load({definition:executable.data,extension,host:"server",binding,cancellation});
@@ -50,14 +53,19 @@ for (const [read, wrongRoot] of [[parsePluginDefinition,authored],[parsePluginPa
   assert(!read([]).success);
 }
 assert(!parseResolvedPlan({...wire,schemaVersion:1}).success && !parseResolvedPlan({...wire,configs:[{...config(3),schemaVersion:1}]}).success);
+const validity={freshUntil:10,authorizedUntil:20};
+const v2={...inventory,schemaVersion:2,validity};
+assert(!parseInstallationInventory(v2).success && !parseResolvedPlan({...wire,schemaVersion:2,inventory:v2}).success);
+assert(!parseInstallationInventory({...inventory,validity}).success && !parseResolvedPlan({...wire,inventory:{...inventory,validity}}).success);
 assert(!parseInstallationInventory({...inventory,scope:{hostId:"host",tenantId:"old"}}).success);
-console.log("Contracts ESM: six parsers and frozen snapshot passed; v2 wire, zero discovery loads, reusable factory, request-local identity passed.");
+console.log("Contracts ESM: six parsers and frozen snapshot passed; v3 plan/inventory and v2 config, zero discovery loads, reusable factory, request-local identity passed.");
 `;
-}
 
-export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition, parseResolvedPlan, snapshotJson, type ArtifactBinding, type ConfigSideband, type Generation, type Installation, type InstallationInventory, type ResolvedPlan, type VerifiedContext, type Validity, type Capability, type Cancellation, type Contribution, type DefinitionRef, type Dependency, type Extension, type JsonValue, type PluginDefinition, type PluginFactory} from "@pylons/contracts";
+export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition, parseResolvedPlan, snapshotJson, type ArtifactBinding, type ConfigSideband, type Generation, type Installation, type InstallationInventory, type ResolvedPlan, type VerifiedContext, type Capability, type Cancellation, type Contribution, type DefinitionRef, type Dependency, type Extension, type JsonValue, type PluginDefinition, type PluginFactory} from "@pylons/contracts";
 // @ts-expect-error routing scopes are no longer public
 import type { Scope } from "@pylons/contracts";
+// @ts-expect-error wire validity is no longer public
+import type { Validity } from "@pylons/contracts";
 const definition: PluginDefinition = {schemaVersion:1,identity:{pluginId:"fixture",name:"Fixture",definitionVersion:"d"},contributions:[],extensions:[],dependencies:[]};
 const parsed = parsePluginDefinition(definition);
 const cancellation: Cancellation = {cancelled:false,onCancel:()=>({dispose(){}})};
@@ -121,25 +129,25 @@ if (parsedBinding.success) {
 const notBinding: ArtifactBinding = snap;
 declare const generation: Generation;
 declare const context: VerifiedContext;
-declare const validity: Validity;
 declare const sideband: ConfigSideband;
 declare const plan: ResolvedPlan;
 inventory satisfies JsonValue;
 installation satisfies JsonValue;
 binding satisfies JsonValue;
-validity satisfies JsonValue;
 sideband satisfies JsonValue;
 acceptRecord(plan);
 // @ts-expect-error the plan source owns routing, not the verified context
 context.scope;
 // @ts-expect-error the generation is runtime-local, not a route
 generation.tenantId;
-// @ts-expect-error v1 inventory is rejected
-const legacyInventory: InstallationInventory = {...inventory,schemaVersion:1};
+// @ts-expect-error v2 inventory is rejected
+const legacyInventory: InstallationInventory = {...inventory,schemaVersion:2};
+// @ts-expect-error v2 plan is rejected
+const legacyPlan: ResolvedPlan = {...plan,schemaVersion:2};
 // @ts-expect-error values must be present
 const missingValues: ConfigSideband = {schemaVersion:2,revision:"r",definition:ref};
-// @ts-expect-error validity fields are numbers
-const wrongValidity: Validity = {freshUntil:"1",authorizedUntil:2};
+// @ts-expect-error inventory cannot include wire validity
+inventory.validity;
 // @ts-expect-error inventory is a closed object
 const extraInventoryField: InstallationInventory = {...inventory,extra:1};
 // @ts-expect-error bindings are readonly

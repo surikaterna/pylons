@@ -3,6 +3,8 @@
 Canonical `.6` only: `@pylons/loader-mf`0.0.0, initial minor future0.1.0 intent.
 The [package README](../packages/loader-mf/README.md) defines admission, options,
 transport, recovery and limits. No release/version/publish operation or `.7` demo.
+Case counts, tool versions and workspace inventories below are historical
+qualification records, not results for the current lifetime candidate.
 
 ## Isolation and provenance
 
@@ -37,7 +39,7 @@ not vendor-only preflight. Each clean target consumer installs loader directly
 with disclosed consumer-only contracts tarball override: NOT registry proof.
 Packed runtime manifests contain exact version edges, no workspace/file/link.
 
-Each current installed graph has **6 packages**: loader, dependency-free
+The recorded post-Zod installed graph has **6 packages**: loader, dependency-free
 contracts and MF runtime/runtime-core/sdk/error-codes2.9.0. No Zod (historically
 the seventh package) or core/Ghost/Weaver/React/logger/
 webpack/Node/Bun types package. Strict ES2022/types[]/skipLibCheckfalse NodeNext
@@ -63,8 +65,8 @@ multi-chunk builds produce entry plus author child; full advertised executable
 maps are denied before any remote request. Hidden/malicious fanout when a trusted
 operator/publisher lies about the profile is not an integrity or sandbox claim.
 
-Root and packed E2E each run **49 fresh-host cases**:16 scenarios per CLI/server/
-browser plus native-SRI corruption. Bun hosts are fresh processes; server invokes
+The recorded root and packed E2E each ran **49 fresh-host cases**: 16 scenarios
+per CLI/server/browser plus native-SRI corruption. Bun hosts are fresh processes; server invokes
 locally behind an owned HTTP route; Chromium152.0.7977.82 uses fresh contexts.
 Positive/shared-cancel/version-race/alias assert one executable response/evaluation,
 same immutable factory, two scoped activations, four invocations and two cleanups.

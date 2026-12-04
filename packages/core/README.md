@@ -10,13 +10,21 @@ explicit operation bounds, supported contribution kinds, host providers, a share
 `createVersionOwnership()` owner for its process/module cache, and
 security startup capability requirements. No permissive policy or clock default.
 Bind route selection and credentials in the host's source and authority closures.
-The source must supply a coherent, deeply immutable v2 plan. Core does not parse
-wire input; it checks provenance, the grant and finite absolute validity on use.
+The source must supply a coherent, deeply immutable v3 plan. Core does not parse
+wire input; it checks provenance against the verified authorization ID.
 
 `refresh`, `metadata`, `startup`, `demand`, guarded `invoke`, `snapshots` and
-`shutdown` do not return raw provider handles. Activation does not receive
+`onState` do not expose raw provider handles. Activation does not receive
 request credentials; each invocation supplies its own context. Opaque versions
 and revisions use equality, not semver ranges or lexical ordering.
+
+The last applied plan has no wall-clock expiry. A failed refresh is not a
+withdrawal unless the source returns authoritative `unauthorized`. A host can
+call `runtime.revoke()` to close admission, detach providers and cancel in-flight
+work synchronously; the returned promise reports bounded cleanup. Only a new
+host `refresh()` can recover through an authorized, coherently applied source
+read. Hints cannot recover; pending work from before the fence cannot resume or
+return a result. `shutdown()` is terminal.
 
 For trusted local debugging only, explicitly import `createLocalDebugRuntime`
 from `@pylons/core/local-debug`. Supply one locally constructed plan (a revision
@@ -25,9 +33,10 @@ admission policy, and a host-owned `Cancellation`. The host must cancel that
 lifetime when its frame retires or its role/grant is revoked. Cancellation closes
 the runtime, discards pending invocation results, and cannot be undone by
 `refresh()`; recovery requires a new explicitly created frame. Only provider
-execution has no timer in this mode. Admission, per-call authority, loading,
+execution has no timer in this mode. Explicit `revoke()` also retires the fixed
+plan; it cannot reattach to that runtime. Admission, per-call authority, loading,
 activation and cleanup remain bounded. There is no `PlanSource` in this entry:
-never use it to translate a wire plan or override remote validity. Do not select
+never use it to translate a wire plan or bypass source authority. Do not select
 it for ordinary runtimes.
 
 This is trusted in-process coordination, not a sandbox, unload guarantee,

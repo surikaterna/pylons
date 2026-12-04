@@ -1,6 +1,6 @@
 import { EditorSession } from "./editor-session.js";
 import { localSession } from "./fixture-context.js";
-import { type PresentedAction, sameAction } from "./title-actions.js";
+import type { PresentedAction } from "./title-actions.js";
 import { titleAction } from "./title-contract.js";
 
 function actionButton(action: PresentedAction, run: (action: PresentedAction) => void) {
@@ -18,7 +18,7 @@ function actionList(list: HTMLElement, refresh: HTMLButtonElement, run: (action:
   return (actions: readonly PresentedAction[]) => {
     const focused = entries.find(({ button }) => button === document.activeElement);
     const next = actions.map((action) => {
-      const entry = entries.find((previous) => sameAction(previous.action, action)) ?? actionButton(action, run);
+      const entry = entries.find((previous) => previous.action === action) ?? actionButton(action, run);
       entry.button.textContent = action.label;
       return entry;
     });
@@ -33,15 +33,24 @@ function actionList(list: HTMLElement, refresh: HTMLButtonElement, run: (action:
   };
 }
 
+function noteDiagnostic(list: HTMLUListElement, text: string) {
+  const item = Array.from(list.children).find((entry) => entry.textContent === text) ?? document.createElement("li");
+  item.textContent = text;
+  // Keep the most recent distinct diagnostics without a separate history.
+  list.append(item);
+  if (list.childElementCount > 32) list.firstElementChild?.remove();
+}
+
 async function showTitleActions() {
   const title = document.querySelector<HTMLInputElement>("#title");
   const role = document.querySelector<HTMLSelectElement>("#role");
   const actions = document.querySelector<HTMLElement>("#actions");
   const refresh = document.querySelector<HTMLButtonElement>("#refresh-actions");
+  const revoke = document.querySelector<HTMLButtonElement>("#revoke-actions");
   const diagnostics = document.querySelector<HTMLUListElement>("#diagnostics");
   const status = document.querySelector<HTMLElement>("#discovery");
   const result = document.querySelector<HTMLElement>("#action-result");
-  if (!title || !role || !actions || !refresh || !diagnostics || !status || !result) throw new Error("Missing editor markup");
+  if (!title || !role || !actions || !refresh || !revoke || !diagnostics || !status || !result) throw new Error("Missing editor markup");
   title.maxLength = titleAction.inputLimit;
   const list = actionList(actions, refresh, (action) => void editor.dispatch(action, title.value));
   const editor = new EditorSession(
@@ -55,9 +64,7 @@ async function showTitleActions() {
         result.textContent = text;
       },
       note(text) {
-        const item = document.createElement("li");
-        item.textContent = text;
-        diagnostics.append(item);
+        noteDiagnostic(diagnostics, text);
       },
       loads(attempts) {
         diagnostics.dataset.loadAttempts = String(attempts);
@@ -65,7 +72,10 @@ async function showTitleActions() {
     },
   );
   refresh.addEventListener("click", () => void editor.refresh());
-  window.addEventListener("pagehide", () => editor.park());
+  revoke.addEventListener("click", () => editor.revoke());
+  window.addEventListener("pagehide", ({ persisted }) => {
+    if (!persisted) editor.close();
+  });
   await editor.refresh();
 }
 

@@ -1,8 +1,7 @@
-import type { ArtifactLoader, DiagnosticSink, PluginDefinition, RuntimeSnapshot } from "@pylons/contracts";
-import { createRuntime, createVersionOwnership, type InvocationAuthority, type VersionOwnership } from "@pylons/core";
+import type { AdmissionPolicy, ArtifactLoader, DiagnosticSink, Installation, PluginDefinition, ResolvedPlan, RuntimeSnapshot } from "@pylons/contracts";
+import { createRuntime, createVersionOwnership, type InvocationAuthority } from "@pylons/core";
 import type { Finding } from "./diagnostics.js";
 import { localClock, localContext } from "./fixture-context.js";
-import { grantIsCurrent } from "./grant.js";
 import { localPlan, localPolicy, localSource, parseCatalog } from "./local-plan.js";
 import { browserTarget } from "./mf-release.js";
 import type { Approval } from "./operator-catalog.js";
@@ -26,35 +25,33 @@ function rejectedSelections(snapshots: readonly RuntimeSnapshot[], definitions: 
 
 interface HostPorts {
   readonly authority: InvocationAuthority;
-  readonly expiresAt: number;
-  readonly versionOwnership?: VersionOwnership;
-  loader(definitions: readonly PluginDefinition[], diagnostics: DiagnosticSink): ArtifactLoader;
+  loader(diagnostics: DiagnosticSink): ArtifactLoader;
   didFind?(finding: Finding): void;
 }
 
-export async function openTitleHost(packageDocuments: readonly unknown[], approvals: readonly Approval[], ports: HostPorts) {
-  const definitions = parseCatalog(packageDocuments);
-  if (!grantIsCurrent(ports.expiresAt)) throw new Error("The title catalog grant is no longer current");
-  const plan = localPlan(definitions, approvals, localContext, ports.expiresAt);
-  const findings: Finding[] = [];
-  const report = (finding: Finding) => {
-    findings.push(finding);
-    ports.didFind?.(finding);
-  };
+export function createTitleHost(ports: HostPorts) {
+  const report = (finding: Finding) => ports.didFind?.(finding);
   const diagnostics: DiagnosticSink = { write: ({ code }) => report({ code }) };
-  const loader = ports.loader(definitions, diagnostics);
+  const loader = ports.loader(diagnostics);
+  let candidate: ResolvedPlan | undefined;
+  // Core passes each generation's immutable Installation, not a mutable "latest approvals" view.
+  const policies = new WeakMap<Installation, AdmissionPolicy>();
   let loadAttempts = 0;
   const runtime = createRuntime({
     context: localContext,
     ...browserTarget,
-    source: localSource(plan, localContext),
-    policy: localPolicy(approvals, localContext),
+    source: localSource(() => candidate, localContext),
+    policy: {
+      async evaluate(request) {
+        return (await policies.get(request.selection)?.evaluate(request)) ?? { kind: "deny", code: "untrusted" };
+      },
+    },
     supportedContributionKinds: kinds,
     clock: localClock,
     bounds,
     securityStartupCapabilities: [],
     hostCapabilities: [],
-    versionOwnership: ports.versionOwnership ?? createVersionOwnership(),
+    versionOwnership: createVersionOwnership(),
     observer: { observe() {} },
     diagnostics,
     authority: ports.authority,
@@ -65,15 +62,38 @@ export async function openTitleHost(packageDocuments: readonly unknown[], approv
       },
     },
   });
+  async function apply(plan: ResolvedPlan, approvals: readonly Approval[]) {
+    const policy = localPolicy(structuredClone(approvals), localContext);
+    for (const installation of plan.inventory.installations) policies.set(installation, policy);
+    candidate = plan;
+    try {
+      const refresh = await runtime.refresh();
+      if (!refresh.success) throw new Error(`Pylons refresh failed: ${refresh.error.code}`);
+      const snapshots = runtime.snapshots();
+      rejectedSelections(snapshots, plan.definitions, report);
+      return discoverTitleActions(runtime.metadata(), snapshots, plan, report);
+    } finally {
+      if (candidate === plan) candidate = undefined;
+    }
+  }
+  return { runtime, apply, loadAttempts: () => loadAttempts };
+}
+
+// The opt-in dev menu uses a one-shot metadata projection, not the ordinary page's catalog transport.
+export async function openTitleHost(packageDocuments: readonly unknown[], approvals: readonly Approval[], ports: HostPorts) {
+  const plan = localPlan(parseCatalog(packageDocuments), approvals, localContext, crypto.randomUUID());
+  const findings: Finding[] = [];
+  const host = createTitleHost({
+    ...ports,
+    didFind: (finding) => {
+      findings.push(finding);
+      ports.didFind?.(finding);
+    },
+  });
   try {
-    const refresh = await runtime.refresh();
-    if (!refresh.success) throw new Error(`Pylons refresh failed: ${refresh.error.code}`);
-    const snapshots = runtime.snapshots();
-    rejectedSelections(snapshots, definitions, report);
-    const actions = discoverTitleActions(runtime.metadata(), snapshots, plan, report);
-    return { runtime, actions, findings, loadAttempts: () => loadAttempts };
+    return { ...host, actions: await host.apply(plan, approvals), findings };
   } catch (error) {
-    await runtime.shutdown();
+    await host.runtime.shutdown();
     throw error;
   }
 }

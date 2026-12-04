@@ -1,6 +1,5 @@
 import { dispatchTitle } from "../dispatch.js";
 import { localSession } from "../fixture-context.js";
-import { grantIsCurrent } from "../grant.js";
 import { openTitleHost } from "../host.js";
 import type { TitleAction } from "../title-actions.js";
 import { titleAction } from "../title-contract.js";
@@ -30,11 +29,10 @@ async function connect(signal: AbortSignal) {
   if (!response.ok) throw new Error("Could not read the local development approval.");
   const config: unknown = await response.json();
   if (!record(config) || typeof config.origin !== "string" || config.origin === location.origin) throw new Error("Missing separate local devhost.");
-  if (!grantIsCurrent(config.expiresAt)) throw new Error("The local discovery grant is no longer current.");
   const peer = trustedPeer(config.origin);
   const catalog = await peer.catalog(signal);
   const { slots, packages, approvals } = await approvedSlots(config.catalog, catalog);
-  return { peer, cursor: catalog.cursor, slots, packages, approvals, origin: config.origin, operatorCatalog: config.catalog, expiresAt: config.expiresAt };
+  return { peer, cursor: catalog.cursor, slots, packages, approvals, origin: config.origin, operatorCatalog: config.catalog };
 }
 
 function bindActions(actions: readonly TitleAction[], session: ReturnType<typeof localSession>, selection: ReturnType<typeof selections>, signal: AbortSignal) {
@@ -105,7 +103,6 @@ async function show() {
   try {
     const data = await connect(signal);
     const metadata = await openTitleHost(data.packages, data.approvals, {
-      expiresAt: data.expiresAt,
       authority: session.authority,
       loader: () => ({
         async load() {

@@ -1,4 +1,4 @@
-import type { ArtifactLoader, Host, InvocationContext, JsonValue, OwnedResource, Provider, ProviderRegistrar, Validity } from "@pylons/contracts";
+import type { ArtifactLoader, Host, InvocationContext, JsonValue, OwnedResource, Provider, ProviderRegistrar } from "@pylons/contracts";
 import { cleanupResources } from "./cleanup.js";
 import { cancellation, readMetadata } from "./metadata.js";
 import { diagnostics } from "./safe-diagnostics.js";
@@ -30,12 +30,13 @@ function registrar(state: State): ProviderRegistrar {
   };
 }
 
-export async function activate(origin: string, host: Host, loader: ArtifactLoader) {
-  const { plan, request } = await readMetadata(origin, host);
+export async function activate(origin: string, host: Host, loader: ArtifactLoader, now = Date.now) {
+  const { plan, request, executionUntil } = await readMetadata(origin, host, now);
   const config = plan.configs[0];
   if (!config) throw new Error("config-absent");
   const loaded = await bounded(loader.load(request));
   if (!loaded.success) throw new Error(loaded.error.code);
+  if (now() >= executionUntil) throw new Error("unavailable");
   const state: State = { provider: undefined, invocations: 0, stopped: false, resources: [] };
   try {
     const activated = await bounded(
@@ -68,7 +69,8 @@ export async function activate(origin: string, host: Host, loader: ArtifactLoade
     );
     if (!activated.success || !state.provider) throw new Error("activation-failed");
     state.resources.push(activated.data);
-    return session(state, plan.inventory.validity);
+    if (now() >= executionUntil) throw new Error("unavailable");
+    return session(state, () => now() < executionUntil);
   } catch {
     state.stopped = true;
     await cleanupResources(state.resources);
@@ -76,11 +78,11 @@ export async function activate(origin: string, host: Host, loader: ArtifactLoade
   }
 }
 
-function session(state: State, validity: Validity) {
+function session(state: State, executable: () => boolean) {
   return {
     counts: () => ({ activations: 1, invocations: state.invocations, stopped: state.stopped }),
     async invoke(input: JsonValue, context: InvocationContext) {
-      if (state.stopped || !state.provider || Date.now() >= Math.min(validity.freshUntil, validity.authorizedUntil)) throw new Error("unavailable");
+      if (state.stopped || !state.provider || !executable()) throw new Error("unavailable");
       state.invocations++;
       return bounded(state.provider.invoke(input, context));
     },

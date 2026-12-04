@@ -2,17 +2,22 @@ import { expect, test } from "bun:test";
 import type { ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
 import { capability, deferred, extension, harness, plan, request, signal } from "./fixtures.js";
 
-test("superseded unauthorized read revokes startup and demand during the next read gap and unavailable result", async () => {
+function sourceFixture() {
   const selected = plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]);
   const unauthorized = deferred<Result<ResolvedPlan, SourceFailure>>();
   const next = deferred<Result<ResolvedPlan, SourceFailure>>();
   const nextStarted = deferred<undefined>();
   let reads = 0;
+  let hint = () => {};
   const h = harness(
     selected,
     {},
     {
       source: {
+        onInvalidation(listener) {
+          hint = listener;
+          return { dispose() {} };
+        },
         async read() {
           reads++;
           if (reads === 1 || reads >= 4) return { success: true, data: selected };
@@ -23,19 +28,31 @@ test("superseded unauthorized read revokes startup and demand during the next re
       },
     },
   );
+  return { ...h, unauthorized, next, nextStarted, reads: () => reads, hint: () => hint() };
+}
+
+test("unauthorized overtaken by a hint still fences; only a new explicit refresh reads again", async () => {
+  const h = sourceFixture();
   await h.runtime.refresh();
   expect((await h.runtime.startup()).success).toBe(true);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   const first = h.runtime.refresh();
-  const coalesced = h.runtime.refresh();
-  unauthorized.resolve({ success: false, error: { code: "unauthorized" } });
-  await nextStarted.promise;
-  expect(reads).toBe(3);
+  await Promise.resolve();
+  h.hint();
+  h.unauthorized.resolve({ success: false, error: { code: "unauthorized" } });
+  expect((await first).success).toBe(false);
+  h.hint();
+  expect(h.reads()).toBe(2);
+  const recovery = h.runtime.refresh();
+  await h.nextStarted.promise;
+  h.hint();
+  expect(h.reads()).toBe(3);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect((await h.runtime.startup()).success).toBe(false);
-  next.resolve({ success: false, error: { code: "unavailable" } });
-  await Promise.all([first, coalesced]);
+  h.next.resolve({ success: false, error: { code: "unavailable" } });
+  expect((await recovery).success).toBe(false);
+  expect(h.reads()).toBe(3);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await h.runtime.startup()).success).toBe(false);
   expect(h.counts().calls).toBe(1);

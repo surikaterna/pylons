@@ -1,6 +1,66 @@
 import { expect, test } from "bun:test";
-import type { ActivatedInstance, ActivationContext, ActivationFailure, Result } from "@pylons/contracts";
+import type { ActivatedInstance, ActivationContext, ActivationFailure, Cancellation, Clock, Result } from "@pylons/contracts";
+import { bounded } from "../src/boundary.js";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
+
+for (const throwing of ["neither", "timer", "subscription"]) {
+  test(`inline cancellation releases each handle once and skips work (throwing handle: ${throwing})`, async () => {
+    const steps: string[] = [];
+    const clock: Clock = {
+      now: () => 0,
+      schedule: (_delay, callback) => ({
+        dispose() {
+          steps.push("timer");
+          callback();
+          if (throwing === "timer") throw new Error("host timer release failed");
+        },
+      }),
+    };
+    const cancellation: Cancellation = {
+      cancelled: false,
+      onCancel(callback) {
+        callback();
+        return {
+          dispose() {
+            steps.push("subscription");
+            if (throwing === "subscription") throw new Error("host subscription release failed");
+          },
+        };
+      },
+    };
+    const result = await bounded(
+      async () => steps.push("work"),
+      clock,
+      1,
+      cancellation,
+      () => steps.push("timeout"),
+    );
+    expect(result).toEqual({ kind: "cancelled" });
+    expect(steps).toEqual(["timer", "subscription"]);
+  });
+}
+
+test("asynchronous work keeps its value or failure when the timer release throws", async () => {
+  const steps: string[] = [];
+  const clock: Clock = {
+    now: () => 0,
+    schedule: () => ({
+      dispose() {
+        steps.push("timer");
+        throw new Error("host timer release failed");
+      },
+    }),
+  };
+  const cancellation: Cancellation = {
+    cancelled: false,
+    onCancel: () => ({ dispose: () => steps.push("subscription") }),
+  };
+  const result = () => Promise.resolve({ success: false, error: "provider-error" });
+  const failure = () => Promise.reject(new Error("provider-rejected"));
+  expect(await bounded(result, clock, 1, cancellation)).toEqual({ kind: "value", value: await result() });
+  expect(await bounded(failure, clock, 1, cancellation)).toEqual({ kind: "failed" });
+  expect(steps).toEqual(["timer", "subscription", "timer", "subscription"]);
+});
 
 test("startup ownership keeps a pending flight alive after the last demand cancels", async () => {
   const entered = deferred<ActivationContext>();
@@ -178,7 +238,7 @@ test("observer and diagnostics throws cannot alter lifecycle or expose errors", 
   expect((await h.runtime.shutdown()).success).toBe(true);
 });
 
-test("expiry while initialization is pending prevents late readiness and cleans acquired resources", async () => {
+test("removal while initialization is pending prevents late readiness and cleans acquired resources", async () => {
   const entered = deferred<ActivationContext>();
   const finish = deferred<Result<ActivatedInstance, ActivationFailure>>();
   let cleaned = 0;
@@ -191,7 +251,8 @@ test("expiry while initialization is pending prevents late readiness and cleans 
   await h.runtime.refresh();
   const demand = h.runtime.demand(capability, signal());
   const context = await entered.promise;
-  h.clock.advance(1000);
+  h.setPlan(plan([], "remove"));
+  expect((await h.runtime.refresh()).success).toBe(true);
   context.resources.own({
     async cleanup() {
       cleaned++;

@@ -59,28 +59,60 @@ async function readCatalog(root: string, signal?: AbortSignal) {
   return { payload, mappings };
 }
 
+interface VerifiedArtifact {
+  readonly digest: string;
+  readonly bytes: Uint8Array<ArrayBuffer>;
+}
+
+function artifactRegistry(directory: string) {
+  const verified = new Map<string, VerifiedArtifact>();
+  const assertRoute = (route: string, digest: string) => {
+    const prior = verified.get(route);
+    if (prior && prior.digest !== digest) throw new Error(`Cannot replace a served artifact route: ${route}`);
+    return prior;
+  };
+  return {
+    bytes: (route: string) => verified.get(route)?.bytes,
+    async check(route: string, digest: string, signal?: AbortSignal): Promise<VerifiedArtifact> {
+      const prior = assertRoute(route, digest);
+      if (prior) return prior;
+      const bytes = await readFile(join(directory, route.slice("/artifacts/".length)), limits.maximumBytes, signal);
+      if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== digest) throw new Error(`Unapproved remote script: ${route}`);
+      return { bytes, digest };
+    },
+    publish(entries: readonly (readonly [string, VerifiedArtifact])[]) {
+      // Recheck synchronously because another catalog request may have verified competing routes.
+      for (const [route, { digest }] of entries) assertRoute(route, digest);
+      if (new Set([...verified.keys(), ...entries.map(([route]) => route)]).size > limits.maximumReservations) {
+        throw new Error("Too many immutable artifact routes");
+      }
+      for (const [route, entry] of entries) verified.set(route, entry);
+    },
+  };
+}
+
 export async function readInstall(directory: string) {
   const root = await realpath(directory);
-  const { mappings } = await readCatalog(root);
-  const artifactDirectory = await installDirectory(root, "artifacts");
-  const artifacts = new Map<string, Uint8Array<ArrayBuffer>>();
-  const verified = new Set<string>();
-  for (const mapping of mappings) {
-    const { binding } = mapping;
-    const route = new URL(binding.locator).pathname;
-    const bytes = await readFile(join(artifactDirectory, route.slice("/artifacts/".length)), limits.maximumBytes);
-    if (new Bun.CryptoHasher("sha256").update(bytes).digest("hex") !== binding.integrity.digest) throw new Error(`Unapproved remote script: ${route}`);
-    artifacts.set(route, bytes);
-    verified.add(JSON.stringify(mapping));
+  const artifacts = artifactRegistry(await installDirectory(root, "artifacts"));
+  async function checkedCatalog(signal?: AbortSignal) {
+    const { payload, mappings } = await readCatalog(root, signal);
+    const entries = await Promise.all(
+      mappings.map(async ({ binding }) => {
+        const route = new URL(binding.locator).pathname;
+        return [route, await artifacts.check(route, binding.integrity.digest, signal)] as const;
+      }),
+    );
+    return {
+      payload,
+      publish: () => {
+        signal?.throwIfAborted();
+        artifacts.publish(entries);
+      },
+    };
   }
+  (await checkedCatalog()).publish();
   return {
-    artifacts,
-    async checkedCatalog(signal: AbortSignal) {
-      const current = await readCatalog(root, signal);
-      if (current.mappings.some((mapping) => !verified.has(JSON.stringify(mapping)))) {
-        throw new Error("MF release is not part of the verified startup install");
-      }
-      return current.payload;
-    },
+    artifact: artifacts.bytes,
+    checkedCatalog,
   };
 }

@@ -3,6 +3,7 @@ import { copyFile, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promise
 import { join, resolve } from "node:path";
 import { capture } from "./pack-check.js";
 import { run } from "./process.js";
+import { selectSizeProfile } from "./size-profile.js";
 
 const root = resolve(import.meta.dir, "..");
 const packages = ["contracts", "core", "source-http", "loader-mf"];
@@ -11,7 +12,7 @@ const tools = [process.execPath, "node_modules/typescript/bin/tsc"];
 const [before, after, extra] = process.argv.slice(2);
 assert(before && after && !extra, "Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision>");
 assert.equal(Bun.version, "1.4.2");
-const revisions = [before, after].map((revision) => capture(["git", "rev-parse", "--verify", `${revision}^{commit}`], root).trim());
+const revisions = [before, after].map((revision) => capture(["git", "rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], root).trim());
 const parent = await realpath(process.env.PYLONS_SIZE_SCRATCH ?? "/tmp/opencode");
 const scratch = await mkdtemp(join(parent, "pylons-size-"));
 
@@ -33,7 +34,8 @@ async function pack(cwd: string, consumer: string) {
   }
 }
 
-async function build(revision: string, label: string) {
+async function build(revision: string, side: "before" | "after", attempt: number) {
+  const label = `${side}-${attempt}`;
   const cwd = join(scratch, `${label}-source`);
   const consumer = join(scratch, `${label}-consumer`);
   await mkdir(cwd);
@@ -42,10 +44,15 @@ async function build(revision: string, label: string) {
   const install = join(consumer, "install");
   const [slug, title] = await prepareApp(cwd, consumer, install);
   await installPacked(consumer);
-  const script = join(consumer, "size-consumer.ts");
-  await copyFile(join(import.meta.dir, "size-consumer.ts"), script);
-  await copyFile(join(import.meta.dir, "size-budget.ts"), join(consumer, "size-budget.ts"));
-  return capture([process.execPath, script, install, slug, title, label.startsWith("after") ? "release" : "baseline"], consumer);
+  await copyMeasurementTools(consumer);
+  return capture([process.execPath, "scripts/size-consumer.ts", install, slug, title, selectSizeProfile(side, revision)], consumer);
+}
+
+async function copyMeasurementTools(consumer: string) {
+  for (const directory of ["scripts", "tests/quickstart"]) await mkdir(join(consumer, directory), { recursive: true });
+  for (const file of ["scripts/size-consumer.ts", "scripts/size-budget.ts", "scripts/size-profile.ts", "tests/quickstart/bundle-inputs.ts"]) {
+    await copyFile(join(import.meta.dir, "..", file), join(consumer, file));
+  }
 }
 
 async function installPacked(consumer: string) {
@@ -101,10 +108,10 @@ try {
   );
   for (const [index, revision] of revisions.entries()) {
     const side = index === 0 ? "before" : "after";
-    const first = await build(revision, `${side}-1`);
-    const second = await build(revision, `${side}-2`);
+    const first = await build(revision, side, 1);
+    const second = await build(revision, side, 2);
     assert.equal(first, second, `${side}: independent build measurements diverged`);
-    console.log(JSON.stringify({ side, revision, matchingBuilds: 2, measurements: JSON.parse(first) }));
+    console.log(JSON.stringify({ side, revision, profile: selectSizeProfile(side, revision), matchingBuilds: 2, measurements: JSON.parse(first) }));
   }
 } finally {
   await rm(scratch, { recursive: true, force: true });

@@ -3,7 +3,9 @@
 Canonical issue armada-0wq76.2. This implementation is data schemas/parsers and
 declaration-only injected seams, **not a coordinator** or the proposed complete runtime.
 The PRD/ARB/future proposals and their restoration checks remain unchanged.
-Current wire and diagnostic changes are covered by the [v2 migration](migration-v2.md).
+See the [v3 plan migration](explicit-plan-lifetime.md) for wire and lifetime
+changes. The [historical v2 migration](migration-v2.md) describes the earlier
+host-routing and diagnostic changes.
 
 ## Data API
 
@@ -26,10 +28,10 @@ not inferred semver compatibility. Locator syntax is operator data, not trust ap
 | PluginDefinition | schemaVersion 1; identity pluginId/name/definitionVersion; explicit contributions/extensions/dependencies; optional JSON configurationSchema |
 | Contribution | id, namespaced `namespace:kind`, explicit required, JSON metadata, optional capabilityId/contractVersion provider |
 | Extension | id, logical artifactKey, server/browser/cli hosts, hostContractVersion, provides, startup or demand-capability activation, explicit plugin/capability required dependency edges |
-| InstallationInventory | schemaVersion 2; revision; finite epoch freshUntil/authorizedUntil; definition/enabled/selectedExtensions/operatorBindings installations |
+| InstallationInventory | schemaVersion 3; revision; definition/enabled/selectedExtensions/operatorBindings installations |
 | ConfigSideband | schemaVersion 2; revision/definition; JSON values, separate from public discovery |
 | ArtifactBinding | extensionId/artifactKey/artifactVersion/locator/loaderId; integrity algorithm sha256 and lowercase 64-character digest |
-| ResolvedPlan | schemaVersion 2; inventory/referenced definitions/configs; provenance sourceId/revision/authorizationId |
+| ResolvedPlan | schemaVersion 3; inventory/referenced definitions/configs; provenance sourceId/revision/authorizationId |
 
 Plan parsing checks equal inventory/config/provenance revision, exact
 definition correspondence, duplicate identities/selections/bindings, unresolved
@@ -69,10 +71,11 @@ Shape and value constraints (including a nonempty, unique hosts list) are
 and snapshot array indexes, never raw keys, values, messages or stacks.
 Required `metadata` and `values` may contain any snapshot JSON value, including
 null and immutable own `__proto__` keys; missing fields are invalid.
-Definitions and package authoring still use `schemaVersion: 1`. The plan, inventory
-and config use `schemaVersion: 2` together; v1, mixed versions and `scope`, `hostId`
-or `tenantId` at contract boundaries are rejected. Diagnostic ordering, paths and
-counts are not promised to match the retired Zod implementation.
+Definitions and package authoring use `schemaVersion: 1`, configs use
+`schemaVersion: 2`, and plan and inventory use `schemaVersion: 3`. Readers reject
+old plan/inventory versions, the old `validity`/deadline fields and routing keys
+such as `scope`, `hostId` or `tenantId` at these boundaries. Diagnostic ordering,
+paths and counts are not promised to match the retired Zod implementation.
 
 ## Runtime seams and lifetimes
 
@@ -84,7 +87,8 @@ never authority. Parse untrusted wire input before returning success.
 `DefinitionCatalog.read` is metadata-only, never installation/admission or execution.
 `ArtifactLoader.load` takes definition/extension/host/binding/cancellation and returns
 a **reusable PluginFactory**, not a tenant singleton. `AdmissionPolicy.evaluate`
-returns typed allow/deny over the verified context, selection, binding and validity.
+returns typed allow/deny over the verified context, host, definition, selection,
+extension and binding, without wire validity. Any time policy is host-owned.
 
 `PluginFactory.activate` asynchronously receives runtime-local `Generation`, host, immutable
 config, neutral cancellation, ProviderRegistrar and ResourceOwnership. No principal,
@@ -129,7 +133,7 @@ and legacy helpers/subpaths remain in Ghost, untouched.
 | valid/minimal manifest; required identity errors | definition identity, zero extensions, required contribution obligation |
 | capabilities/dependency shapes | capabilityId/contractVersion and plugin/capability discriminated required edges; no version-range engine |
 | strict unexpected/nested fields | all canonical envelopes strict, missing/non-JSON values tested |
-| tenant descriptors/scope | host-owned routing, coherent v2 inventory/config/plan, zero-entry allowed; no mandatory tenant or opaque route substitute |
+| tenant descriptors/scope | host-owned routing, coherent v3 inventory/plan and v2 config, zero-entry allowed; no mandatory tenant or opaque route substitute |
 | historical source displayName/routes/hidden/slot drift | intentionally unsupported canonical envelope/nested legacy fields tested; legacy route schema objects were not serializable |
 | source action predicate fixture versus schema when | neither predicate nor when is an envelope API; inert JSON metadata may describe host-specific data but does not execute predicates |
 | action dispatch/composition/theme/gallery/compatibility tests | not ported as runtime semantics; retained Ghost responsibilities, no accidental compatibility claim |
@@ -139,7 +143,9 @@ Ghost baseline. New risk tests cover finite JSON/cycles/getters/own keys/bounds,
 coherence, type negatives, zero metadata execution, independent activations and request identities
 and every injected port. Complete engine/security/transport race tests belong to later issues.
 
-## Author fixture for .3 (not started)
+## Historical author fixture design for .3
+
+This design predates the [private feasibility proof](feasibility.md).
 
 A separately built artifact may implement one logical `validation` extension with
 hosts `["server", "browser", "cli"]`, artifactKey `validation-code`, host contract

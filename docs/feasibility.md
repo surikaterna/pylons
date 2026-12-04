@@ -5,6 +5,10 @@ This is the early gate, **not** the full two-tenant demonstration (.7), public c
 merge, PR, Ghost adoption, sandbox, full unload, version coexistence, production
 trust, or reconciliation guarantee is established.
 
+The wire, deadlines, measurements and results below describe the historical
+.3 proof, not the current fixture or lifetime candidate. See the
+[v3 plan migration](explicit-plan-lifetime.md) for the current wire.
+
 ## Reproduce
 
 Use `/home/sprawl/projects/pylons/worktrees/feasibility`, branch

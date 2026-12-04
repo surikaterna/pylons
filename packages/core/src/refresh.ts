@@ -1,91 +1,125 @@
-import type { Disposable, Result } from "@pylons/contracts";
+import type { Disposable, ResolvedPlan, Result, VerifiedContext } from "@pylons/contracts";
 import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
 import type { Candidate } from "./candidate.js";
 import type { Coordinator } from "./coordinator.js";
 import type { Observation } from "./observation.js";
-import { selectPlan } from "./selection.js";
-import type { CoreFailure, RuntimeOptions } from "./types.js";
-import { expiry, validPlan } from "./validity.js";
+import { preparePlan } from "./reconciliation.js";
+import type { CoreFailure, Runtime, RuntimeOptions } from "./types.js";
 
 type Outcome = Result<undefined, CoreFailure>;
 
-export class RefreshController {
-  private requested = 0;
-  private running: Promise<Outcome> | undefined;
-  private readonly cancellation = new CancellationSource();
-  private timer: Disposable | undefined;
-  private readonly hint: Disposable | undefined;
+class ReadEpoch {
+  requested = 0;
+  running: Promise<Outcome> | undefined;
+  recovering = false;
+  readonly cancellation = new CancellationSource();
+}
 
-  constructor(
-    private readonly options: RuntimeOptions,
-    private readonly coordinator: Coordinator,
-    private readonly observation: Observation,
-  ) {
-    this.hint = options.source.onInvalidation?.(() => void this.refresh());
+export class RefreshController {
+  #epoch = new ReadEpoch();
+  readonly #hint: Disposable | undefined;
+
+  readonly #options: RuntimeOptions;
+  readonly #coordinator: Coordinator;
+  readonly #observation: Observation;
+  readonly #revoke: Runtime["revoke"];
+
+  constructor(options: RuntimeOptions, coordinator: Coordinator, observation: Observation, revoke: Runtime["revoke"]) {
+    this.#options = options;
+    this.#coordinator = coordinator;
+    this.#observation = observation;
+    this.#revoke = revoke;
+    this.#hint = options.source.onInvalidation?.(() => {
+      if (!this.#coordinator.revoked && !this.#epoch.recovering) void this.refresh();
+    });
   }
 
   refresh(): Promise<Outcome> {
-    if (this.coordinator.closed) return Promise.resolve({ success: false, error: { code: "closed" } });
-    this.requested++;
-    this.running ??= this.drain().finally(() => {
-      this.running = undefined;
+    if (this.#coordinator.closed) return Promise.resolve({ success: false, error: { code: "closed" } });
+    const epoch = this.#epoch;
+    const retirement = this.#coordinator.revoked;
+    epoch.recovering ||= !!retirement;
+    const token = ++epoch.requested;
+    epoch.running ??= Promise.resolve().then(async () => {
+      if (retirement) await retirement;
+      return this.#drain(epoch, token);
     });
-    return this.running;
+    return epoch.running;
   }
 
-  private async drain(): Promise<Outcome> {
-    let token = this.requested;
-    let result = await this.read(token);
-    while (!this.coordinator.closed && token !== this.requested) {
-      token = this.requested;
-      result = await this.read(token);
+  async #drain(epoch: ReadEpoch, token: number): Promise<Outcome> {
+    try {
+      let result = await this.#read(epoch, token);
+      while (this.#epoch === epoch && !this.#coordinator.closed && token !== epoch.requested) {
+        token = epoch.requested;
+        result = await this.#read(epoch, token);
+      }
+      return result.success && this.#epoch !== epoch ? this.#stale() : result;
+    } finally {
+      epoch.running = undefined;
+      epoch.recovering = false;
     }
-    return result;
   }
 
-  private async read(token: number): Promise<Outcome> {
+  #stale(): Outcome {
+    return { success: false, error: { code: this.#coordinator.closed ? "closed" : "cancelled" } };
+  }
+
+  async #read(epoch: ReadEpoch, token: number): Promise<Outcome> {
+    const current = () => this.#epoch === epoch && !this.#coordinator.closed;
+    if (!current()) return this.#stale();
+    const { cancellation } = epoch;
     const read = await bounded(
-      () => this.options.source.read(this.options.context, this.cancellation),
-      this.options.clock,
-      this.options.bounds.source,
-      this.cancellation,
+      () => this.#options.source.read(this.#options.context, cancellation),
+      this.#options.clock,
+      this.#options.bounds.source,
+      cancellation,
     );
-    if (this.coordinator.closed) return { success: false, error: { code: "closed" } };
-    if (read.kind === "value" && !read.value.success && read.value.error.code === "unauthorized") this.coordinator.revoke();
-    if (token !== this.requested) return { success: false, error: { code: "cancelled" } };
+    if (!current()) return this.#stale();
+    if (read.kind === "value" && !read.value.success && read.value.error.code === "unauthorized") {
+      await this.#revoke();
+      return this.#coordinator.closed ? this.#stale() : { success: false, error: { code: "unavailable" } };
+    }
+    if (token !== epoch.requested) return this.#stale();
     if (read.kind !== "value" || !read.value.success) {
-      this.observation.diagnose("source-unavailable");
+      if (read.kind === "value" && !read.value.success && read.value.error.code === "invalid-plan") return this.#invalidPlan();
+      this.#observation.diagnose("source-unavailable");
       return { success: false, error: { code: read.kind === "timeout" ? "timeout" : "unavailable" } };
     }
     const data = read.value.data;
-    if (!validPlan(data, this.options.context, this.options.clock.now())) {
-      this.observation.diagnose("plan-invalid");
-      return { success: false, error: { code: "invalid-plan" } };
+    if (!matchesContext(data, this.#options.context)) return this.#invalidPlan();
+    const plan: Candidate = { data, evaluate: (request) => this.#options.policy.evaluate(request) };
+    const prepared = await preparePlan(plan, this.#options, this.#observation, cancellation);
+    if (!current()) return this.#stale();
+    if (prepared.kind !== "value") {
+      return { success: false, error: { code: prepared.kind === "failed" ? "unavailable" : prepared.kind } };
     }
-    const plan: Candidate = {
-      data,
-      valid: () => validPlan(data, this.options.context, this.options.clock.now()),
-      evaluate: (request) => this.options.policy.evaluate({ ...request, validity: data.inventory.validity }),
-    };
-    const current = () => plan.valid() && token === this.requested && !this.coordinator.closed;
-    const selections = await selectPlan(plan, this.options, this.observation, this.cancellation);
-    const applied = await this.coordinator.apply(plan, selections, current, () => this.scheduleExpiry(plan, expiry(data)));
-    if (this.coordinator.closed) return { success: false, error: { code: "closed" } };
-    return applied ? { success: true, data: undefined } : { success: false, error: { code: "cancelled" } };
+    const applied = await this.#coordinator.apply(prepared.value, () => current() && token === epoch.requested);
+    return applied && current() ? { success: true, data: undefined } : this.#stale();
   }
 
-  private scheduleExpiry(plan: Candidate, deadline: number): void {
-    this.timer?.dispose();
-    if (this.coordinator.closed) return;
-    const timer = this.options.clock.schedule(Math.max(0, deadline - this.options.clock.now()), () => this.coordinator.expire(plan));
-    if (this.coordinator.closed) timer.dispose();
-    else this.timer = timer;
+  #invalidPlan(): Outcome {
+    this.#observation.diagnose("plan-invalid");
+    return { success: false, error: { code: "invalid-plan" } };
+  }
+
+  fence(): () => void {
+    const { cancellation } = this.#epoch;
+    this.#epoch = new ReadEpoch();
+    return () => cancellation.cancel();
   }
 
   close(): void {
-    this.cancellation.cancel();
-    this.hint?.dispose();
-    this.timer?.dispose();
+    try {
+      this.#hint?.dispose();
+    } catch {
+      // Disposing a source hint cannot undo a terminal fence.
+    }
   }
+}
+
+function matchesContext(plan: ResolvedPlan, context: VerifiedContext): boolean {
+  const { provenance, inventory } = plan;
+  return provenance.sourceId.length > 0 && provenance.revision === inventory.revision && provenance.authorizationId === context.authorizationId;
 }

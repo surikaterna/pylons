@@ -15,6 +15,7 @@ export class DemoHost {
   readonly policy = new SecurityPolicy();
   private readonly ownership = createVersionOwnership();
   private readonly runtimes = new Map<Tenant, Runtime>();
+  private readonly metadata = new Map<Tenant, ReturnType<typeof metadataPorts>>();
   private readonly events: { host: Host; scope: Tenant; event: LifecycleEvent; at: number }[] = [];
   private readonly sourceOutcomes: SourceOutcome[] = [];
   private readonly changed = new Set<() => void>();
@@ -51,6 +52,7 @@ export class DemoHost {
   }
   private runtime(scope: Tenant): Runtime {
     const ports = metadataPorts(this.origin, this.host, scope, this.clock);
+    this.metadata.set(scope, ports);
     const observed = observedPorts(ports, scope, this.clock, (outcome) => {
       this.sourceOutcomes.push(outcome);
       this.notify();
@@ -62,10 +64,11 @@ export class DemoHost {
       source: observed.source,
       loader: this.loader,
       policy: {
-        async evaluate(request) {
+        evaluate: async (request) => {
           const assigned =
             request.definition.identity.pluginId === "basic-validation" || (scope === "b" && request.definition.identity.pluginId === "reference-required");
           return assigned &&
+            this.policy.permits(scope) &&
             request.context.authorizationId === ports.context.authorizationId &&
             request.selection.enabled &&
             request.binding?.loaderId === "loader-mf"
@@ -109,8 +112,8 @@ export class DemoHost {
   async discover(scope: Tenant) {
     const runtime = this.scoped(scope);
     const result = await runtime.refresh();
-    if (!result.success) return { result, metadata: runtime.metadata(), catalog: [] };
-    const ports = metadataPorts(this.origin, this.host, scope, this.clock);
+    const ports = this.metadata.get(scope);
+    if (!result.success || !ports) return { result, metadata: runtime.metadata(), catalog: [] };
     const { catalog } = observedPorts(ports, scope, this.clock, (outcome) => {
       this.sourceOutcomes.push(outcome);
       this.notify();
@@ -213,10 +216,21 @@ export class DemoHost {
     }
     if (value.op === "pair") return this.pair(scope);
     if (value.op === "validate") return this.validate(value.token, value.document, value.baseOnly === true);
+    if (value.op === "revoke" && (value.tenant === "a" || value.tenant === "b")) {
+      this.policy.revoke(value.tenant);
+      return this.scoped(value.tenant).revoke();
+    }
+    if (value.op === "deny-reference") {
+      const credential = authenticate(value.token);
+      if (!credential) return { error: "auth-failed" };
+      this.policy.denyReference(credential);
+      return { success: true };
+    }
     if (value.op === "invoke") {
       const credential = authenticate(value.token);
       if (!credential || !document(value.document)) return { error: "auth-failed" };
-      return this.scoped(scope).invoke(validation, value.document, this.policy.request(credential));
+      const capability = value.capability === "reference" ? reference : validation;
+      return this.scoped(scope).invoke(capability, value.document, this.policy.request(credential));
     }
     if (value.op === "shutdown") return this.shutdown();
     if (value.op === "diagnostics") return diagnosticView(this);

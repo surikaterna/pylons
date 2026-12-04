@@ -30,10 +30,9 @@ const clock: Clock = {
 };
 
 function emptyPlan() {
-  const until = clock.now() + 10000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 2,
-    inventory: { schemaVersion: 2, revision: "r1", validity: { freshUntil: until, authorizedUntil: until }, installations: [] },
+    schemaVersion: 3,
+    inventory: { schemaVersion: 3, revision: "r1", installations: [] },
     definitions: [],
     configs: [],
     provenance: { sourceId: "private-probe", revision: "r1", authorizationId: "verified-probe" },

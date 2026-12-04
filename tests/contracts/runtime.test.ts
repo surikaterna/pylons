@@ -45,7 +45,6 @@ test("metadata catalog/source and declaration-only admission execute neither loa
       selection,
       definition: catalog.data,
       host: "server",
-      validity: source.data.inventory.validity,
     }),
   ).toEqual({ kind: "allow" });
   expect(catalog.data.extensions.length).toBe(0);
@@ -180,7 +179,6 @@ test("source/catalog/load/cancel/registration/policy seams carry operation-speci
       host: "cli",
       extension,
       binding,
-      validity: inventory().validity,
     }),
   ).toEqual({ kind: "deny", code: "untrusted" });
 });

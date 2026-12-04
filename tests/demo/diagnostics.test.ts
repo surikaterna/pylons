@@ -24,7 +24,7 @@ test("safe projection strips terminal escapes, bounds IDs and omits extra payloa
   expect(safeId("x".repeat(200))).toHaveLength(96);
   expect(projected.failureCode).toBe("expired");
   expect(projected.generation.appliedRevision).toBeUndefined();
-  const entry = { at: 1000, scope: "a" as const, event: safeEvent({ kind: "state-changed", snapshot: value }) };
+  const entry = { at: 1000, scope: "a", event: safeEvent({ kind: "state-changed", snapshot: value }) } satisfies Parameters<typeof eventLine>[0];
   expect(eventLine(entry)).toContain("1970-01-01T00:00:01.000Z");
   expect(eventLine(entry)).toContain("failed / expired");
   expect(eventLine(entry)).not.toContain("SENTINEL");
@@ -74,7 +74,7 @@ test("source wrapper preserves typed operations, result identity and actual comp
   ]);
   expect(outcomes.every((entry) => entry.at >= before && entry.at <= clock.now())).toBe(true);
   expect(new Set(outcomes.map((entry) => entry.operationId)).size).toBe(2);
-  expect(sourceGuidance("invalid-plan")).toContain("Invalid or expired");
+  expect(sourceGuidance("invalid-plan")).toContain("Invalid metadata");
   expect(sourceGuidance("invalid-plan")).not.toContain("Metadata expired.");
   for (const code of ["ok", "cancelled", "not-found", "unavailable", "unauthorized", "invalid-definition"] satisfies SourceOutcome["code"][])
     expect(sourceGuidance(code)).not.toBe("");

@@ -44,18 +44,7 @@ export async function updates(client: Client, fixture: Fixture): Promise<void> {
       await validate(client, "a-alice", "long enough", 0);
     }
   }
-  fixture.scopes.b.revision = "r2";
-  await client.command({ op: "refresh", tenant: "b" });
-  const unsupported = generation(await client.command({ op: "report" }), "b", "reference-required");
-  check(unsupported.state === "restart-required" && unsupported.desired === "r2" && unsupported.applied === "r1", "D06-unsupported-replacement");
-  fixture.scopes.b.enabled = false;
-  fixture.scopes.b.revision = "disabled";
-  await client.command({ op: "refresh", tenant: "b" });
-  await validate(client, "b-alice", "long enough", 2, "REF-1");
-  check(
-    snapshots(await client.command({ op: "report" }), "b").every((snapshot) => snapshot.state === "disabled"),
-    "D07-disable-during-restart",
-  );
+  await restartAndDisable(client, fixture);
   const downloads = fixture.trace.filter((entry) => entry.path.startsWith("artifacts/")).length;
   fixture.scopes.a.version = "2";
   fixture.scopes.a.revision = "new-version";
@@ -64,25 +53,77 @@ export async function updates(client: Client, fixture: Fixture): Promise<void> {
   check(generation(await client.command({ op: "report" }), "a").state === "restart-required", "D06-version-conflict");
   check(fixture.trace.filter((entry) => entry.path.startsWith("artifacts/")).length === downloads, "D06-no-hot-reload");
 }
-export async function expiry(client: Client, fixture: Fixture): Promise<void> {
-  await ready(client);
-  await validate(client, "a-alice", "four", 0);
-  fixture.scopes.a.until = Date.now() + 180;
-  fixture.scopes.a.revision = "finite-deadline";
-  await client.command({ op: "refresh", tenant: "a" });
-  fixture.scopes.a.outage = true;
-  check(get(await client.command({ op: "refresh", tenant: "a" }), "success") === false, "D07-source-outage");
-  await validate(client, "a-alice", "four", 0);
-  await Bun.sleep(230);
-  await validate(client, "a-alice", "four", 2);
-  check(
-    snapshots(await client.command({ op: "report" }), "a").every((snapshot) => snapshot.state === "denied"),
-    "D07-real-expiry",
-  );
-  await validate(client, "b-alice", "long enough", 0, "REF-1");
-  fixture.scopes.b.authorized = false;
+
+async function restartAndDisable(client: Client, fixture: Fixture): Promise<void> {
+  fixture.scopes.b.revision = "r2";
+  await client.command({ op: "refresh", tenant: "b" });
+  const reused = generation(await client.command({ op: "report" }), "b", "reference-required");
+  check(reused.state === "ready" && reused.desired === "r2" && reused.applied === "r1", "D06-revision-only-retains-provider");
+  fixture.scopes.b.revision = "r3";
+  fixture.scopes.b.values["reference-required"].initMode = "partial-fail";
+  await client.command({ op: "refresh", tenant: "b" });
+  const unsupported = generation(await client.command({ op: "report" }), "b", "reference-required");
+  check(unsupported.state === "restart-required" && unsupported.desired === "r3" && unsupported.applied === "r1", "D06-unsupported-replacement");
+  fixture.scopes.b.enabled = false;
+  fixture.scopes.b.revision = "disabled";
   await client.command({ op: "refresh", tenant: "b" });
   await validate(client, "b-alice", "long enough", 2, "REF-1");
+  check(
+    snapshots(await client.command({ op: "report" }), "b").every((snapshot) => snapshot.state === "disabled"),
+    "D07-disable-during-restart",
+  );
+}
+export async function authority(client: Client, fixture: Fixture, host: Host): Promise<void> {
+  await ready(client);
+  await validate(client, "a-alice", "four", 0);
+  await validate(client, "b-alice", "long enough", 0, "REF-1");
+  const path = `metadata/${host}/a`;
+  for (const status of [503, 401, 403] satisfies readonly (401 | 403 | 503)[]) {
+    if (status === 403) fixture.scopes.a.authorized = false;
+    else fixture.fail(path, status);
+    check(get(await client.command({ op: "refresh", tenant: "a" }), "success") === false, "D07-metadata-read-fails");
+    check(fixture.trace.filter((entry) => entry.path === path).at(-1)?.status === status, "D07-real-read-status");
+    await validate(client, "a-alice", "four", 0);
+    fixture.recover(path);
+  }
+  await referenceDenial(client);
+  fixture.scopes.a.authorized = true;
+  await revokeDuringRead(client, fixture, path);
+  await validate(client, "a-alice", "four", 2);
+  await validate(client, "b-bob", "long enough", 0, "REF-1");
+}
+
+async function referenceDenial(client: Client): Promise<void> {
+  const before = count(await client.command({ op: "report" }), "invocation", "reference-required", "b");
+  check(get(await client.command({ op: "deny-reference", token: "b-alice" }), "success") === true, "D07-role-change");
+  const request = { op: "invoke", tenant: "b", capability: "reference", document: { title: "long enough", reference: "REF-1" } };
+  const denied = await client.command({ ...request, token: "b-alice" });
+  check(get(get(denied, "error"), "code") === "denied", "D07-per-call-reference-denial");
+  check(count(await client.command({ op: "report" }), "invocation", "reference-required", "b") === before, "D07-denied-call-not-executed");
+  await validate(client, "b-alice", "long enough", 0, undefined, true);
+  check(get(await client.command({ ...request, token: "b-bob" }), "success") === true, "D07-reference-provider-not-withdrawn");
+}
+
+async function revokeDuringRead(client: Client, fixture: Fixture, path: string): Promise<void> {
+  const previous = fixture.requests.filter((value) => value === path).length;
+  fixture.scopes.a.revision = "pending-revoke";
+  fixture.hold(path);
+  const pending = client.command({ op: "refresh", tenant: "a" });
+  try {
+    await waitFor(() => fixture.requests.filter((value) => value === path).length > previous);
+    check(get(await client.command({ op: "revoke", tenant: "a" }), "success") === true, "D07-host-revocation");
+    check(get(await pending, "success") === false, "D07-fenced-pending-read");
+  } finally {
+    fixture.release(path);
+  }
+  check(list(get(await client.command({ op: "discover", tenant: "a" }), "metadata")).length === 0, "D07-no-provider-restored-by-read");
+  const report = await client.command({ op: "report" });
+  check(generation(report, "a").state !== "ready", "D07-provider-withdrawn");
+  const readiness = list(get(report, "events"))
+    .filter((entry) => get(entry, "scope") === "a" && get(get(entry, "event"), "kind") === "provider-changed")
+    .map((entry) => get(get(entry, "event"), "ready"));
+  check(readiness.includes(true) && readiness.at(-1) === false, "D07-explicit-provider-withdrawal-event");
+  check(count(report, "cleanup", "basic-validation", "a") === 3, "D07-revocation-cleanup");
 }
 export async function failure(client: Client, fixture: Fixture, host: Host, partial: boolean): Promise<void> {
   if (partial) fixture.scopes.b.values["basic-validation"].initMode = "partial-fail";

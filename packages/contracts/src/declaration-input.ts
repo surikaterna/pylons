@@ -30,9 +30,6 @@ export type DeclarationField =
   | "definition"
   | "capability"
   | "revision"
-  | "validity"
-  | "freshUntil"
-  | "authorizedUntil"
   | "installations"
   | "selectedExtensions"
   | "enabled"
@@ -78,14 +75,28 @@ export function own(value: JsonRecord, key: DeclarationField): FieldValue {
   return Object.hasOwn(value, key) ? value[key] : undefined;
 }
 
-export function readPlanVersion(input: JsonRecord, path: DeclarationPath): 2 {
+export function readField<T>(input: JsonRecord, path: DeclarationPath, key: DeclarationField, read: (value: FieldValue, path: DeclarationPath) => T): T {
+  return read(own(input, key), [...path, key]);
+}
+
+export function readWireVersion<T extends 2 | 3>(input: JsonRecord, path: DeclarationPath, expected: T): T {
   const version = own(input, "schemaVersion");
-  if (version !== 2) reject([...path, "schemaVersion"]);
-  return version;
+  if (version !== expected) reject([...path, "schemaVersion"]);
+  return expected;
 }
 
 export function text(value: FieldValue, path: DeclarationPath, valid: (text: string) => boolean): string {
   if (typeof value !== "string" || !valid(value)) reject(path);
+  return value;
+}
+
+export function readText(input: JsonRecord, path: DeclarationPath, key: DeclarationField, valid: (text: string) => boolean): string {
+  return text(own(input, key), [...path, key], valid);
+}
+
+export function readBoolean(input: JsonRecord, path: DeclarationPath, key: DeclarationField): boolean {
+  const value = own(input, key);
+  if (typeof value !== "boolean") reject([...path, key]);
   return value;
 }
 
@@ -97,6 +108,15 @@ export function requiredJson(value: FieldValue, path: DeclarationPath): JsonValu
 export function list<T>(value: FieldValue, path: DeclarationPath, read: (value: JsonValue, path: DeclarationPath) => T): readonly T[] {
   if (!isArray(value)) reject(path);
   return Object.freeze(value.map((item, index) => read(item, [...path, index])));
+}
+
+export function readList<T>(
+  input: JsonRecord,
+  path: DeclarationPath,
+  key: DeclarationField,
+  read: (value: JsonValue, path: DeclarationPath) => T,
+): readonly T[] {
+  return list(own(input, key), [...path, key], read);
 }
 
 export function parseDeclaration<T>(input: unknown, read: (snapshot: JsonValue, path: DeclarationPath) => T): Result<T, ParseFailure> {

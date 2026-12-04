@@ -18,13 +18,14 @@ generations without a current-row claim. Expand details for identity/scope/revis
 missing applied revision says `not applied`. Contribution metadata supplies declared
 capability names, not a readiness boolean. Blocked is not always lazy: dependencies
 may block execution. Metadata discovery, executable loading and scoped activation
-are distinct. Refresh rereads metadata/configuration; restart the demo for fresh60s
-grants. Status remains live, but generation-card updates do not spam announcements.
+are distinct. Refresh rereads metadata/configuration; restart the demo for a
+new 60-second metadata read window. A failed read does not withdraw an applied
+plan; the host still authorizes each call. Status remains live, but generation-card
+updates do not spam announcements.
 
 Discovery / source shows actual plan/catalog completion codes and timestamps for
 both scopes, even when discovery fails before any plugin exists. `invalid-plan`
-honestly means invalid **or** expired metadata, not proof of expiry alone. Fixed
-guidance explains restarting the fixture without renewing or bypassing grants.
+reports malformed metadata; `unavailable` can also mean the read grant has lapsed.
 The timeline shows the last40 captured public state/provider events in observation
 order, not revision sort order; this display window does not remove host history.
 No raw diagnostics/logging/configuration/document/error payload is rendered.
