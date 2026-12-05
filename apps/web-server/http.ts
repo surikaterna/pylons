@@ -13,21 +13,21 @@ export async function handle(host: DemoHost, request: Request, stop: () => void)
       if (object(value) && value.op === "exit") stop();
       return Response.json(result);
     }
-    const credential = authenticate(request.headers.get("authorization")?.replace(/^Bearer /, ""));
+    const token = request.headers.get("authorization")?.replace(/^Bearer /, "");
+    const credential = authenticate(token);
     if (!credential) return Response.json({ error: "unauthorized" }, { status: 401 });
     const claimed = url.searchParams.get("tenant");
-    if (claimed && claimed !== credential.tenant) return Response.json({ error: "denied" }, { status: 403 });
+    if (claimed !== null && claimed !== credential.tenant) return Response.json({ error: "denied" }, { status: 403 });
     if (url.pathname === "/metadata") return Response.json(await host.discover(credential.tenant));
     if (url.pathname === "/validate" || url.pathname === "/fixture-validate") {
       if (host.scoped(credential.tenant).metadata().length === 0) await host.discover(credential.tenant);
-      await host.scoped(credential.tenant).startup();
       const name = url.searchParams.get("name") ?? "long";
       if (!["short", "long", "empty", "no-reference"].includes(name)) return Response.json({ error: "input-failed" }, { status: 400 });
       const input: unknown =
         url.pathname === "/validate"
           ? await readJson(request)
           : JSON.parse(await Bun.file(resolve(import.meta.dir, `../../tests/demo/documents/${name}.json`)).text());
-      const result = await host.validate(credential.subject, input);
+      const result = await host.validate(token, input, false, credential.tenant);
       return Response.json(result, { status: result.code === 0 ? 200 : result.code === 1 ? 422 : 503 });
     }
     return new Response(null, { status: 404 });

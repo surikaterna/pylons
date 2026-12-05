@@ -19,3 +19,18 @@ test("shared process ownership permits the same version across runtimes but reje
   expect(conflict.runtime.snapshots()[0]?.state).toBe("restart-required");
   await conflict.runtime.shutdown();
 });
+
+test("shared ownership keys the complete approval, not object member order", () => {
+  const original = plan().inventory.installations[0];
+  const binding = original?.operatorBindings[0];
+  if (!binding || !original) throw new Error("missing fixture binding");
+  const owner = createVersionOwnership();
+  const base = { definition: original.definition, extensionId: binding.extensionId, host: "server" } satisfies Omit<
+    Parameters<typeof owner.reserve>[0],
+    "binding"
+  >;
+  const { loaderId, integrity, ...rest } = binding;
+  expect(owner.reserve({ ...base, binding })).toBe(true);
+  expect(owner.reserve({ ...base, binding: { loaderId, integrity: { digest: integrity.digest, algorithm: integrity.algorithm }, ...rest } })).toBe(true);
+  expect(owner.reserve({ ...base, binding: { ...binding, integrity: { ...integrity, digest: "b".repeat(64) } } })).toBe(false);
+});

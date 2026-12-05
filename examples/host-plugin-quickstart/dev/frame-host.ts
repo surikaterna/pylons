@@ -1,7 +1,7 @@
 import type { ArtifactLoader, Cancellation } from "@pylons/contracts";
 import { createVersionOwnership } from "@pylons/core";
 import { createLocalDebugRuntime, type LocalFramePlan } from "@pylons/core/local-debug";
-import { localClock, localContext, localSession, matchesContext } from "../fixture-context.js";
+import { localClock, localContext, matchesContext } from "../fixture-context.js";
 import { parseCatalog } from "../local-plan.js";
 import { browserTarget } from "../mf-release.js";
 import { sameDefinition, titleAction, titlePoint } from "../title-contract.js";
@@ -22,7 +22,6 @@ function snapshot({ packages, approvals, binding }: Frame): LocalFramePlan {
 
 export function frameHost(data: Frame, lifetime: Cancellation, loader: ArtifactLoader, didFailLoad: () => void) {
   const { approvals, binding } = data;
-  const session = localSession(() => "local-editor");
   const plan = snapshot(data);
   const runtime = createLocalDebugRuntime({
     context: localContext,
@@ -48,10 +47,9 @@ export function frameHost(data: Frame, lifetime: Cancellation, loader: ArtifactL
     versionOwnership: createVersionOwnership(),
     observer: { observe() {} },
     diagnostics: { write: ({ code }) => code === "load-failed" && didFailLoad() },
-    authority: session.authority,
     loader,
   });
   const plugin = plan.plugins.find((entry) => entry.bindings.some((selected) => matchesBinding(selected, binding)));
   const activation = plugin?.definition.extensions.find(({ id }) => id === binding.extensionId)?.activation;
-  return { runtime, session, provider: activation?.kind === "demand-capability" ? activation.capability : undefined };
+  return { runtime, provider: activation?.kind === "demand-capability" ? activation.capability : undefined };
 }

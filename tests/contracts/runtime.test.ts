@@ -45,7 +45,6 @@ test("metadata catalog/source and declaration-only admission execute neither loa
       selection,
       definition: catalog.data,
       host: "server",
-      validity: source.data.inventory.validity,
     }),
   ).toEqual({ kind: "allow" });
   expect(catalog.data.extensions.length).toBe(0);
@@ -70,20 +69,17 @@ function activation(generationId: string, minimum: number, host: Host = "server"
   };
   return { context, registrar, resources };
 }
-function request(subjectId: string): InvocationContext {
+function request(label: string): InvocationContext {
   return {
-    principal: { subjectId },
-    credential: { reference: `${subjectId}-credential` },
-    transaction: { id: `${subjectId}-transaction` },
     cancellation: neverCancelled,
-    hostContext: { opaque: true },
+    hostContext: label,
   };
 }
 
-function expectedInvocation(subject: string, generation: string, minimum: number): Result<JsonValue, never> {
+function expectedInvocation(label: string, generation: string, minimum: number): Result<JsonValue, never> {
   return {
     success: true,
-    data: { input: null, config: { minimum }, generation, subject, credential: `${subject}-credential`, transaction: `${subject}-transaction` },
+    data: { input: null, config: { minimum }, generation, label },
   };
 }
 
@@ -91,7 +87,7 @@ test.each<Host>([
   "server",
   "browser",
   "cli",
-])("%s author seam: one reusable factory creates independent activations with immutable config and request-local identity", async (host) => {
+])("%s author seam: one reusable factory creates independent activations with immutable config and request-local labels", async (host) => {
   const contexts: ActivationContext[] = [];
   const loads: string[] = [];
   const loaded = await loaderFake(factoryFake(contexts), loads).load({
@@ -180,7 +176,6 @@ test("source/catalog/load/cancel/registration/policy seams carry operation-speci
       host: "cli",
       extension,
       binding,
-      validity: inventory().validity,
     }),
   ).toEqual({ kind: "deny", code: "untrusted" });
 });

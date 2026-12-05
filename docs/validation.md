@@ -35,15 +35,14 @@ did not change. Run `bun run lint`, `bun run typecheck` (including
 `bun run verify:packages`, `bun run test:e2e`, and `git diff --check`; review
 staged, unstaged and untracked scope with `git status --short`.
 
-The [host-routed cutover](migration-v2.md) uses the v2 plan/inventory/config
-wire without changing definition or package authoring versions.
+The [explicit-lifetime cutover](explicit-plan-lifetime.md) uses the v3
+plan/inventory wire with v2 config and v1 definition/package authoring.
 `bun run verify:packages` checks a fresh
 Contracts-only production install (one package), all emitted Contracts JS/types,
 all six installed parsers with valid current records and wrong roots, the bounded
 frozen JSON snapshot, and strict no-DOM NodeNext/Bundler compiler closures. The
-older v3 graph below is historical.
-The [packed size report](size.md) reproduces the current editor pin and checks
-the 10 KiB compressed Core transfer budget without gating MF2 on that limit.
+older Zod v3 graph below is historical. Size and pin qualification is a
+[separate gate](#separate-size-and-pin-qualification).
 
 The MF admission slice uses the same compact definition and exact binding reader
 at construction. Both workspace and packed loader E2E assert real named factory
@@ -59,7 +58,7 @@ After `bun run typecheck`, `bun run typecheck:quickstart:author` checks both
 actual author entries and their negative type fixtures, `bun test tests/quickstart`
 checks the focused integration boundaries, and `bun run test:quickstart:packed`
 runs the focused Chromium traces against an isolated tarball consumer. For a
-fixed Core build, it checks the raw editor pin for either plugin installed first,
+fixed bundle, it checks the raw editor pin for either plugin installed first,
 the second staged but unapproved, and both approved. It invokes both actions in
 both orders. It repeats the matrix with pinned Vite and es-module-lexer
 installed and the dev editor source present, but without running the dev launcher.
@@ -67,6 +66,45 @@ Both configurations check the normal input closure and disabled dev routes.
 `bun run test:e2e` also ends with this proof. It requires system Chromium,
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
+
+`bun tests/quickstart/lifetime-packed.ts` also runs the lifetime-specific
+packed checks separately: warm use after an offline refresh, cold artifact
+failure, verified replacement and explicit revocation. This is functional
+evidence, not a substitute for the fixed-pin packed matrix.
+
+### Separate size and pin qualification
+
+The [packed size report](size.md) compares the historical Zod baseline
+`627f590` and the earlier lean cutover `76606d3`. Neither column measures the
+explicit-lifetime candidate.
+The fixed editor pin is unchanged pending a reproducible measurement of the
+integrated candidate. A functional trace or one observed hash does not qualify
+a new pin.
+
+After an integrated candidate is available as an authorized Git revision, use
+the [scratch setup](#local-scratch-setup) and the pinned tools in the size report
+to measure the lifetime delta from its base:
+
+```sh
+# Set PYLONS_CANDIDATE_REV to the approved candidate commit first.
+bun scripts/measure-size.ts \
+  15ea843043a497b95e774825e8a35dfa0fd98954 \
+  "${PYLONS_CANDIDATE_REV:?set the candidate commit}"
+```
+
+The command builds and packs revision archives twice per side, not dirty
+working files. It expects a Zod-free baseline at `15ea843` and always requires
+the exact Zod-free graph for the candidate. A tool-only control may use
+`bccfdfbd952acd5f847e26a94bddb264ee3ec5ff` in place of the candidate: its tree
+equals `15ea843`, so it exercises the Zod-free comparison without qualifying
+any explicit-lifetime code or pin.
+Both trusted and checked standalone Core must be **strictly below
+10 KiB (10,240 bytes) in each of gzip and Brotli**. This is not a raw-JS,
+editor, loader or combined-MF budget. If any standalone Core encoding misses
+the bound, fix and remeasure rather than rebaseline the pin around a failing
+gate. Keep the candidate's qualified measurements and raw editor pin separate
+from historical results; after authorized rebaseline, rerun
+`bun run test:quickstart:packed` and root `bun run test:e2e`.
 
 ### Historical packed editor: ordinary catalog renewal (armada-cslp8)
 
@@ -114,8 +152,8 @@ for one browser plugin still fail at startup.
 
 ### Historical packed editor baseline (armada-cslp8)
 
-The prior editor pin at `fb48e4b` is historical; an intentional change
-to shipped Core can change the editor build. The new pin is for the local-frame
+This comparison is historical; an intentional change to shipped Core can
+change the editor build. The table's candidate pin was for the local-frame
 Core candidate with reentrancy-safe revocation at base
 `fb48e4b2748acf90d39aacef26b547d674f181a3` (packed `@pylons/core` tarball SHA-256
 `4784088eb378c9610d7b4f3485522d4f85de043056e059fb52974a907ebe1edb`).
@@ -153,6 +191,10 @@ is unchanged. Both builds reproduced the already approved plugin releases:
 
 ### Current devhost gates
 
+The launcher teardown tests in `bun test tests/quickstart` require Linux
+`unshare` with user and PID namespaces enabled (distinct from the packed
+browser's user/network namespace requirement).
+
 The opt-in [devhost](devhost.md) adds one private workspace. Root lint and
 typecheck cover it, and root E2E invokes `bun run test:devhost:e2e` for standalone
 publication and real quickstart author checks. The private devhost project
@@ -179,16 +221,16 @@ original-source breakpoint, then a real result and SIGINT cleanup.
 The sections below describe earlier stages, not current package counts or
 runtime dependencies. Zod3.25.76 was part of the .2 release graph.
 
-The .6 extension is documented in [MF loader](loader-mf.md). Exact inventory is
-now four public/six private manifests. Root lint/typecheck/unit gates include all
+The .6 extension is documented in [MF loader](loader-mf.md). At .6 the inventory
+was four public/six private manifests. Root lint/typecheck/unit gates include all
 new loader source/tests/tooling; build adds `build:loader`, E2E adds
 `test:loader:e2e`, package verification adds actual packed browser/server installs,
 strict neutral selected declarations and real remote execution. Sibling profile
 restrictions and private .3 proofs remain unchanged. Historical counts below
 remain historical rather than assertions about the current inventory.
 
-The .5 extension is documented in [HTTP source](source-http.md). Current exact
-inventory is three public packages (contracts/core/source-http) and six private
+The .5 extension is documented in [HTTP source](source-http.md). At .5 the
+inventory was three public packages (contracts/core/source-http) and six private
 manifests. All root gates include source tests/build/compiled ESM verification;
 verify:packages additionally packs/installs source with contracts only and runs
 strict neutral declarations and a real browser HTTP consumer. Historical stage
@@ -196,8 +238,8 @@ counts/descriptions below remain historical, not current inventory assertions.
 
 The .4 extension is documented in [core](core.md): root lint/typecheck/test/build
 and package verification include the new core and its own exact closure profile.
-Public inventory is now contracts/core only; six root/private harness manifests
-remain. Existing contracts-only consumer/profile and all private feasibility gates
+At .4 public inventory was contracts/core only, with six root/private harness
+manifests. Existing contracts-only consumer/profile and all private feasibility gates
 remain in place. Core compiled consumers additionally install actual sibling tarballs
 through a local consumer-only override, not a runtime manifest link or registry claim.
 The historical .2/.3 descriptions below retain their original stage scope/counts.

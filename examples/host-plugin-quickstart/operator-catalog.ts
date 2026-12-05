@@ -11,10 +11,14 @@ export interface Approval {
 
 export const catalogPath = "/catalog.json";
 
-export async function definitionDigest(definition: PluginDefinition): Promise<string> {
-  const bytes = new TextEncoder().encode(JSON.stringify(definition));
+export async function catalogDigest(value: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(value));
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+export function definitionDigest(definition: PluginDefinition): Promise<string> {
+  return catalogDigest(definition);
 }
 
 function checkBrowserOwnership(pluginId: string, bindings: readonly ArtifactBinding[]) {
@@ -84,5 +88,5 @@ export async function composeCatalog(origin: string, document: unknown) {
   );
   const mappings = entries.flatMap((entry) => entry.mappings);
   checkMappings(origin, mappings, publishers);
-  return { packages, approvals, mappings, publishers };
+  return { packages, definitions, approvals, mappings, publishers };
 }

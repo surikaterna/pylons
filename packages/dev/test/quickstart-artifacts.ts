@@ -25,12 +25,7 @@ export async function assertFactory(source: string, definition: PluginDefinition
   assert(object(active) && active.success === true && providers.length === 1);
   const [provider] = providers;
   assert(provider);
-  const result = await provider.invoke("hello WORLD", {
-    principal: { subjectId: "test" },
-    credential: { reference: "test" },
-    transaction: { id: "test" },
-    cancellation,
-  });
+  const result = await provider.invoke("hello WORLD", { cancellation });
   assert.deepEqual(result, { success: true, data: output });
 }
 

@@ -1,6 +1,9 @@
 export function runtimeConsumer(specifier: string): string {
   return `import {parseArtifactBinding, parsePluginPackage, parsePluginDefinition, parseInstallationInventory, parseConfigSideband, parseResolvedPlan, snapshotJson} from ${JSON.stringify(specifier)};
-const assert = (condition) => { if (!condition) throw new Error("Contracts consumer assertion failed"); };
+${runtimeAssertions}`;
+}
+
+const runtimeAssertions = `const assert = (condition) => { if (!condition) throw new Error("Contracts consumer assertion failed"); };
 const definition = {schemaVersion:1,identity:{pluginId:"fixture",name:"Fixture",definitionVersion:"definition-1"},contributions:[],extensions:[],dependencies:[]};
 const ref = {pluginId:definition.identity.pluginId,definitionVersion:definition.identity.definitionVersion};
 const extension={id:"validation",artifactKey:"validation-code",hosts:["server","browser","cli"],hostContractVersion:"1",provides:[{capabilityId:"validation",contractVersion:"1"}],activation:{kind:"startup"},dependencies:[]};
@@ -23,15 +26,15 @@ const authored={name:"@fixture/validation",version:"1.2.3",pylons:{schemaVersion
 const pkg=parsePluginPackage(authored);
 assert(pkg.success && pkg.data.identity.pluginId==="@fixture/validation" && pkg.data.identity.definitionVersion==="1.2.3" && pkg.data.identity.name==="Author" && pkg.data.extensions[0].id==="validation");
 let loads=0, activations=0; const providers=[];
-const factory = { async activate(context) { activations++; const provider = { async invoke(input,request) { return {success:true,data:{input,values:context.configuration.values,generation:context.generation.generationId,subject:request.principal.subjectId}}; } }; context.providers.register({capabilityId:"validation",contractVersion:"1"},provider); return {success:true,data:{async cleanup(){return {success:true,data:undefined};}}}; } };
+const factory = { async activate(context) { activations++; const provider = { async invoke(input,request) { return {success:true,data:{input,values:context.configuration.values,generation:context.generation.generationId,label:request.hostContext}}; } }; context.providers.register({capabilityId:"validation",contractVersion:"1"},provider); return {success:true,data:{async cleanup(){return {success:true,data:undefined};}}}; } };
 const loader = {async load(){loads++; return {success:true,data:factory};}};
 assert(loads===0 && activations===0);
 const cancellation={cancelled:false,onCancel(){return {dispose(){}};}};
 const config=(minimum)=>({schemaVersion:2,revision:"r",definition:ref,values:{minimum}});
-const inventory={schemaVersion:2,revision:"r",validity:{freshUntil:10,authorizedUntil:20},installations:[{definition:ref,enabled:true,selectedExtensions:["validation"],operatorBindings:[binding]}]};
+const inventory={schemaVersion:3,revision:"r",installations:[{definition:ref,enabled:true,selectedExtensions:["validation"],operatorBindings:[binding]}]};
 const installed=parseInstallationInventory(inventory);
-assert(installed.success && !("scope" in installed.data) && installed.data.validity.authorizedUntil===20 && installed.data.installations[0].operatorBindings[0].integrity.digest==="a".repeat(64));
-const wire={schemaVersion:2,inventory,definitions:[{...definition,extensions:[extension]}],configs:[config(3)],provenance:{sourceId:"fixture",revision:"r",authorizationId:"verified"}};
+assert(installed.success && !("scope" in installed.data) && !("validity" in installed.data) && installed.data.installations[0].operatorBindings[0].integrity.digest==="a".repeat(64));
+const wire={schemaVersion:3,inventory,definitions:[{...definition,extensions:[extension]}],configs:[config(3)],provenance:{sourceId:"fixture",revision:"r",authorizationId:"verified"}};
 const plan=parseResolvedPlan(wire);
 assert(plan.success && plan.data.provenance.authorizationId==="verified" && plan.data.configs[0].values.minimum===3 && plan.data.definitions[0].extensions[0].artifactKey==="validation-code" && plan.data.inventory.installations[0].selectedExtensions[0]==="validation");
 const loaded=await loader.load({definition:executable.data,extension,host:"server",binding,cancellation});
@@ -39,10 +42,10 @@ for (const [generationId,minimum] of [["a",3],["b",8]]) {
 const parsed=parseConfigSideband(config(minimum));assert(parsed.success && !("scope" in parsed.data) && parsed.data.definition.pluginId==="fixture" && parsed.data.values.minimum===minimum);
 await loaded.data.activate({generation:{definition:definition.identity,generationId,desiredRevision:"r"},host:"server",configuration:parsed.data,cancellation,providers:{register(capability,provider){providers.push(provider);return {success:true,data:{dispose(){}}};}},resources:{own(){}}});
 }
-const request=subjectId=>({principal:{subjectId},credential:{reference:subjectId+"-credential"},transaction:{id:subjectId+"-transaction"},cancellation});
-const resultA=await providers[0].invoke(null,request("alice"));
-const resultB=await providers[1].invoke(null,request("bob"));
-assert(resultA.data.values.minimum===3 && resultB.data.values.minimum===8 && resultA.data.subject==="alice" && resultB.data.subject==="bob" && resultA.data.generation!==resultB.data.generation);
+const request=hostContext=>({hostContext,cancellation});
+const resultA=await providers[0].invoke(null,request("first"));
+const resultB=await providers[1].invoke(null,request("second"));
+assert(resultA.data.values.minimum===3 && resultB.data.values.minimum===8 && resultA.data.label==="first" && resultB.data.label==="second" && resultA.data.generation!==resultB.data.generation);
 assert(loads===1 && activations===2);
 assert(!parsePluginDefinition({...definition,displayName:"unsupported"}).success);
 for (const [read, wrongRoot] of [[parsePluginDefinition,authored],[parsePluginPackage,definition],[parseInstallationInventory,definition],[parseConfigSideband,inventory],[parseResolvedPlan,inventory]]) {
@@ -50,17 +53,30 @@ for (const [read, wrongRoot] of [[parsePluginDefinition,authored],[parsePluginPa
   assert(!read([]).success);
 }
 assert(!parseResolvedPlan({...wire,schemaVersion:1}).success && !parseResolvedPlan({...wire,configs:[{...config(3),schemaVersion:1}]}).success);
+const validity={freshUntil:10,authorizedUntil:20};
+const v2={...inventory,schemaVersion:2,validity};
+assert(!parseInstallationInventory(v2).success && !parseResolvedPlan({...wire,schemaVersion:2,inventory:v2}).success);
+assert(!parseInstallationInventory({...inventory,validity}).success && !parseResolvedPlan({...wire,inventory:{...inventory,validity}}).success);
 assert(!parseInstallationInventory({...inventory,scope:{hostId:"host",tenantId:"old"}}).success);
-console.log("Contracts ESM: six parsers and frozen snapshot passed; v2 wire, zero discovery loads, reusable factory, request-local identity passed.");
+console.log("Contracts ESM: six parsers and frozen snapshot passed; v3 plan/inventory and v2 config, zero discovery loads, reusable factory, opaque context passed.");
 `;
-}
 
-export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition, parseResolvedPlan, snapshotJson, type ArtifactBinding, type ConfigSideband, type Generation, type Installation, type InstallationInventory, type ResolvedPlan, type VerifiedContext, type Validity, type Capability, type Cancellation, type Contribution, type DefinitionRef, type Dependency, type Extension, type JsonValue, type PluginDefinition, type PluginFactory} from "@pylons/contracts";
+export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition, parseResolvedPlan, snapshotJson, type ArtifactBinding, type ConfigSideband, type Generation, type Installation, type InstallationInventory, type ResolvedPlan, type VerifiedContext, type Capability, type Cancellation, type Contribution, type DefinitionRef, type Dependency, type Extension, type JsonValue, type PluginDefinition, type PluginFactory} from "@pylons/contracts";
 // @ts-expect-error routing scopes are no longer public
 import type { Scope } from "@pylons/contracts";
+// @ts-expect-error wire validity is no longer public
+import type { Validity } from "@pylons/contracts";
+import type { InvocationContext } from "@pylons/contracts";
 const definition: PluginDefinition = {schemaVersion:1,identity:{pluginId:"fixture",name:"Fixture",definitionVersion:"d"},contributions:[],extensions:[],dependencies:[]};
 const parsed = parsePluginDefinition(definition);
 const cancellation: Cancellation = {cancelled:false,onCancel:()=>({dispose(){}})};
+const invocation: InvocationContext = {cancellation};
+// @ts-expect-error caller identity is not part of the provider contract
+invocation.principal;
+// @ts-expect-error credential references are not part of the provider contract
+invocation.credential;
+// @ts-expect-error transaction references are not part of the provider contract
+invocation.transaction;
 const factory: PluginFactory = {async activate(context) { context.resources.own({async cleanup(){return {success:true,data:undefined};}}); return {success:true,data:{async cleanup(){return {success:true,data:undefined};}}};}};
 // @ts-expect-error executable metadata is not JSON
 const notJson: JsonValue = () => 1;
@@ -121,25 +137,25 @@ if (parsedBinding.success) {
 const notBinding: ArtifactBinding = snap;
 declare const generation: Generation;
 declare const context: VerifiedContext;
-declare const validity: Validity;
 declare const sideband: ConfigSideband;
 declare const plan: ResolvedPlan;
 inventory satisfies JsonValue;
 installation satisfies JsonValue;
 binding satisfies JsonValue;
-validity satisfies JsonValue;
 sideband satisfies JsonValue;
 acceptRecord(plan);
 // @ts-expect-error the plan source owns routing, not the verified context
 context.scope;
 // @ts-expect-error the generation is runtime-local, not a route
 generation.tenantId;
-// @ts-expect-error v1 inventory is rejected
-const legacyInventory: InstallationInventory = {...inventory,schemaVersion:1};
+// @ts-expect-error v2 inventory is rejected
+const legacyInventory: InstallationInventory = {...inventory,schemaVersion:2};
+// @ts-expect-error v2 plan is rejected
+const legacyPlan: ResolvedPlan = {...plan,schemaVersion:2};
 // @ts-expect-error values must be present
 const missingValues: ConfigSideband = {schemaVersion:2,revision:"r",definition:ref};
-// @ts-expect-error validity fields are numbers
-const wrongValidity: Validity = {freshUntil:"1",authorizedUntil:2};
+// @ts-expect-error inventory cannot include wire validity
+inventory.validity;
 // @ts-expect-error inventory is a closed object
 const extraInventoryField: InstallationInventory = {...inventory,extra:1};
 // @ts-expect-error bindings are readonly

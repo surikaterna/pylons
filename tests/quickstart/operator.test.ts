@@ -186,8 +186,8 @@ test("does not discover declarations or authorize executable files from ambient 
     await writeFile(join(root, "artifacts", "slugify-title.js"), "throw new Error('not approved')");
     await Bun.write(join(root, "operator.json"), JSON.stringify({ ...approved, approvals: [ownerApproval] }));
     const snapshot = await readInstall(root);
-    expect(snapshot.artifacts.size).toBe(0);
-    expect((await snapshot.checkedCatalog(new AbortController().signal)).packages).toEqual(packages);
+    expect(snapshot.artifact("/artifacts/slugify-title.js")).toBeUndefined();
+    expect((await snapshot.checkedCatalog(new AbortController().signal)).payload.packages).toEqual(packages);
   });
 });
 

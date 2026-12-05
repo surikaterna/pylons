@@ -84,8 +84,9 @@ class FrameBridge {
 
   private async invoke(id: number, title: string) {
     if (this.closed || !this.ready || !this.host?.provider || !isTitleInput(title)) return;
-    const { runtime, session, provider } = this.host;
-    const result = await runtime.invoke(provider, title, session.invocation());
+    const { runtime, provider } = this.host;
+    // The parent owns authorization on this private channel; the frame owns the approved provider and its lifetime.
+    const result = await runtime.invoke(provider, title, { cancellation: lifetimeFor(this.scope.signal) });
     if (this.closed) return;
     const outcome: Invocation = result.success && !isTitleOutput(result.data) ? { success: false, error: { code: "provider-failed" } } : result;
     this.reply({ kind: "invoked", id, outcome });

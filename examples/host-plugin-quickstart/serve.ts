@@ -14,11 +14,12 @@ async function issueCatalog(check: CheckCatalog, request: Request) {
   signal.addEventListener("abort", cancel, { once: true });
   try {
     signal.throwIfAborted();
-    const payload = await Promise.race([check(signal), promise]);
+    const { payload, publish } = await Promise.race([check(signal), promise]);
     const expiresAt = started + grantLifetime;
     const json = JSON.stringify({ ...payload, expiresAt });
     signal.throwIfAborted();
     if (Date.now() >= started + catalogReadTimeout || Buffer.byteLength(json) > catalogBytes) throw new Error("Catalog read exceeded its budget");
+    publish();
     return new Response(json, { headers: catalogHeaders });
   } catch {
     return new Response(null, { status: 503, headers: catalogHeaders });
@@ -28,7 +29,7 @@ async function issueCatalog(check: CheckCatalog, request: Request) {
 }
 
 export async function serveEditor(port: number, install: string) {
-  const { checkedCatalog, artifacts } = await readInstall(install);
+  const { checkedCatalog, artifact } = await readInstall(install);
   const build = await Bun.build({ entrypoints: [join(import.meta.dir, "editor.ts")], target: "browser", metafile: true });
   const editor = build.outputs.find((output) => output.kind === "entry-point");
   if (!build.success || !editor) throw new Error(`Editor bundle failed: ${build.logs.join("\n")}`);
@@ -43,7 +44,7 @@ export async function serveEditor(port: number, install: string) {
       if (path === "/") return new Response(page, { headers: { "content-type": "text/html; charset=utf-8" } });
       if (path === "/editor.js") return new Response(editor, { headers: javascript });
       if (path === catalogPath) return issueCatalog(checkedCatalog, request);
-      const remote = artifacts.get(path);
+      const remote = artifact(path);
       if (remote) return new Response(remote, { headers: javascript });
       return new Response("Not found", { status: 404 });
     },

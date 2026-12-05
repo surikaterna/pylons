@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import slugifyTitle from "../../examples/host-plugin-quickstart/author/slugify-title/package.json" with { type: "json" };
 import titleTools from "../../examples/host-plugin-quickstart/author/title-tools/package.json" with { type: "json" };
-import { localClock, localContext } from "../../examples/host-plugin-quickstart/fixture-context.js";
+import { localContext } from "../../examples/host-plugin-quickstart/fixture-context.js";
 import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
 import operator from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };
 import { localPlan, localSource, parseCatalog } from "../../examples/host-plugin-quickstart/local-plan.js";
@@ -13,12 +13,6 @@ const { approvals } = await composeCatalog("http://127.0.0.1:8080", { packages, 
 
 async function inspectTitles(documents: readonly unknown[], approved: readonly Approval[]) {
   const host = await openTitleHost(documents, approved, {
-    expiresAt: Date.now() + 60_000,
-    authority: {
-      async authorize() {
-        return { kind: "deny" };
-      },
-    },
     loader: () => ({
       async load() {
         return { success: false, error: { code: "denied" } };
@@ -71,13 +65,15 @@ test("a separately named fixture and capability need no change to the host match
 });
 
 test("the local source checks authorization without a routing identity", async () => {
-  const source = localSource(localPlan(parseCatalog(packages), approvals, localContext, localClock.now() + 60_000), localContext);
+  const source = localSource(() => localPlan(parseCatalog(packages), approvals, localContext, "opaque-revision"), localContext);
   const cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
   expect(await source.read({ authorizationId: "other" }, cancellation)).toEqual({ success: false, error: { code: "unauthorized" } });
   const result = await source.read(localContext, cancellation);
   if (!result.success) throw new Error("Expected local plan");
-  expect(result.data.schemaVersion).toBe(2);
-  expect(Object.isFrozen(result.data.inventory.validity)).toBe(true);
+  expect(result.data.schemaVersion).toBe(3);
+  expect(result.data.inventory.schemaVersion).toBe(3);
+  expect(result.data.inventory).not.toHaveProperty("validity");
+  expect(result.data.configs.every(({ schemaVersion, revision }) => schemaVersion === 2 && revision === "opaque-revision")).toBe(true);
   expect(Object.isFrozen(result.data.inventory.installations.flatMap((entry) => entry.operatorBindings)[0]?.integrity)).toBe(true);
 });
 
@@ -204,25 +200,6 @@ test("invalid package declarations and duplicate catalog or approval rows fail c
   await expect(inspectTitles([{ pylons: {} }], approvals)).rejects.toThrow("Invalid plugin package");
   await expect(inspectTitles([...packages, slugifyTitle], approvals)).rejects.toThrow("invalid-plan");
   await expect(inspectTitles(packages, [...approvals, seeds().approval])).rejects.toThrow("Duplicate operator approval");
-});
-
-test.each([undefined, 0, Infinity, Date.now() + 120_000])("the browser host cannot manufacture a missing or invalid grant (%s)", async (expiresAt) => {
-  const ports = {
-    authority: {
-      async authorize(): Promise<{ kind: "deny" }> {
-        return { kind: "deny" };
-      },
-    },
-    loader() {
-      throw new Error("Loader construction must follow grant validation");
-    },
-  };
-  if (expiresAt === undefined) {
-    // @ts-expect-error a caller without an absolute grant is not a valid host
-    await expect(openTitleHost(packages, approvals, ports)).rejects.toThrow("grant is no longer current");
-  } else {
-    await expect(openTitleHost(packages, approvals, { ...ports, expiresAt })).rejects.toThrow("grant is no longer current");
-  }
 });
 
 test("the app's string v2 input and output domains are bounded", () => {

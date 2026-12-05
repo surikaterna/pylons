@@ -73,23 +73,34 @@ async function witness(page: Page, base: string) {
   return { artifacts, errors, logs, lifecycle: () => ({ navigations, attached, detached }), ports };
 }
 
+async function keyboardMenu(page: Page) {
+  const summary = page.getByText("Title actions", { exact: true });
+  await summary.press("Enter");
+  assert.equal(await page.locator("#refresh-actions").count(), 0);
+  const last = page.locator("#actions button").last();
+  await last.focus();
+  await page.keyboard.press("Tab");
+  const role = page.getByLabel("Local example role");
+  assert(await role.evaluate((node) => node === document.activeElement));
+}
+
 async function cold(page: Page, url: string, trace: Awaited<ReturnType<typeof witness>>) {
   await page.goto(url);
   await page.getByText("Title action discovery complete.", { exact: true }).waitFor();
-  await page.getByText("Title actions", { exact: true }).click();
+  await keyboardMenu(page);
   await page.getByLabel("Document title").fill(title);
   const role = page.getByLabel("Local example role");
   assert.deepEqual(trace.artifacts, []);
   assert.equal(trace.lifecycle().attached, 0);
   await role.selectOption("local-reader");
-  await action(page).click();
+  await action(page).press("Enter");
   await result(page, /Action denied/);
   assert.deepEqual(trace.artifacts, []);
   assert.equal(trace.lifecycle().attached, 0);
   await role.selectOption("local-editor");
   assert.deepEqual(trace.artifacts, []);
   assert.equal(trace.lifecycle().attached, 0);
-  await action(page).click();
+  await action(page).press("Enter");
   await result(page, title);
   assert.equal(trace.lifecycle().attached, 1);
 }

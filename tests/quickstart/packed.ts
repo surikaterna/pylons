@@ -73,7 +73,16 @@ async function copyApp(cwd: string) {
     if (!file.isFile() || !/\.(ts|html)$/.test(file.name) || ["run.ts", "build-author.ts", "materialize-install.ts"].includes(file.name)) continue;
     await copyFile(join(root, example, file.name), join(app, file.name));
   }
-  for (const name of ["bundle-inputs.ts", "cold-browser.ts", "install-browser.ts", "selection-browser.ts", "session-browser.ts"]) {
+  for (const name of [
+    "bundle-inputs.ts",
+    "cold-browser.ts",
+    "install-browser.ts",
+    "selection-browser.ts",
+    "session-browser.ts",
+    "revoke-browser.ts",
+    "live-install-browser.ts",
+    "mapping-browser.ts",
+  ]) {
     await copyFile(join(root, "tests/quickstart", name), join(tests, name));
   }
 }
@@ -117,9 +126,9 @@ function runBrowser(cwd: string, script: string, ...args: string[]) {
   run(browserCommand(script, args), cwd);
 }
 
-function runIdleBrowser(cwd: string) {
+function runIdleBrowser(cwd: string, install: string) {
   // The actual 65-second idle is scoped to this probe, not the shared process runner.
-  const result = Bun.spawnSync(browserCommand("session-browser.ts", [join(cwd, "without-dev-slug-first")]), {
+  const result = Bun.spawnSync(browserCommand("session-browser.ts", [install]), {
     cwd,
     stdout: "inherit",
     stderr: "inherit",
@@ -128,27 +137,44 @@ function runIdleBrowser(cwd: string) {
   assert.equal(result.exitCode, 0, "Packed idle Chromium probe failed");
 }
 
-if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
-const cwd = await mkdtemp("/tmp/opencode/pylons-packed-title-");
-try {
-  const install = await materializeInstall(cwd, await buildAuthor(cwd));
-  await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(cwd, directory), { recursive: true })));
-  const update = await stageUpdate(cwd);
-  await mkdir(join(cwd, "tarballs"));
-  for (const { name } of packages) {
-    capture([process.execPath, "pm", "pack", "--destination", join(cwd, "tarballs")], join(root, "packages", name));
+export async function withPackedInstall(exercise: (cwd: string, install: string, update: string) => Promise<void>) {
+  if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
+  const cwd = await mkdtemp("/tmp/opencode/pylons-packed-title-");
+  try {
+    const install = await materializeInstall(cwd, await buildAuthor(cwd));
+    await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(cwd, directory), { recursive: true })));
+    const update = await stageUpdate(cwd);
+    await mkdir(join(cwd, "tarballs"));
+    for (const { name } of packages) {
+      capture([process.execPath, "pm", "pack", "--destination", join(cwd, "tarballs")], join(root, "packages", name));
+    }
+    await installPacked(cwd, false);
+    await copyApp(cwd);
+    await exercise(cwd, install, update);
+  } finally {
+    await rm(cwd, { recursive: true, force: true });
   }
-  await installPacked(cwd, false);
-  await copyApp(cwd);
-  await compareInstalls(cwd, install, update, false);
+}
+
+export async function exerciseLifetime(cwd: string, install: string, update: string) {
   const cold = join(cwd, "cold");
   await cp(install, cold, { recursive: true });
   runBrowser(cwd, "cold-browser.ts", cold);
-  runBrowser(cwd, "selection-browser.ts", join(cwd, "without-dev-slug-first"), join(cwd, "selection"));
-  runIdleBrowser(cwd);
-  await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
-  await installPacked(cwd, true);
-  await compareInstalls(cwd, install, update, true);
-} finally {
-  await rm(cwd, { recursive: true, force: true });
+  const both = join(cwd, "live");
+  await cp(install, both, { recursive: true });
+  runBrowser(cwd, "live-install-browser.ts", both, update);
+  runBrowser(cwd, "mapping-browser.ts", both, join(cwd, "mapping"));
+  runBrowser(cwd, "selection-browser.ts", both, join(cwd, "selection"));
+  runBrowser(cwd, "revoke-browser.ts", both, join(cwd, "revoke"));
+  runIdleBrowser(cwd, both);
+}
+
+if (import.meta.main) {
+  await withPackedInstall(async (cwd, install, update) => {
+    await compareInstalls(cwd, install, update, false);
+    await exerciseLifetime(cwd, install, update);
+    await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
+    await installPacked(cwd, true);
+    await compareInstalls(cwd, install, update, true);
+  });
 }

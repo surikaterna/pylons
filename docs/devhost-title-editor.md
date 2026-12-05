@@ -70,8 +70,10 @@ still have bounds. A debugger pause may also block the renderer that would
 prepare a replacement: resume or cancel before relying on a save to select
 another frame.
 Do not use the generated JS or a console call as a substitute for the real
-action. The normal packed host retains ordinary plan expiry and finite
-invocation bounds.
+action. Dev follows the producer feed, so it intentionally omits **Refresh
+title actions**; the ordinary editor still offers that metadata refresh. The
+ordinary editor retains its last applied plan when a metadata read is
+unavailable, not uncached artifact bytes, and keeps finite invocation bounds.
 
 ## Required QA gate
 
@@ -79,15 +81,17 @@ Complete the same [local scratch setup](validation.md#local-scratch-setup)
 before running QA on a fresh machine:
 
 ```sh
+bun test tests/quickstart/dev-launcher.test.ts
 bun run test:quickstart:dev-browser
 bun run test:quickstart:packed
 bun tests/quickstart/dev-human.ts  # allow >2 minutes for the real CDP pause
 ```
 
-The first two are required in root `bun run test:e2e`, in this order. The first
-starts the actual opt-in editor and independent producer, drives its menu
-in Chromium, and closes the producer. Chromium CDP resolves a requested
-original TS line from the verified script's inline map, checks edited
+The launcher tests need Linux `unshare` and enabled user and PID namespaces.
+Root `bun run test:e2e` runs the dev browser gate before the packed gate. The
+dev browser gate starts the actual opt-in editor and independent producer,
+drives its menu in Chromium, and closes the producer. Chromium CDP resolves a
+requested original TS line from the verified script's inline map, checks edited
 `sourcesContent` and the script digest, and records the actual breakpoint
 pause and locals during the next real click. CDP works in generated
 coordinates internally; the test does not specify generated line numbers
@@ -108,12 +112,12 @@ The elapsed-time probe runs the documented launcher separately, advances the
 browser clock by **61 simulated minutes** (including a scheduled watch poll),
 then holds an actual original-source breakpoint for **126 real seconds**
 before resuming to the real result exactly once. It also checks launcher
-SIGINT cleanup. This supersedes the grant/timeout controls and shorter pause
-described in the [historical validation notes](validation.md). These
-are not general heap or leak tests. `PYLONS_CHROMIUM` may override
-`/usr/bin/chromium` for both dev proofs. The packed proof builds the unchanged baseline author
-sources and runs the normal install with no devhost reachable, including
-both invocation orders and the [current fixed editor hash](size.md).
+SIGINT cleanup. These are not general heap or leak tests. `PYLONS_CHROMIUM`
+may override `/usr/bin/chromium` for both dev proofs. The packed proof builds
+the unchanged baseline author sources and runs the normal install with no
+devhost reachable, including both invocation orders and a fixed editor hash. See
+[qualification status](validation.md#separate-size-and-pin-qualification)
+before interpreting that assertion for the lifetime candidate.
 
 ## Boundary and limits
 
@@ -151,8 +155,9 @@ both invocation orders and the [current fixed editor hash](size.md).
 - One disposable opaque-origin frame owns one Core runtime, factory, and
   module cache. The parent bridge carries approved public metadata and
   bytes, bounded title text, and narrow results, not the parent invocation
-  context, credential, or host context. The frame creates its own local
-  fixture context and a trusted local snapshot under `@pylons/core/local-debug`.
+  context. The parent checks its local role and owns cancellation; the frame
+  supplies only its own cancellation link and a trusted local snapshot under
+  `@pylons/core/local-debug`.
   Frame retirement revokes the snapshot's lifetime. This does not promote
   any serialized source plan or bypass the packed host's policy.
   The frame runs the existing factory and registration ABI.

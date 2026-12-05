@@ -179,8 +179,7 @@ test("rejects unresolved selected extensions and missing, extra or mismatched bi
   expect(parseResolvedPlan({ ...plan(true), definitions: [definition()] }).success).toBe(false);
 });
 
-test("finite validity and SHA256 syntax are checked, not expiry, trust, compatibility or dependency cycles", () => {
-  expect(parseInstallationInventory({ ...inventory(), validity: { freshUntil: Infinity, authorizedUntil: 100 } }).success).toBe(false);
+test("SHA256 syntax is checked, not trust, compatibility or dependency cycles", () => {
   expect(
     parseInstallationInventory({
       ...inventory(true),
@@ -194,7 +193,6 @@ test("finite validity and SHA256 syntax are checked, not expiry, trust, compatib
       ],
     }).success,
   ).toBe(false);
-  expect(parseResolvedPlan({ ...plan(), inventory: { ...inventory(), validity: { freshUntil: 0, authorizedUntil: 0 } } }).success).toBe(true);
   expect(parsePluginDefinition({ ...definition(), dependencies: [{ kind: "plugin", definition: config().definition, required: true }] }).success).toBe(true);
 });
 

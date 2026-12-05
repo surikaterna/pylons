@@ -17,7 +17,7 @@ export interface LocalFramePlan {
 }
 
 export function constructLocalPlan(input: LocalFramePlan): PlanData {
-  // Only accept local construction inputs, not an envelope with discarded source validity.
+  // Only accept local construction inputs, never a source envelope.
   if (
     !input ||
     Reflect.ownKeys(input).some((key) => key !== "revision" && key !== "plugins") ||

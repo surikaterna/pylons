@@ -1,11 +1,8 @@
-import { createVersionOwnership } from "@pylons/core";
-import { connectTitleHost } from "./catalog-client.js";
-import { dispatchTitle } from "./dispatch.js";
-import { localContext, type localSession } from "./fixture-context.js";
-import { grantIsCurrent } from "./grant.js";
+import { denied, dispatchTitle } from "./dispatch.js";
+import type { createEditorHost } from "./editor-host.js";
+import type { localSession } from "./fixture-context.js";
 import { type PresentedAction, sameAction, type TitleAction } from "./title-actions.js";
 
-type Host = Awaited<ReturnType<typeof connectTitleHost>>;
 type Dispatch = Awaited<ReturnType<typeof dispatchTitle>>;
 
 interface View {
@@ -15,8 +12,7 @@ interface View {
   loads(attempts: number): void;
 }
 
-const unavailable = "Could not read a current title catalog. Use Refresh title actions to try again.";
-const denied: Dispatch = { ok: false, phase: "authorization", code: "denied" };
+const unavailable = "Could not refresh the title catalog. Use Refresh title actions to try again.";
 
 function showResult(view: View, action: TitleAction, outcome: Dispatch) {
   const { id, definition, provider } = action;
@@ -29,97 +25,93 @@ function showResult(view: View, action: TitleAction, outcome: Dispatch) {
 }
 
 export class EditorSession {
-  private readonly owner = createVersionOwnership();
-  private current: Host | undefined;
-  private pending: AbortController | undefined;
-  private retired = Promise.resolve();
-  private priorAttempts = 0;
+  private actions: readonly PresentedAction[] = [];
+  private pending: { controller: AbortController; action?: PresentedAction } | undefined;
+  private closed = false;
 
   constructor(
     private readonly session: ReturnType<typeof localSession>,
     private readonly view: View,
+    private readonly host: ReturnType<typeof createEditorHost>,
   ) {}
 
-  private retire() {
-    const host = this.current;
-    if (!host) return;
-    this.current = undefined;
-    this.priorAttempts += host.loadAttempts();
-    this.retired = host.runtime.shutdown().then(() => {});
-  }
-
-  private async acquire(signal: AbortSignal) {
-    if (this.current && grantIsCurrent(this.current.expiresAt)) return this.current;
-    this.retire();
-    await this.retired;
-    signal.throwIfAborted();
-    const host = await connectTitleHost(this.session, this.owner, signal, this.view.note);
-    if (signal.aborted || !grantIsCurrent(host.expiresAt)) {
-      await host.runtime.shutdown();
-      throw new Error("The title session is no longer current");
-    }
-    this.current = host;
-    this.view.publish(host.actions, host.actions.length ? "Title action discovery complete." : "No supported title actions were discovered.");
-    return host;
-  }
-
-  private async operate(run: (signal: AbortSignal) => Promise<void>) {
-    if (this.pending) return;
-    const operation = new AbortController();
+  private async operate(run: (signal: AbortSignal) => Promise<void>, action?: PresentedAction) {
+    if (this.pending || this.closed) return;
+    const operation = { controller: new AbortController(), ...(action && { action }) };
     this.pending = operation;
     try {
-      await run(operation.signal);
+      await run(operation.controller.signal);
     } finally {
-      this.view.loads(this.priorAttempts + (this.current?.loadAttempts() ?? 0));
-      this.pending = undefined;
-    }
-  }
-
-  private async checkedHost(signal: AbortSignal) {
-    try {
-      return await this.acquire(signal);
-    } catch {
-      if (!signal.aborted) this.view.publish([], unavailable);
-      return undefined;
+      if (this.pending === operation) {
+        this.pending = undefined;
+        this.view.loads(this.host.loadAttempts());
+      }
     }
   }
 
   dispatch(selected: PresentedAction, input: string) {
     return this.operate(async (signal) => {
-      const { session, view } = this;
-      const invocation = session.invocation();
+      const session = this.session;
+      const view = this.view;
+      const invocation = session.invocation(signal);
       view.result("");
-      if (!session.canRun(localContext, invocation)) return showResult(view, selected, denied);
-      const host = await this.checkedHost(signal);
-      if (signal.aborted) return;
-      if (!host || !grantIsCurrent(host.expiresAt)) {
-        view.result("Action unavailable: the current title action catalog could not be checked.");
-        return;
-      }
-      const action = host.actions.find((candidate) => sameAction(candidate, selected));
-      if (!action) {
+      if (!invocation || !session.isEditor()) return showResult(view, selected, denied);
+      if (!this.actions.includes(selected)) {
         view.result("Action unavailable: the selected title action changed or is no longer approved. Choose an action again from the refreshed menu.");
         return;
       }
       try {
-        const outcome = await dispatchTitle(host.runtime, session, action, input, invocation);
-        if (!signal.aborted) showResult(view, action, outcome);
+        const outcome = await dispatchTitle(this.host.runtime, session, selected, input, invocation);
+        if (!signal.aborted) showResult(view, selected, outcome);
       } catch {
         if (!signal.aborted) view.result("The title action could not complete.");
       }
-    });
+    }, selected);
+  }
+
+  roleChanged() {
+    const call = this.pending;
+    if (!call?.action || this.session.isEditor() || call.controller.signal.aborted) return;
+    call.controller.abort();
+    showResult(this.view, call.action, denied);
   }
 
   refresh() {
     return this.operate(async (signal) => {
       this.view.result("");
-      this.retire();
-      await this.checkedHost(signal);
+      try {
+        const next = await this.host.refresh(signal);
+        if (signal.aborted) return;
+        this.actions = next.map((action) => this.actions.find((prior) => sameAction(prior, action)) ?? action);
+        this.view.publish(this.actions, this.actions.length ? "Title action discovery complete." : "No supported title actions were discovered.");
+      } catch {
+        if (!signal.aborted) this.view.publish(this.actions, unavailable);
+      }
     });
   }
 
-  park() {
-    this.pending?.abort();
-    this.retire();
+  revoke() {
+    if (this.closed) return;
+    const cleanup = this.host.runtime.revoke();
+    this.cancelOperation();
+    this.actions = [];
+    this.view.result("");
+    this.view.publish(this.actions, "Title action access revoked. Use Refresh title actions to start a new selection.");
+    this.view.loads(this.host.loadAttempts());
+    void cleanup.then((outcome) => {
+      if (!outcome.success && !this.closed) this.view.note("Revoke · cleanup-failed");
+    });
+  }
+
+  close() {
+    this.closed = true;
+    void this.host.runtime.shutdown();
+    this.cancelOperation();
+  }
+
+  private cancelOperation() {
+    const operation = this.pending;
+    this.pending = undefined;
+    operation?.controller.abort();
   }
 }

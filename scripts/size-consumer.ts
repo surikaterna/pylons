@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { assertStandaloneCoreBudget } from "./size-budget.js";
+import { assertPluginSize, assertStandaloneCoreBudget } from "./size-budget.js";
+import { assertSizeGraph, expectedSizeGraph, mfVendors, parseSizeProfile, verifySizeEditorInputs } from "./size-profile.js";
 
-const [install, slug, title, profile] = process.argv.slice(2);
-assert(install && slug && title && (profile === "baseline" || profile === "release"));
+const [install, slug, title, mode, extra] = process.argv.slice(2);
+assert(install && slug && title && !extra);
+const profile = parseSizeProfile(mode);
 const cwd = await realpath(process.cwd());
 const mf = "2.9.0";
-const vendors = ["runtime", "runtime-core", "sdk", "error-codes"].map((name) => `@module-federation/${name}`);
 const packages = ["contracts", "core", "source-http", "loader-mf"];
 const tarball = (name: string) => `./tarballs/pylons-${name}-0.0.0.tgz`;
-const expected = new Set(["@pylons/contracts", "@pylons/core", "@pylons/loader-mf", ...vendors, ...(profile === "baseline" ? ["zod"] : [])]);
+const expected = expectedSizeGraph(profile);
 const core = 'export * from "@pylons/core";';
 const checked = 'export { parseResolvedPlan } from "@pylons/contracts";';
 const adapter = 'export * from "@pylons/loader-mf/browser";';
@@ -54,13 +55,13 @@ async function installedGraph() {
     if (entry.startsWith("@")) paths.push(...(await readdir(join("node_modules", entry))).map((name) => `${entry}/${name}`));
     else paths.push(entry);
   }
-  assert.deepEqual(paths.sort(), [...expected].sort());
+  assertSizeGraph(profile, paths);
   return Promise.all(
-    paths.map(async (name) => {
+    paths.sort().map(async (name) => {
       const path = join(cwd, "node_modules", name);
       assert.equal(await realpath(path), path);
       const { version, dependencies } = await Bun.file(join(path, "package.json")).json();
-      assert.equal(version, vendors.includes(name) ? mf : name === "zod" ? "3.25.76" : "0.0.0");
+      assert.equal(version, mfVendors.includes(name) ? mf : name === "zod" ? "3.25.76" : "0.0.0");
       return { name, version, dependencies: dependencies ?? {} };
     }),
   );
@@ -73,7 +74,7 @@ async function verifyPacked() {
     const contents = command(["tar", "-tzf", path]).toString().trim().split("\n");
     const code = contents.filter((file) => file.endsWith(".js") || file.endsWith(".d.ts"));
     assert(code.length > 0 && code.every((file) => /^package\/dist\/[\w-]+\.(?:js|d\.ts)$/.test(file)));
-    if (profile === "release") {
+    if (profile !== "historical-zod-baseline") {
       for (const file of [...code, "package/package.json"]) {
         assert.doesNotMatch(command(["tar", "-xOf", path, file]).toString(), /\bzod\b/i, `${name}: ${file}`);
       }
@@ -142,6 +143,7 @@ async function editor(install: string) {
     const { bytes: rebuilt, ...graph } = await bundle(`${app}/editor.ts`, false);
     assert.deepEqual(bytes, rebuilt, "Metafile must describe the actual HTTP response");
     assert.deepEqual([...inputs].sort(), graph.inputs);
+    await verifySizeEditorInputs(profile, graph.inputs);
     return { ...measures(bytes), ...graph };
   } finally {
     await server.stop(true);
@@ -160,4 +162,5 @@ const bundles = {
 };
 const remotes = { slugify: digest(await Bun.file(slug).bytes()), titleCase: digest(await Bun.file(title).bytes()) };
 console.log(JSON.stringify({ installed, packed, bundles, editor: await editor(install), remotes }));
-if (profile === "release") assertStandaloneCoreBudget(bundles);
+for (const [name, { bytes }] of Object.entries(remotes)) assertPluginSize(name, bytes);
+if (profile === "candidate") assertStandaloneCoreBudget(bundles);

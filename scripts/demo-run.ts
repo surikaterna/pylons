@@ -33,7 +33,7 @@ try {
   await server.command({ op: "discover", tenant: "b" });
   await server.command({ op: "security", ready: true });
   console.log(
-    JSON.stringify({ browser: new URL("browser", fixture.origin).href, server: server.url, cliOrigin: fixture.origin, finiteGrantMilliseconds: 60000 }),
+    JSON.stringify({ browser: new URL("browser", fixture.origin).href, server: server.url, cliOrigin: fixture.origin, metadataReadMilliseconds: 60000 }),
   );
   if (process.argv.includes("--smoke")) {
     check(get(await server.command({ op: "validate", token: "a-alice", document: { title: "four" } }), "code") === 0, "smoke-A");
