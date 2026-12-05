@@ -18,15 +18,22 @@ export function bounded<T>(
   onTimeout?: () => void,
 ): Promise<Boundary<T>> {
   return new Promise((resolve) => {
-    if (cancellation?.cancelled) return resolve({ kind: "cancelled" });
     let early: Boundary<T> | undefined;
     // Latch during registration so even a late-returned handle is disposed before delivery.
     let finish = (result: Boundary<T>): void => {
       early ??= result;
     };
-    const timer = duration === undefined ? undefined : clock.schedule(duration, () => finish({ kind: "timeout" }));
+    let timer: Disposable | undefined;
+    let subscription: Disposable | undefined;
     const cancel = () => finish({ kind: "cancelled" });
-    const subscription = early ? undefined : cancellation?.onCancel(cancel);
+    try {
+      if (cancellation?.cancelled) return resolve({ kind: "cancelled" });
+      if (duration !== undefined) timer = clock.schedule(duration, () => finish({ kind: "timeout" }));
+      if (!early) subscription = cancellation?.onCancel(cancel);
+      if (!early && cancellation?.cancelled) cancel();
+    } catch {
+      finish({ kind: "failed" });
+    }
     finish = (result) => {
       finish = () => {};
       release(timer);
@@ -35,7 +42,6 @@ export function bounded<T>(
       resolve(result);
     };
     if (early) return finish(early);
-    if (cancellation?.cancelled) return cancel();
     try {
       work().then(
         (value) => finish({ kind: "value", value }),

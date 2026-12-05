@@ -32,8 +32,11 @@ export interface Bounds {
 }
 
 export interface HostCapability {
+  /** Copied at runtime construction. */
   readonly capability: Capability;
+  /** The provider and its invoke method are bound at runtime construction. */
   readonly provider: Provider;
+  /** Bound at construction. Synchronously read established state without changing routing or readiness. */
   isReady(): boolean;
 }
 

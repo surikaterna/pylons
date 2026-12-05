@@ -11,7 +11,7 @@ export interface InvocationGuard {
   readonly providerTimeout: number | undefined;
   ready(): boolean;
   admit(cancellation: Cancellation): Promise<boolean> | false;
-  provider(): Provider | undefined;
+  readonly provider: Provider | undefined;
 }
 
 export async function guardedInvoke(
@@ -44,19 +44,21 @@ async function invoke(
   const context = Object.freeze(hostContext === undefined ? { cancellation } : { cancellation, hostContext });
   const result = await bounded(
     () => {
-      // Scheduling and host readiness are callback boundaries; lookup only at entry.
-      const provider = guard.provider();
+      // Scheduling can run host code; validate the bound target at provider entry.
+      const ready = guard.ready();
       if (cancellation.cancelled) return Promise.resolve(failure("cancelled"));
-      return provider ? provider.invoke(input, context) : Promise.resolve(failure("unavailable"));
+      return ready && guard.provider ? guard.provider.invoke(input, context) : Promise.resolve(failure("unavailable"));
     },
     clock,
     guard.providerTimeout,
     cancellation,
     () => cancellation.cancel(),
   );
+  // Unsubscribing caller cancellation can also run host code.
+  cancellation.dispose();
   if (result.kind === "timeout") return failure("provider-failed");
   if (!guard.ready()) return failure("unavailable");
-  if (cancellation.cancelled) return failure("cancelled");
+  if (cancellation.cancelled || request.cancellation.cancelled) return failure("cancelled");
   if (result.kind !== "value") return failure("provider-failed");
   return result.value;
 }

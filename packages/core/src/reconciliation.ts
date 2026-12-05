@@ -1,4 +1,4 @@
-import type { Cancellation, ConfigReplacement } from "@pylons/contracts";
+import type { Cancellation, ConfigReplacement, JsonValue } from "@pylons/contracts";
 import { type Boundary, bounded } from "./boundary.js";
 import type { Candidate } from "./candidate.js";
 import { bindingKey } from "./compatibility.js";
@@ -52,8 +52,22 @@ export function sameExecutable(left: Selection, right: Selection): boolean {
   return approval(left) === approval(right) && canonical(left.definition) === canonical(right.definition);
 }
 
+function jsonArray(value: JsonValue): value is readonly JsonValue[] {
+  return Array.isArray(value);
+}
+
+function equalValues(left: JsonValue | undefined, right: JsonValue | undefined): boolean {
+  // Normalized configuration is bounded, immutable JSON; compare without losing signed zero to serialization.
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
+  if (jsonArray(left)) return jsonArray(right) && left.length === right.length && left.every((value, index) => equalValues(value, right[index]));
+  if (jsonArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && equalValues(left[key], right[key]));
+}
+
 export function sameValues(left: Selection, right: Selection): boolean {
-  return canonical(left.configuration.values) === canonical(right.configuration.values);
+  return equalValues(left.configuration.values, right.configuration.values);
 }
 
 export async function replaceConfiguration(

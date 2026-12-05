@@ -51,9 +51,9 @@ Open the printed `/browser` URL while `bun run demo` is running:
 Plugin cards foreground actual plugin IDs and states for **All tenants (A + B)** by
 default. The native Lifecycle tenants filter can select the form tenant alone.
 Expand a card for definition version, extension, generation ID, host and tenant labels,
-and desired/applied revisions (`not applied` when absent). All retained generation
-snapshots are listed, without claiming any row is current. Capability names come
-from matching runtime contribution metadata (previously observed labels are retained
+and desired/applied revisions (`not applied` when absent). Cards show selections in
+each displayed tenant's current plan; removed generations no longer have cards.
+Capability names come from matching runtime contribution metadata (previously observed labels are retained
 for that definition); unavailable metadata is explicitly labelled, not invented.
 Metadata declarations are not executable code or readiness. Demand loads code and
 activates scoped instances; blocked can also mean a real dependency block, not just
@@ -66,9 +66,9 @@ and restart the fixture from this worktree and use its printed origin. A
 closed fixture read window can report `unavailable`, with read-grant guidance.
 Known authorization, unavailability and catalog failures retain their original
 safe codes, alongside generic Core warnings.
-The timeline shows the last40 observed public lifecycle state/provider changes in
-capture order, with actual generation IDs. This is a UI window, not host history
-deletion or a current-selection claim. Host security is labelled host-provided.
+The separate host timeline shows the last 40 observed public lifecycle state/provider
+changes in capture order, including stops and provider withdrawals with actual generation IDs.
+This display window does not remove host history. Host security is labelled host-provided.
 
 The native labelled form selects tenant/session, title/reference and validates locally.
 Keyboard Tab/Home/End/Enter works at320/1280px; semantic

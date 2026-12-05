@@ -29,6 +29,21 @@ are forwarded. `denied` in a Core invocation result comes from the provider.
 Caller authentication and authorization belong to the host/service, not Core.
 `VerifiedContext` still binds plan and artifact admission; it is not a request credential.
 
+For ordinary and local-debug Core, runtime construction registers each host
+port with a copy of its capability tuple and the provider supplied at that
+time. Core captures the `isReady` and `invoke` methods at construction and
+calls them with their original host port and provider receivers. It does not
+freeze those host-owned objects or reread their registration properties.
+There is no API to replace a host registration in an existing runtime.
+
+`isReady()` must synchronously read already-established state. It must not
+change routing or any port's readiness (including another port's) while
+answering. Hosts can change readiness outside the query. Core rechecks that
+the same port is the unique ready target at provider entry and before accepting
+the result; two ports remain distinct even if they share a provider. These are
+samples, not atomic polls, and do not detect a loss and regain between checks.
+Use explicit revocation to fence admission and cancel in-flight work.
+
 ## Planner and eligibility semantics
 
 Nodes are selected extensions, or one declaration-only presence node for a selection
@@ -71,6 +86,12 @@ epoch and policy. A revocation inside loading, activating or ready observation p
 next loader call, factory call or provider publication, respectively, and stops stale state
 fanout. Observer/logging failures are isolated. Snapshots and
 diagnostics carry safe typed states/codes, not configs, input documents, raw errors or stacks.
+`snapshots()` describes current plan selections, including disabled, blocked, and
+restart-required selections, not installation history. During apply it keeps the
+prior coherent view. Once a selection is removed, its terminal state and any provider
+withdrawal remain observable as events, not as a retained snapshot. Revocation and
+shutdown still report terminal states for selected entries. Removing a selection
+does not release its process-wide code reservation.
 
 ## Refresh and limitations
 

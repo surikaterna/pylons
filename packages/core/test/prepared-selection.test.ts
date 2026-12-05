@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AdmissionDecision } from "@pylons/contracts";
+import type { AdmissionDecision, JsonValue } from "@pylons/contracts";
 import { capability, deferred, extension, harness, plan, request, signal } from "./fixtures.js";
 
 test.each(["throw", "timeout"])("failed preparation (%s) does not touch the working generation", async (failure) => {
@@ -47,7 +47,7 @@ test.each(["throw", "timeout"])("failed preparation (%s) does not touch the work
 
 test.each([false, true])("adding or enabling a sibling preserves unchanged applied config (enable: %s)", async (enable) => {
   const sibling = { id: "sibling", entries: [extension("sibling", [], [{ capabilityId: "sibling", contractVersion: "opaque" }])] };
-  const base = { id: "base", entries: [extension()], values: { ordered: [1, 2], nested: { a: 1, b: true } } };
+  const base = { id: "base", entries: [extension()], values: { ordered: [1, 2], nested: { a: 1, ["__proto__"]: null, b: true } } };
   const h = harness(plan(enable ? [base, { ...sibling, enabled: false }] : [base]), {
     async replace() {
       throw new Error("unchanged config must not be sent to a plugin");
@@ -56,13 +56,59 @@ test.each([false, true])("adding or enabling a sibling preserves unchanged appli
   expect((await h.runtime.refresh()).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   const initial = h.runtime.snapshots()[0]?.generation;
-  h.setPlan(plan([{ ...base, values: { nested: { b: true, a: 1 }, ordered: [1, 2] } }, sibling], "r2"));
+  h.setPlan(plan([{ ...base, values: { nested: { b: true, ["__proto__"]: null, a: 1 }, ordered: [1, 2] } }, sibling], "r2"));
   expect((await h.runtime.refresh()).success).toBe(true);
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { ...initial, desiredRevision: "r2", appliedRevision: "r1" } });
   expect(h.runtime.metadata().map((entry) => entry.pluginId)).toEqual(["base", "sibling"]);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 0, calls: 1 });
   await h.runtime.shutdown();
+});
+
+test.each<[string, JsonValue, JsonValue]>([
+  ["the sign of zero (-0 to +0)", { nested: [-0] }, { nested: [0] }],
+  ["the sign of zero (+0 to -0)", { nested: [0] }, { nested: [-0] }],
+  ["array order", { nested: [1, 2] }, { nested: [2, 1] }],
+  ["an own __proto__ value", { ["__proto__"]: 1 }, { ["__proto__"]: 2 }],
+  ["own key presence", { ["__proto__"]: null }, { other: null }],
+])("refresh applies a distinct revision when %s changes", async (_change, first, next) => {
+  const base = { id: "base", entries: [extension()] };
+  const replacements: string[] = [];
+  const h = harness(plan([{ ...base, values: first }]), {
+    async activate({ configuration, providers }) {
+      let values = configuration.values;
+      providers.register(capability, {
+        async invoke() {
+          return { success: true, data: values };
+        },
+      });
+      return {
+        success: true,
+        data: {
+          async cleanup() {
+            return { success: true, data: undefined };
+          },
+          async replaceConfiguration(candidate) {
+            values = candidate.values;
+            replacements.push(candidate.revision);
+            return { kind: "applied", appliedRevision: candidate.revision };
+          },
+        },
+      };
+    },
+  });
+  const { runtime } = h;
+  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.demand(capability, signal())).success).toBe(true);
+  expect(await runtime.invoke(capability, null, request())).toEqual({ success: true, data: first });
+  const initial = runtime.snapshots()[0]?.generation;
+  h.setPlan(plan([{ ...base, values: next }], "r2"));
+  expect((await runtime.refresh()).success).toBe(true);
+  expect(replacements).toEqual(["r2"]);
+  expect(runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { ...initial, desiredRevision: "r2", appliedRevision: "r2" } });
+  expect(await runtime.invoke(capability, null, request())).toEqual({ success: true, data: next });
+  expect(h.counts()).toMatchObject({ activations: 1, loads: 1 });
+  await runtime.shutdown();
 });
 
 test.each(["disabled", "denied"])("a previously %s selection publishes eligibility before demand with identical config", async (initial) => {

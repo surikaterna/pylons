@@ -1,9 +1,10 @@
 import type { Cancellation, Capability, InvocationContext, JsonValue } from "@pylons/contracts";
 import { Coordinator } from "./coordinator.js";
+import { Generation } from "./generation.js";
 import { guardedInvoke } from "./invocation.js";
 import { createObservation } from "./observation.js";
 import { RefreshController } from "./refresh.js";
-import type { Runtime, RuntimeOptions, RuntimeServices } from "./types.js";
+import type { HostCapability, Runtime, RuntimeOptions, RuntimeServices } from "./types.js";
 
 interface Refresh {
   refresh: Runtime["refresh"];
@@ -95,7 +96,18 @@ function snapshotOptions<T extends RuntimeServices>(options: T): T {
     bounds: Object.freeze({ ...options.bounds }),
     supportedContributionKinds: Object.freeze([...options.supportedContributionKinds]),
     securityStartupCapabilities: Object.freeze(options.securityStartupCapabilities.map((capability) => Object.freeze({ ...capability }))),
-    hostCapabilities: Object.freeze([...options.hostCapabilities]),
+    hostCapabilities: Object.freeze(options.hostCapabilities.map(registerHostCapability)),
+  });
+}
+
+function registerHostCapability(port: HostCapability): HostCapability {
+  const { capabilityId, contractVersion } = port.capability;
+  const provider = port.provider;
+  // Capture property lookups now, but keep the original receivers and query live state.
+  return Object.freeze({
+    capability: Object.freeze({ capabilityId, contractVersion }),
+    provider: Object.freeze({ invoke: provider.invoke.bind(provider) }),
+    isReady: port.isReady.bind(port),
   });
 }
 
@@ -131,23 +143,23 @@ async function demand(coordinator: Coordinator, capability: Capability, cancella
 async function invoke(
   coordinator: Coordinator,
   options: RuntimeServices,
-  capability: Capability,
+  { capabilityId, contractVersion }: Capability,
   input: JsonValue,
   context: InvocationContext,
   providerTimeout: number | undefined,
 ): ReturnType<Runtime["invoke"]> {
+  const capability: Capability = { capabilityId, contractVersion };
   const admission = coordinator.admission;
-  const generation = coordinator.resolve(capability);
+  const target = context.cancellation.cancelled ? undefined : coordinator.target(capability);
+  const generation = target?.owner instanceof Generation ? target.owner : undefined;
   const current = () => coordinator.admissionCurrent(admission);
+  // Host readiness is sampled, not atomic or observable between checks (including loss followed by regain).
+  const ready = () => !!target && current() && coordinator.securityReady() && !!coordinator.target(capability, target) && current();
   const result = await guardedInvoke(options.clock, input, context, {
     cancellations: generation ? [coordinator.lifetime, admission, generation.lifetime] : [coordinator.lifetime, admission],
-    ready: () => current() && coordinator.securityReady() && coordinator.providerReady(capability) && (!generation || generation.ready()) && current(),
-    admit: (cancellation) => current() && coordinator.admit(capability, cancellation),
-    provider: () => {
-      if (!current() || !coordinator.securityReady() || (generation && !generation.ready())) return undefined;
-      const provider = coordinator.provider(capability);
-      return current() ? provider : undefined;
-    },
+    ready,
+    admit: (cancellation) => !!target && current() && coordinator.admit(target, cancellation),
+    provider: target?.provider,
     providerTimeout,
   });
   return !result.success || current() ? result : { success: false, error: { code: "unavailable" } };

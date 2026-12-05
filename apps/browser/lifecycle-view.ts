@@ -20,10 +20,10 @@ export class LifecycleView {
     const heading = text("h3", `Tenant ${scopes.length === 2 ? "A + B" : scope.toUpperCase()} · browser host`);
     const note = text(
       "p",
-      "All retained generation snapshots for the displayed tenants are listed below. Rows are not a claim of current selection; metadata labels describe the matching definition, not readiness.",
+      "Cards show selections in the current plan for each displayed tenant. Metadata labels describe the matching definition, not readiness.",
     );
     target.replaceChildren(heading, note, ...rows);
-    if (rows.length === 0) target.append(text("p", "No lifecycle snapshots available yet."));
+    if (rows.length === 0) target.append(text("p", "No current selections for the displayed tenants."));
     this.diagnostics(host, scopes, target);
   }
 
@@ -47,7 +47,7 @@ export class LifecycleView {
     }
     target.append(
       text("h3", "Lifecycle timeline"),
-      text("p", "Last 40 observed events for displayed tenants, in capture order. This is a display window, not deletion of host history."),
+      text("p", "Last 40 host events for displayed tenants, in capture order, including stops and provider withdrawals."),
     );
     const events = view.events.filter((entry) => scopes.includes(entry.scope));
     const list = document.createElement("ol");

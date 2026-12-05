@@ -123,6 +123,37 @@ test("local frame stays discoverable and only waits for cancellation while provi
   expect(clock.pending).toBe(0);
 });
 
+test("local debug fixes host provider registration without caching readiness", async () => {
+  const { options } = frame();
+  const target = { capabilityId: "host", contractVersion: "opaque" };
+  let ready = false;
+  let reads = 0;
+  const runtime = createLocalDebugRuntime({
+    ...options,
+    hostCapabilities: [
+      {
+        capability: target,
+        get provider(): Provider {
+          const registered = ++reads === 1;
+          return {
+            async invoke() {
+              return { success: true, data: registered };
+            },
+          };
+        },
+        isReady: () => ready,
+      },
+    ],
+  });
+  expect(reads).toBe(1);
+  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.invoke(target, null, request())).success).toBe(false);
+  ready = true;
+  expect(await runtime.invoke(target, null, request())).toEqual({ success: true, data: true });
+  expect(reads).toBe(1);
+  await runtime.shutdown();
+});
+
 test("local artifact admission still times out and provider never starts", async () => {
   const { options, clock, state } = frame();
   const entered = deferred<void>();

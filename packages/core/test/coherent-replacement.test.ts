@@ -158,6 +158,10 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
   f.next.resolve(success ? { success: true, data: candidate("C", 3) } : { success: false, error: { code: "unavailable" } });
   expect((await refresh).success).toBe(success);
   await expectPublished(f, success ? "C" : "B", success ? 3 : 2);
+  const retired = prior[1]?.generation;
+  expect(
+    f.events.slice(eventCount).filter((event) => event.kind === "state-changed" && event.snapshot.generation.generationId === retired?.generationId),
+  ).toMatchObject([{ kind: "state-changed", snapshot: { state: "stopped", generation: { ...retired, desiredRevision: "B" } } }]);
   f.admission.resolve({ kind: "allow" });
   f.provider.resolve();
   expect((await heldDispatch).success).toBe(false);
@@ -261,15 +265,53 @@ test("shutdown from a retirement callback preempts publication and joins the sam
   expect(await refresh).toEqual({ success: false, error: { code: "closed" } });
   expect(cleanups).toBe(1);
   expect(f.replacements).toEqual([]);
+  expect(runtime.snapshots().map(({ generation }) => generation.definition.pluginId)).toEqual(["base"]);
   expect(events).toEqual(["stopped", "stopped"]);
   expect(f.clock.pending).toBe(0);
 });
 
+const fences: ("revoke" | "shutdown")[] = ["revoke", "shutdown"];
+test.each(fences)("reentrant %s from a removed generation's terminal event preserves fanout", async (action) => {
+  const f = replacementFixture();
+  const { runtime } = f;
+  expect(await runtime.refresh()).toEqual(cleanupSuccess);
+  expect(await runtime.demand(capability, signal())).toEqual(cleanupSuccess);
+  expect(await runtime.demand(removed, signal())).toEqual(cleanupSuccess);
+  const gone = runtime.snapshots()[1]?.generation.generationId;
+  if (!gone) throw new Error("Missing generation to remove");
+  const start = f.events.length;
+  const first: string[] = [];
+  const second: string[] = [];
+  let fence: ReturnType<typeof runtime.shutdown> | undefined;
+  runtime.onState(({ generation, state }) => {
+    if (generation.generationId !== gone) return;
+    first.push(state);
+    fence = runtime[action]();
+  });
+  runtime.onState(({ generation, state }) => {
+    if (generation.generationId === gone) second.push(state);
+  });
+  const refreshing = runtime.refresh();
+  await f.cleanupEntered.promise;
+  f.cleanup.resolve(cleanupSuccess);
+  expect((await refreshing).success).toBe(false);
+  expect(await fence).toEqual(cleanupSuccess);
+  expect(runtime.snapshots()).toMatchObject([{ state: action === "shutdown" ? "stopped" : "denied", generation: { definition: { pluginId: "base" } } }]);
+  expect(first).toEqual(["stopped"]);
+  expect(second).toEqual(first);
+  expect(
+    f.events.slice(start).flatMap<string | boolean>((event) => {
+      if (event.kind === "provider-changed" && event.generation.generationId === gone) return [event.ready];
+      if (event.kind === "state-changed" && event.snapshot.generation.generationId === gone) return [event.snapshot.state];
+      return [];
+    }),
+  ).toEqual([false, "stopped"]);
+  expect(await runtime.shutdown()).toEqual(cleanupSuccess);
+  expect(f.clock.pending).toBe(0);
+});
+
 async function expectPublished({ runtime }: ReturnType<typeof replacementFixture>, revision: string, value: number): Promise<void> {
-  expect(runtime.snapshots()).toMatchObject([
-    { state: "ready", generation: { desiredRevision: revision, appliedRevision: revision } },
-    { state: "stopped", generation: { desiredRevision: revision, appliedRevision: "A" } },
-  ]);
+  expect(runtime.snapshots()).toMatchObject([{ state: "ready", generation: { desiredRevision: revision, appliedRevision: revision } }]);
   expect(runtime.metadata().map((entry) => entry.pluginId)).toEqual(["base"]);
   expect((await runtime.startup()).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);

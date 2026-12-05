@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ConfigReplacement, PlanSource, ResolvedPlan, Result, RuntimeState, SourceFailure } from "@pylons/contracts";
+import type { ConfigReplacement, PlanSource, ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
 
 test("opaque revisions are not sorted; desired/applied follow actual supported config result", async () => {
@@ -76,16 +76,23 @@ test("offline and invalid snapshots leave the plan usable without a plan timer u
     expect(await h.runtime.refresh()).toEqual({ success: false, error: { code: "invalid-plan" } });
   }
   expect(h.clock.pending).toBe(0);
-  for (const [value, state] of [
-    [plan([{ id: "base", entries: [extension()], enabled: false }], "disable"), "disabled"],
-    [plan([], "remove"), "stopped"],
-  ] satisfies [ResolvedPlan, RuntimeState][]) {
+  for (const value of [plan([{ id: "base", entries: [extension()], enabled: false }], "disable"), plan([], "remove")]) {
+    const removing = value.inventory.installations.length === 0;
+    const before = h.runtime.snapshots()[0]?.generation;
+    const start = h.events.length;
     sourceResult = { success: true, data: value };
     expect((await h.runtime.refresh()).success).toBe(true);
     expect(h.runtime.metadata()).toHaveLength(0);
     expect((await h.runtime.demand(capability, signal())).success).toBe(false);
     expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-    expect(h.runtime.snapshots()[0]?.state).toBe(state);
+    if (removing) {
+      expect(h.runtime.snapshots()).toEqual([]);
+      expect(h.events.slice(start)).toMatchObject([
+        { kind: "state-changed", snapshot: { state: "stopped", generation: { ...before, desiredRevision: "remove" } } },
+      ]);
+    } else {
+      expect(h.runtime.snapshots()).toMatchObject([{ state: "disabled" }]);
+    }
   }
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
