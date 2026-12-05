@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
 import type { ActivationContext, PlanSource, ResourceOwnership, Result } from "@pylons/contracts";
-import type { InvocationAuthority } from "../src/types.js";
 import { capability, deferred, extension, flush, harness, plan, signal } from "./fixtures.js";
 
 const ok: Result<undefined, never> = { success: true, data: undefined };
@@ -17,8 +16,7 @@ function hostFixture() {
     grant,
   );
   const source = { marker: "fixture-host-source", read: async (): ReturnType<PlanSource["read"]> => ({ success: true, data: initial }) };
-  const authority = { marker: "fixture-host-authority", authorize: async (): ReturnType<InvocationAuthority["authorize"]> => ({ kind: "allow" }) };
-  return { initial, source, authority, markers: [grant, sibling, source.marker, authority.marker] };
+  return { initial, source, markers: [grant, sibling, source.marker] };
 }
 
 function expectOpaque(resources: ResourceOwnership, markers: readonly string[]): void {
@@ -30,7 +28,7 @@ function expectOpaque(resources: ResourceOwnership, markers: readonly string[]):
 }
 
 test("the activation resource port hides host state and joins owned cleanup", async () => {
-  const { initial, source, authority, markers } = hostFixture();
+  const { initial, source, markers } = hostFixture();
   const activated = deferred<ActivationContext>();
   const release = deferred<typeof ok>();
   let cleanups = 0;
@@ -49,7 +47,7 @@ test("the activation resource port hides host state and joins owned cleanup", as
         return { success: true, data: { cleanup: async () => ok } };
       },
     },
-    { source, authority },
+    { source },
   );
   expect(await runtime.refresh()).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);

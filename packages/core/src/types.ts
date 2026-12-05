@@ -31,16 +31,6 @@ export interface Bounds {
   readonly cleanup: number;
 }
 
-export interface AuthorizationRequest {
-  readonly verifiedContext: VerifiedContext;
-  readonly capability: Capability;
-  readonly invocation: InvocationContext;
-}
-
-export interface InvocationAuthority {
-  authorize(request: AuthorizationRequest): Promise<{ readonly kind: "allow" } | { readonly kind: "deny" }>;
-}
-
 export interface HostCapability {
   readonly capability: Capability;
   readonly provider: Provider;
@@ -65,7 +55,6 @@ export interface RuntimeOptions {
   readonly source: PlanSource;
   readonly loader: ArtifactLoader;
   readonly policy: AdmissionPolicy;
-  readonly authority: InvocationAuthority;
   readonly clock: Clock;
   readonly observer: RuntimeObserver;
   readonly diagnostics: DiagnosticSink;

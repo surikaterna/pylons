@@ -1,5 +1,5 @@
 import type { AdmissionPolicy, ArtifactLoader, DiagnosticSink, Installation, PluginDefinition, ResolvedPlan, RuntimeSnapshot } from "@pylons/contracts";
-import { createRuntime, createVersionOwnership, type InvocationAuthority } from "@pylons/core";
+import { createRuntime, createVersionOwnership } from "@pylons/core";
 import type { Finding } from "./diagnostics.js";
 import { localClock, localContext } from "./fixture-context.js";
 import { localPlan, localPolicy, localSource, parseCatalog } from "./local-plan.js";
@@ -24,7 +24,6 @@ function rejectedSelections(snapshots: readonly RuntimeSnapshot[], definitions: 
 }
 
 interface HostPorts {
-  readonly authority: InvocationAuthority;
   loader(diagnostics: DiagnosticSink): ArtifactLoader;
   didFind?(finding: Finding): void;
 }
@@ -54,7 +53,6 @@ export function createTitleHost(ports: HostPorts) {
     versionOwnership: createVersionOwnership(),
     observer: { observe() {} },
     diagnostics,
-    authority: ports.authority,
     loader: {
       load(request) {
         loadAttempts++;

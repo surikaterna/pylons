@@ -1,5 +1,4 @@
 import type { Cancellation, Clock, InvocationContext, VerifiedContext } from "@pylons/contracts";
-import type { InvocationAuthority } from "@pylons/core";
 
 export const localContext: VerifiedContext = {
   authorizationId: "local-editor-session",
@@ -21,31 +20,16 @@ function signalCancellation(signal: AbortSignal): Cancellation {
   };
 }
 
-// Local role switch demonstrates both checks, not an identity service.
+// The role is page-local; providers receive only cancellation.
 export function localSession(currentSubject: () => string) {
-  function invocation(signal?: AbortSignal): InvocationContext {
-    const subjectId = currentSubject();
+  const isEditor = () => currentSubject() === "local-editor";
+  function invocation(signal?: AbortSignal): InvocationContext | undefined {
+    if (!isEditor()) return undefined;
     return {
-      principal: { subjectId },
-      credential: { reference: localContext.authorizationId },
-      transaction: { id: crypto.randomUUID() },
       cancellation: signal ? signalCancellation(signal) : openCall,
     };
   }
-  function canRun(context: VerifiedContext, request: InvocationContext): boolean {
-    return (
-      matchesContext(context, localContext) &&
-      currentSubject() === "local-editor" &&
-      request.principal.subjectId === currentSubject() &&
-      request.credential.reference === context.authorizationId
-    );
-  }
-  const authority: InvocationAuthority = {
-    async authorize({ verifiedContext, invocation }) {
-      return { kind: canRun(verifiedContext, invocation) ? "allow" : "deny" };
-    },
-  };
-  return { invocation, canRun, authority };
+  return { invocation, isEditor };
 }
 
 export const localClock: Clock = {

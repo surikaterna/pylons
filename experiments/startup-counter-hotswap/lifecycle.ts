@@ -120,12 +120,6 @@ export function candidate(build: Stage) {
         return { kind: "allow" };
       },
     },
-    authority: {
-      async authorize({ invocation }) {
-        const fromFeed = invocation.principal.subjectId === "host-feed" && invocation.credential.reference === context.authorizationId;
-        return { kind: fromFeed ? "allow" : "deny" };
-      },
-    },
     clock: { now: Date.now, schedule: work.schedule },
     observer: { observe() {} },
     diagnostics: {

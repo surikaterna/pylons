@@ -1,4 +1,4 @@
-import type { ActivationContext } from "@pylons/contracts";
+import type { ActivationContext, InvocationContext } from "@pylons/contracts";
 import { LoggerFactory } from "slf";
 import { object, tenant } from "./domain.js";
 
@@ -11,9 +11,17 @@ export interface RemoteEvent {
   readonly desired: string;
   readonly applied: string;
   readonly resource?: string;
-  readonly subject?: string;
-  readonly transaction?: string;
-  readonly requestMatches?: boolean;
+  readonly traceId?: string;
+  readonly minimalContext?: boolean;
+}
+
+export function traceContext(cancellation: InvocationContext["cancellation"]): InvocationContext {
+  return { cancellation, hostContext: Object.freeze({ traceId: crypto.randomUUID() }) };
+}
+
+export function invocationTrace({ cancellation, hostContext, ...extra }: InvocationContext): Pick<RemoteEvent, "traceId" | "minimalContext"> {
+  const traceId = object(hostContext) && typeof hostContext.traceId === "string" ? hostContext.traceId : undefined;
+  return { ...(traceId === undefined ? {} : { traceId }), minimalContext: !!cancellation && Reflect.ownKeys(extra).length === 0 };
 }
 export function configTenant(context: ActivationContext) {
   const values = context.configuration.values;

@@ -97,9 +97,9 @@ test("activated private fixture stops accepting calls at its separately issued e
   try {
     const session = await activate(server.url.href, "cli", loader, () => time);
     try {
-      expect(await session.invoke(null, requestContext("valid"))).toEqual({ success: true, data: null });
+      expect(await session.invoke(null, requestContext())).toEqual({ success: true, data: null });
       time = Number(deadline);
-      await expect(session.invoke(null, requestContext("expired"))).rejects.toThrow("unavailable");
+      await expect(session.invoke(null, requestContext())).rejects.toThrow("unavailable");
       expect(session.counts().invocations).toBe(1);
     } finally {
       await session.stop();

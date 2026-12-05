@@ -1,3 +1,4 @@
+import { createEditorHost } from "./editor-host.js";
 import { EditorSession } from "./editor-session.js";
 import { localSession } from "./fixture-context.js";
 import type { PresentedAction } from "./title-actions.js";
@@ -53,8 +54,10 @@ async function showTitleActions() {
   if (!title || !role || !actions || !refresh || !revoke || !diagnostics || !status || !result) throw new Error("Missing editor markup");
   title.maxLength = titleAction.inputLimit;
   const list = actionList(actions, refresh, (action) => void editor.dispatch(action, title.value));
+  const session = localSession(() => role.value);
+  const note = (text: string) => noteDiagnostic(diagnostics, text);
   const editor = new EditorSession(
-    localSession(() => role.value),
+    session,
     {
       publish(discovered, message) {
         list(discovered);
@@ -63,16 +66,16 @@ async function showTitleActions() {
       result(text) {
         result.textContent = text;
       },
-      note(text) {
-        noteDiagnostic(diagnostics, text);
-      },
+      note,
       loads(attempts) {
         diagnostics.dataset.loadAttempts = String(attempts);
       },
     },
+    createEditorHost(location.origin, note),
   );
   refresh.addEventListener("click", () => void editor.refresh());
   revoke.addEventListener("click", () => editor.revoke());
+  role.addEventListener("change", () => editor.roleChanged());
   window.addEventListener("pagehide", ({ persisted }) => {
     if (!persisted) editor.close();
   });

@@ -23,3 +23,21 @@ withdrawal of an already applied plan through host policy and `runtime.revoke()`
 not by encoding a timer in plan JSON. Operation timeouts are separate. The HTTP
 source and [private showcase](demo.md) use the v3 wire and keep metadata read
 authority separate from applied plan lifetime.
+
+## Migrate invocation dispatch
+
+Remove `InvocationAuthority`, `AuthorizationRequest` and `options.authority`
+from ordinary and local-debug runtime setup. Move any real caller checks to the
+host/service boundary **before** demand can load code or invocation can enter a
+provider. Keep a request cancellation signal linked to host policy changes while
+dispatch or results are pending; a later restoration must not revive the old
+call. Keep `VerifiedContext`, artifact admission, startup readiness and
+explicit runtime revocation where they govern plan or instance lifetime.
+
+Keep `runtime.invoke(capability, input, { cancellation })` and
+`provider.invoke(input, context)`. Remove reads and writes of caller principal,
+credential and transaction fields. If the provider genuinely needs host-local
+request data, pass a narrow handle as `hostContext`; Core forwards it unchanged
+and shallow-freezes only the new envelope. Do not send bearer credentials or
+replace the removed fields with a generic identity object. A provider can still
+return `denied` for its own domain checks; Core does not synthesize caller denial.

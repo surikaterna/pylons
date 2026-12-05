@@ -61,7 +61,7 @@ test.each([false, true])("adding or enabling a sibling preserves unchanged appli
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { ...initial, desiredRevision: "r2", appliedRevision: "r1" } });
   expect(h.runtime.metadata().map((entry) => entry.pluginId)).toEqual(["base", "sibling"]);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 0, calls: 1, authorizations: 1 });
+  expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 0, calls: 1 });
   await h.runtime.shutdown();
 });
 
@@ -123,6 +123,6 @@ test("changed operator approval cannot reuse an executable even when values and 
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "restart-required", generation: { desiredRevision: "r2", appliedRevision: "r1" } });
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-  expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 1, calls: 0, authorizations: 0 });
+  expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 1, calls: 0 });
   await h.runtime.shutdown();
 });

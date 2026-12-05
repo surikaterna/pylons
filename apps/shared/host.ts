@@ -1,14 +1,17 @@
-import type { ArtifactLoader, Host, LifecycleEvent, Result } from "@pylons/contracts";
+import type { ArtifactLoader, Capability, Host, InvocationFailure, JsonValue, LifecycleEvent, Result } from "@pylons/contracts";
 import { createRuntime, createVersionOwnership, type Runtime } from "@pylons/core";
-import { authenticate, SecurityPolicy } from "./authority.js";
+import { authenticate, type Credential, SecurityPolicy } from "./authority.js";
 import type { Artifact } from "./definitions.js";
 import { diagnosticView } from "./diagnostic-view.js";
-import { DemoError, document, object, reference, security, type Tenant, tenants, validation, validResult } from "./domain.js";
+import { DemoError, document, object, reference, security, type Tenant, tenant, tenants, validation, validResult } from "./domain.js";
 import { HostClock, Signal } from "./lifetime.js";
 import { diagnostics, loggingReport } from "./logging.js";
 import { metadataPorts } from "./source.js";
 import { observedPorts, type SourceOutcome } from "./source-outcomes.js";
-import type { RemoteEvent } from "./trace-contract.js";
+import { type RemoteEvent, traceContext } from "./trace-contract.js";
+
+const denied: Result<JsonValue, InvocationFailure> = { success: false, error: { code: "denied" } };
+const validationDenied = { code: 2, error: "invocation-failed" };
 
 export class DemoHost {
   readonly clock = new HostClock();
@@ -76,7 +79,6 @@ export class DemoHost {
             : { kind: "deny", code: "unauthorized" };
         },
       },
-      authority: this.policy.forTenant(scope, ports.context.authorizationId),
       clock: this.clock,
       observer: { observe: (event) => this.observe(scope, event) },
       diagnostics,
@@ -121,19 +123,30 @@ export class DemoHost {
     const catalogResults = await Promise.all(runtime.metadata().map((entry) => catalog.read(entry, new Signal())));
     return { result, metadata: runtime.metadata(), catalog: catalogResults.map((entry) => entry.success) };
   }
-  async validate(token: unknown, input: unknown, baseOnly = false) {
+  async validate(token: unknown, input: unknown, baseOnly = false, routedTenant?: unknown) {
     const credential = authenticate(token);
     if (!credential || !document(input)) return { code: 2, error: "input-or-auth-failed" };
     if (!this.policy.ready || this.closing) return { code: 2, error: "security-not-ready" };
-    const runtime = this.scoped(credential.tenant);
-    const request = this.policy.request(credential);
-    const capabilities = credential.tenant === "b" && !baseOnly ? [reference, validation] : [validation];
-    for (const capability of capabilities) {
-      if (!(await runtime.demand(capability, request.cancellation)).success) return { code: 2, error: "demand-failed" };
-    }
-    const results = await Promise.all(capabilities.map((capability) => runtime.invoke(capability, input, this.policy.request(credential))));
-    if (results.some((result) => !result.success)) return { code: 2, error: "invocation-failed" };
-    return { code: results.every((result) => result.success && validResult(result.data)) ? 0 : 1 };
+    const scope = routedTenant === undefined ? credential.tenant : routedTenant;
+    if (!tenant(scope)) return { code: 2, error: "input-or-auth-failed" };
+    const capabilities = scope === "b" && !baseOnly ? [reference, validation] : [validation];
+    const runtime = this.scoped(scope);
+    // Both capabilities belong to one result; a completed branch must not retire its authorization early.
+    return this.policy.run<{ code: number; error?: string }>(scope, credential, capabilities, validationDenied, async ({ cancellation }) => {
+      for (const capability of capabilities) {
+        if (cancellation.cancelled) return validationDenied;
+        if (!(await runtime.demand(capability, cancellation)).success) return { code: 2, error: "demand-failed" };
+      }
+      if (cancellation.cancelled) return validationDenied;
+      const results = await Promise.all(capabilities.map((capability) => runtime.invoke(capability, input, traceContext(cancellation))));
+      if (results.some((result) => !result.success)) return validationDenied;
+      return { code: results.every((result) => result.success && validResult(result.data)) ? 0 : 1 };
+    });
+  }
+  private invoke(scope: Tenant, credential: Credential, capability: Capability, input: JsonValue) {
+    return this.policy.run(scope, credential, [capability], denied, ({ cancellation }) =>
+      this.scoped(scope).invoke(capability, input, traceContext(cancellation)),
+    );
   }
   onDiagnostics(listener: () => void): { dispose(): void } {
     this.changed.add(listener);
@@ -215,7 +228,7 @@ export class DemoHost {
       return this.scoped(scope).startup();
     }
     if (value.op === "pair") return this.pair(scope);
-    if (value.op === "validate") return this.validate(value.token, value.document, value.baseOnly === true);
+    if (value.op === "validate") return this.validate(value.token, value.document, value.baseOnly === true, value.tenant);
     if (value.op === "revoke" && (value.tenant === "a" || value.tenant === "b")) {
       this.policy.revoke(value.tenant);
       return this.scoped(value.tenant).revoke();
@@ -229,8 +242,9 @@ export class DemoHost {
     if (value.op === "invoke") {
       const credential = authenticate(value.token);
       if (!credential || !document(value.document)) return { error: "auth-failed" };
+      if (value.tenant !== undefined && !tenant(value.tenant)) return denied;
       const capability = value.capability === "reference" ? reference : validation;
-      return this.scoped(scope).invoke(capability, value.document, this.policy.request(credential));
+      return this.invoke(scope, credential, capability, value.document);
     }
     if (value.op === "shutdown") return this.shutdown();
     if (value.op === "diagnostics") return diagnosticView(this);

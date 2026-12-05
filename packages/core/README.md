@@ -5,17 +5,20 @@ Unpublished ESM and strict ES2022 declarations, version 0.0.0; no CJS promise.
 The only runtime package dependency is exact @pylons/contracts 0.0.0.
 
 `createRuntime` requires a verified authorization context, host-routed source, loader, admission
-policy, per-call authoritative authorization, clock, observer, diagnostics,
+policy, clock, observer, diagnostics,
 explicit operation bounds, supported contribution kinds, host providers, a shared
 `createVersionOwnership()` owner for its process/module cache, and
 security startup capability requirements. No permissive policy or clock default.
-Bind route selection and credentials in the host's source and authority closures.
+Bind route selection and credentials in the host or service before dispatch.
 The source must supply a coherent, deeply immutable v3 plan. Core does not parse
 wire input; it checks provenance against the verified authorization ID.
 
 `refresh`, `metadata`, `startup`, `demand`, guarded `invoke`, `snapshots` and
-`onState` do not expose raw provider handles. Activation does not receive
-request credentials; each invocation supplies its own context. Opaque versions
+`onState` do not expose raw provider handles. `invoke(capability, input, context)`
+passes a fresh shallow-frozen envelope with linked cancellation and optional
+opaque `hostContext` to `provider.invoke(input, context)`. Core does not authorize
+callers or fabricate `denied`; a provider may return it. Artifact admission and
+security startup readiness still gate dispatch. Opaque versions
 and revisions use equality, not semver ranges or lexical ordering.
 
 The last applied plan has no wall-clock expiry. A failed refresh is not a
@@ -34,7 +37,7 @@ lifetime when its frame retires or its role/grant is revoked. Cancellation close
 the runtime, discards pending invocation results, and cannot be undone by
 `refresh()`; recovery requires a new explicitly created frame. Only provider
 execution has no timer in this mode. Explicit `revoke()` also retires the fixed
-plan; it cannot reattach to that runtime. Admission, per-call authority, loading,
+plan; it cannot reattach to that runtime. Admission, loading,
 activation and cleanup remain bounded. There is no `PlanSource` in this entry:
 never use it to translate a wire plan or bypass source authority. Do not select
 it for ordinary runtimes.

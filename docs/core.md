@@ -4,28 +4,30 @@
 adoption. Core depends only on exact `@pylons/contracts` 0.0.0. For the later
 host-routed cutover, see [v2 migration](migration-v2.md) and [size evidence](size.md).
 
-## API and authority
+## API and dispatch
 
 `createRuntime(RuntimeOptions)` requires a verified authorization context,
-host and opaque host contract version, source, loader, admission policy, authoritative
-per-call authorization, clock, observer, diagnostic sink, explicit bounds for source,
+host and opaque host contract version, source, loader, admission policy,
+clock, observer, diagnostic sink, explicit bounds for source,
 policy, load, activation, invocation, replacement and cleanup, supported contribution
 kinds, security startup capabilities, externally ready host capabilities and a shared
 version owner (`createVersionOwnership`). Share one owner across all coordinators
 using a process/module cache; retain it after shutdown because code cannot be unloaded. Empty
-security requirements must be explicit, never a permissive default. Options and
-request identity/reference fields are detached; injected ports remain host-owned.
+security requirements must be explicit, never a permissive default. Options are
+snapshotted; injected ports remain host-owned.
 
 The returned runtime has `refresh`, metadata-only `metadata`, `startup`, `demand`,
 guarded `invoke`, `snapshots`, `onState`, `revoke`, and `shutdown`. Metadata contains admitted
 supported contributions, never private sideband. Call `refresh` before startup/demand.
 `invoke` does not secretly perform demand: callers explicitly demand then invoke.
-No provider handle is returned. Every invocation checks current generation, finite
-admission epoch, security providers, required readiness and admission, obtains an explicit
-authoritative per-call allow decision, and rechecks before invoking. Request principal,
-credential reference, transaction, cancellation and opaque hostContext are local to
-that call. Admission is not authentication or domain validation. Hosts supply verified
-context; plugins/source payloads cannot grant themselves permission.
+No provider handle is returned. Every invocation checks the current generation,
+admission epoch, security providers, required readiness and artifact admission.
+`invoke(capability, input, context)` calls `provider.invoke(input, context)` with
+a fresh, shallow-frozen envelope containing linked cancellation and optional
+opaque `hostContext`, forwarded unchanged by identity. No other caller fields
+are forwarded. `denied` in a Core invocation result comes from the provider.
+Caller authentication and authorization belong to the host/service, not Core.
+`VerifiedContext` still binds plan and artifact admission; it is not a request credential.
 
 ## Planner and eligibility semantics
 
@@ -117,15 +119,15 @@ precedence resolver, HTTP/MF adapter, logger vendor or UI was added.
 
 ### Request-local invocation deadline ownership — armada-44vqo
 
-Provider execution and per-call authorization have invocation-local boundaries. A deadline
+Ordinary provider execution has an invocation-local watchdog. Its deadline
 latches its outcome before synchronously cancelling that call's local context and releasing
 owned parent subscriptions/timers. Cooperative work therefore observes cancellation **before**
 the timeout result returns, without waiting for a later caller cancellation or runtime shutdown.
-Provider timeout remains `provider-failed`; authorization timeout remains `denied` and cannot
-enter a provider, even if cancellation callbacks synchronously settle work, cancel the caller,
-or shut down the runtime. Earlier caller/shutdown/revocation cancellation retains its existing
-outcome and readiness checks. Generic source/load/activation/replacement/cleanup boundaries
-and `CancellationSource.dispose` semantics are unchanged.
+Provider timeout remains `provider-failed` even if cancellation callbacks synchronously settle
+work, cancel the caller, or shut down the runtime. Artifact admission still uses the policy
+bound; a timeout there does not enter a provider. Earlier caller/shutdown/revocation cancellation
+retains its own outcome and readiness checks. Local-debug provider execution has no watchdog.
+Generic source/load/activation/replacement/cleanup boundaries are unchanged.
 
 Successful, typed-failure and rejected completed operations are not spuriously cancelled.
 Their local links are disposed only after actual settlement. Abandoned operations instead
@@ -137,7 +139,7 @@ running; late resolution/rejection is consumed without changing the latched publ
 publishing into a recovered generation. No forced termination or sandbox guarantee is added.
 
 Deterministic core regressions and the original public-API real-clock probe exercise timeout
-before external cancellation, authority hangs, reentry, isolation, late settlement and cleanup.
+before external cancellation, held artifact admission, reentry, isolation, late settlement and cleanup.
 The probe requires cooperative interval release before shutdown/caller controls and reports
 zero fallback cleanups on a passing run. It is a correction proof, **not** the .7 D01–D09 demo.
 The separate core PATCH changeset accompanies the existing initial MINOR; versions remain

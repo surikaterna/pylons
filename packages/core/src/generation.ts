@@ -150,11 +150,12 @@ export class Generation {
     return this.ready() ? this.providers.get(capability) : undefined;
   }
 
-  async allowed(replacement?: Selection): Promise<boolean> {
+  async allowed(replacement?: Selection, caller?: Cancellation): Promise<boolean> {
     const admission = replacement ? this.lifetime : this.#owner.admittingEpoch();
-    const current = () => this.#owner.current(this) && !this.closed && !admission?.cancelled && (!!replacement || this.#owner.admittingEpoch() === admission);
+    const current = () =>
+      !caller?.cancelled && this.#owner.current(this) && !this.closed && !admission?.cancelled && (!!replacement || this.#owner.admittingEpoch() === admission);
     if (!admission || !current()) return false;
-    const cancellation = new CancellationSource([this.lifetime, admission]);
+    const cancellation = new CancellationSource(caller ? [this.lifetime, admission, caller] : [this.lifetime, admission]);
     try {
       const decision = await evaluateSelection(replacement ?? this.selection, this.evaluate, this.#options, cancellation);
       if (decision.kind !== "value" || !current()) return false;

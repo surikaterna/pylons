@@ -111,8 +111,8 @@ test.each(["cleanup", "provider", "observer", "subscriber"])("reentrant revoke a
   expect(runtime.snapshots()).toEqual([denied]);
   expect(runtime.metadata()).toEqual([]);
   expectRequestsFenced(await runtime.demand(capability, signal()), await runtime.invoke(capability, null, request()));
-  expect(f.calls).toEqual({ reads: 2, policy: 8, cleanup: 1, invoke: 1, replace: 0 });
-  expect(f.counts()).toEqual({ loads: 1, activations: 1, cleanups: 0, calls: 0, authorizations: 1 });
+  expect(f.calls).toEqual({ reads: 2, policy: 7, cleanup: 1, invoke: 1, replace: 0 });
+  expect(f.counts()).toEqual({ loads: 1, activations: 1, cleanups: 0, calls: 0 });
   expectFeeds(f, ready, denied);
   await runtime.shutdown();
   expect(f.calls.cleanup).toBe(1);
@@ -258,7 +258,7 @@ test("revoking at the first provider announcement withdraws only the visible pro
   ]);
   expect(runtime.snapshots().map(({ state }) => state)).toEqual(["denied"]);
   expect(runtime.metadata()).toEqual([]);
-  expect(counts()).toEqual({ loads: 1, activations: 1, cleanups: 1, calls: 0, authorizations: 0 });
+  expect(counts()).toEqual({ loads: 1, activations: 1, cleanups: 1, calls: 0 });
   await runtime.shutdown();
   expect(counts().cleanups).toBe(1);
 });

@@ -13,11 +13,6 @@ const { approvals } = await composeCatalog("http://127.0.0.1:8080", { packages, 
 
 async function inspectTitles(documents: readonly unknown[], approved: readonly Approval[]) {
   const host = await openTitleHost(documents, approved, {
-    authority: {
-      async authorize() {
-        return { kind: "deny" };
-      },
-    },
     loader: () => ({
       async load() {
         return { success: false, error: { code: "denied" } };

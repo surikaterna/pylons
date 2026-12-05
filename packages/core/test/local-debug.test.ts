@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { ActivatedInstance, ActivationContext, InvocationContext, LifecycleEvent, Provider, RuntimeState } from "@pylons/contracts";
 import { createLocalDebugRuntime, type LocalDebugOptions } from "../src/local-debug.js";
 import { RuntimeConfigurationError } from "../src/runtime.js";
-import type { InvocationAuthority, Runtime } from "../src/types.js";
+import type { Runtime } from "../src/types.js";
 import { capability, deferred, flush, plan, request, signal, TestClock } from "./fixtures.js";
 import { providerActivation, TrackedSignal } from "./invocation-cancellation-fixtures.js";
 
@@ -20,7 +20,7 @@ function frame() {
   const completion = deferred<{ success: true; data: string }>();
   const entered = deferred<InvocationContext>();
   const events: LifecycleEvent[] = [];
-  const state = { policy: 0, loads: 0, reserves: 0, invocations: 0, authorized: true };
+  const state = { policy: 0, loads: 0, reserves: 0, invocations: 0 };
   const candidate = plan();
   const plugins = candidate.definitions.map((definition) => ({
     definition,
@@ -50,7 +50,7 @@ function frameOptions({
 }: {
   clock: RecordingClock;
   lifetime: TrackedSignal;
-  state: { policy: number; loads: number; reserves: number; authorized: boolean };
+  state: { policy: number; loads: number; reserves: number };
   context: LocalDebugOptions["context"];
   events: LifecycleEvent[];
   plugins: LocalDebugOptions["plan"]["plugins"];
@@ -79,7 +79,6 @@ function frameOptions({
         return { kind: "allow" };
       },
     },
-    authority: { authorize: async () => ({ kind: state.authorized ? "allow" : "deny" }) },
     loader: {
       async load() {
         state.loads++;
@@ -107,7 +106,6 @@ test("local frame stays discoverable and only waits for cancellation while provi
   expect(state.reserves).toBe(1);
   clock.advance(100_000);
   expect(context.cancellation.cancelled).toBe(false);
-  state.authorized = false;
   lifetime.cancel();
   expect((await invocation).success).toBe(false);
   expect(context.cancellation.cancelled).toBe(true);
@@ -117,7 +115,6 @@ test("local frame stays discoverable and only waits for cancellation while provi
   expect(lifetime.subscriptions).toBe(0);
   const eventsAfterClose = events.length;
   completion.resolve({ success: true, data: "not delivered" });
-  state.authorized = true;
   await flush();
   expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
   expect((await runtime.invoke(capability, "", request())).success).toBe(false);
@@ -126,24 +123,28 @@ test("local frame stays discoverable and only waits for cancellation while provi
   expect(clock.pending).toBe(0);
 });
 
-test("local authority still times out and provider never starts", async () => {
+test("local artifact admission still times out and provider never starts", async () => {
   const { options, clock, state } = frame();
-  const pending = deferred<InvocationContext>();
-  const authority: InvocationAuthority = {
-    authorize({ invocation }) {
-      pending.resolve(invocation);
-      return new Promise(() => {});
+  const entered = deferred<void>();
+  let hold = false;
+  const runtime = createLocalDebugRuntime({
+    ...options,
+    policy: {
+      evaluate(request) {
+        if (!hold) return options.policy.evaluate(request);
+        entered.resolve();
+        return new Promise(() => {});
+      },
     },
-  };
-  const runtime = createLocalDebugRuntime({ ...options, authority });
+  });
   expect((await runtime.refresh()).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
+  hold = true;
   const blocked = runtime.invoke(capability, "", request());
-  const context = await pending.promise;
+  await entered.promise;
   expect(clock.pending).toBe(1);
   clock.advance(options.bounds.policy);
-  expect(await blocked).toEqual({ success: false, error: { code: "denied" } });
-  expect(context.cancellation.cancelled).toBe(true);
+  expect(await blocked).toEqual({ success: false, error: { code: "unavailable" } });
   expect(state.invocations).toBe(0);
   await runtime.shutdown();
 });

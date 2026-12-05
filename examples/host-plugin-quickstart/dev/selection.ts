@@ -1,6 +1,6 @@
 import type { InvocationContext } from "@pylons/contracts";
 import type { Runtime } from "@pylons/core";
-import { localContext, type localSession } from "../fixture-context.js";
+import type { localSession } from "../fixture-context.js";
 import type { Approval } from "../operator-catalog.js";
 import { isTitleInput, sameCapability } from "../title-contract.js";
 import { devBinding, type Invocation } from "./bridge.js";
@@ -179,7 +179,7 @@ function runtimeFor(find: Lookup, session: Session, signal: AbortSignal): Pick<R
     },
     async invoke(provider, title, context) {
       signal.throwIfAborted();
-      if (!isTitleInput(title) || !session.canRun(localContext, context)) return unavailable;
+      if (!isTitleInput(title) || !session.isEditor() || context.cancellation.cancelled) return unavailable;
       return find(provider)?.invoke(title, context) ?? unavailable;
     },
   };
@@ -191,7 +191,7 @@ function slotBuilds(slots: readonly Slot[]) {
 
 export function selections(peer: Peer, data: SlotData, slots: readonly Slot[], session: Session, note: Note) {
   const lifetime = new AbortController();
-  const authorized = () => !lifetime.signal.aborted && session.canRun(localContext, session.invocation());
+  const authorized = () => !lifetime.signal.aborted && session.isEditor();
   const entries = slots.map((slot) => ({ slot, selection: new SlotSelection(peer, data, slot, authorized, note, (cause) => feed.resync(cause)) }));
   const find: Lookup = (provider) => entries.find(({ slot }) => sameCapability(slot.provider, provider))?.selection;
   const revoke = (reason: DevStop) => Promise.all(entries.map(({ selection }) => selection.revoke(reason)));

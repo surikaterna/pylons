@@ -1,6 +1,6 @@
-import { dispatchTitle } from "./dispatch.js";
-import { createEditorHost } from "./editor-host.js";
-import { localContext, type localSession } from "./fixture-context.js";
+import { denied, dispatchTitle } from "./dispatch.js";
+import type { createEditorHost } from "./editor-host.js";
+import type { localSession } from "./fixture-context.js";
 import { type PresentedAction, sameAction, type TitleAction } from "./title-actions.js";
 
 type Dispatch = Awaited<ReturnType<typeof dispatchTitle>>;
@@ -13,7 +13,6 @@ interface View {
 }
 
 const unavailable = "Could not refresh the title catalog. Use Refresh title actions to try again.";
-const denied: Dispatch = { ok: false, phase: "authorization", code: "denied" };
 
 function showResult(view: View, action: TitleAction, outcome: Dispatch) {
   const { id, definition, provider } = action;
@@ -26,24 +25,22 @@ function showResult(view: View, action: TitleAction, outcome: Dispatch) {
 }
 
 export class EditorSession {
-  private readonly host: ReturnType<typeof createEditorHost>;
   private actions: readonly PresentedAction[] = [];
-  private pending: AbortController | undefined;
+  private pending: { controller: AbortController; action?: PresentedAction } | undefined;
   private closed = false;
 
   constructor(
     private readonly session: ReturnType<typeof localSession>,
     private readonly view: View,
-  ) {
-    this.host = createEditorHost(location.origin, session, view.note);
-  }
+    private readonly host: ReturnType<typeof createEditorHost>,
+  ) {}
 
-  private async operate(run: (signal: AbortSignal) => Promise<void>) {
+  private async operate(run: (signal: AbortSignal) => Promise<void>, action?: PresentedAction) {
     if (this.pending || this.closed) return;
-    const operation = new AbortController();
+    const operation = { controller: new AbortController(), ...(action && { action }) };
     this.pending = operation;
     try {
-      await run(operation.signal);
+      await run(operation.controller.signal);
     } finally {
       if (this.pending === operation) {
         this.pending = undefined;
@@ -58,7 +55,7 @@ export class EditorSession {
       const view = this.view;
       const invocation = session.invocation(signal);
       view.result("");
-      if (!session.canRun(localContext, invocation)) return showResult(view, selected, denied);
+      if (!invocation || !session.isEditor()) return showResult(view, selected, denied);
       if (!this.actions.includes(selected)) {
         view.result("Action unavailable: the selected title action changed or is no longer approved. Choose an action again from the refreshed menu.");
         return;
@@ -69,7 +66,14 @@ export class EditorSession {
       } catch {
         if (!signal.aborted) view.result("The title action could not complete.");
       }
-    });
+    }, selected);
+  }
+
+  roleChanged() {
+    const call = this.pending;
+    if (!call?.action || this.session.isEditor() || call.controller.signal.aborted) return;
+    call.controller.abort();
+    showResult(this.view, call.action, denied);
   }
 
   refresh() {
@@ -108,6 +112,6 @@ export class EditorSession {
   private cancelOperation() {
     const operation = this.pending;
     this.pending = undefined;
-    operation?.abort();
+    operation?.controller.abort();
   }
 }

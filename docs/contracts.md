@@ -92,10 +92,10 @@ extension and binding, without wire validity. Any time policy is host-owned.
 
 `PluginFactory.activate` asynchronously receives runtime-local `Generation`, host, immutable
 config, neutral cancellation, ProviderRegistrar and ResourceOwnership. No principal,
-credential or transaction is in activation. Providers receive JSON input and narrow
-principal/credential-reference/transaction/cancellation plus optional opaque hostContext
-**per invocation**. References are not raw secrets and plugins must not retain request
-identity. The host authorizes each invocation independently of metadata/admission.
+credential or transaction is in activation. Providers receive JSON input,
+cancellation and optional opaque `hostContext` **per invocation**. Core does not
+interpret or clone the handle. Hosts authorize callers independently of metadata
+and artifact admission. Do not pass credentials or caller identity through the handle.
 
 Partial initialization must hand acquired resources to ResourceOwnership immediately.
 OwnedResource and ActivatedInstance cleanup are async typed results; the future host
@@ -153,7 +153,7 @@ hosts `["server", "browser", "cli"]`, artifactKey `validation-code`, host contra
 carry metadata first, with no code execution. Operator bindings choose independent
 artifact versions/locators/integrity/loaderId; MF expose/manifest details remain in
 the future adapter. One reusable factory must activate separately for tenant A/B
-with separate config/generation and request-local authority. Same logical extension
+with separate config/generation and request-local context. Same logical extension
 does not require one universal physical bundle. .3 must prove actual server/browser/CLI
 HTTP execution and logging; these seam fakes/local tarballs are not that proof.
 

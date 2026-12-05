@@ -41,7 +41,7 @@ function activation(b: ReturnType<typeof barriers>): NonNullable<Hooks["activate
     const instance = ++instances;
     ctx.providers.register(capability, {
       async invoke(_input, context) {
-        if (context.principal.subjectId === "hold") {
+        if (context.hostContext === "hold") {
           b.invokeEntered.resolve();
           await b.invocation.promise;
         }

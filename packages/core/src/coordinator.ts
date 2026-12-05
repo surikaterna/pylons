@@ -159,7 +159,7 @@ export class Coordinator implements GenerationOwner {
     return this.#admitting() && this.options.securityStartupCapabilities.every((capability) => this.providerReady(capability));
   }
 
-  async admit(capability: Capability): Promise<boolean> {
+  async admit(capability: Capability, cancellation: Cancellation): Promise<boolean> {
     const admission = this.admission;
     if (!this.securityReady() || !this.providerReady(capability)) return false;
     const pending = [this.resolve(capability), ...this.options.securityStartupCapabilities.map((value) => this.resolve(value))];
@@ -168,7 +168,8 @@ export class Coordinator implements GenerationOwner {
       const generation = pending.pop();
       if (!generation || seen.has(generation)) continue;
       seen.add(generation);
-      if (!(await generation.allowed()) || !this.admissionCurrent(admission) || !generation.ready()) return false;
+      if (!(await generation.allowed(undefined, cancellation)) || cancellation.cancelled || !this.admissionCurrent(admission) || !generation.ready())
+        return false;
       pending.push(...(this.#graph.dependencies.get(generation.selection.id) ?? []).map((id) => this.generations.get(id)));
     }
     return this.securityReady() && this.providerReady(capability) && this.admissionCurrent(admission);

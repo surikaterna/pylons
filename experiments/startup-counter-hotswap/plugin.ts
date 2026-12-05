@@ -31,12 +31,7 @@ async function dispatch(request: Command): Promise<Reply> {
     if (!(await generation.runtime.shutdown()).success) throw new Error("retirement cleanup failed; restart the session");
     return { kind: "retired", epoch, digest };
   }
-  const result = await generation.runtime.invoke(counterCapability, request.count, {
-    principal: { subjectId: "host-feed" },
-    credential: { reference: "trusted-local-counter" },
-    transaction: { id: `event-${request.event}` },
-    cancellation,
-  });
+  const result = await generation.runtime.invoke(counterCapability, request.count, { cancellation });
   if (!result.success || typeof result.data !== "number") return { kind: "rejected", epoch, digest, reason: "counter invocation failed" };
   return { kind: "counted", epoch, digest, event: request.event, count: result.data };
 }

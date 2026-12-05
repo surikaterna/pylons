@@ -39,16 +39,13 @@ test("plugin lifecycle ports hide host state without changing registration or ca
   cancellation.onCancel(() => {
     notifications++;
   });
-  expect(
-    await runtime.invoke(capability, null, {
-      principal: { subjectId: "test-subject" },
-      credential: { reference: "test-credential" },
-      transaction: { id: "test-transaction" },
-      cancellation: signal(),
-    }),
-  ).toEqual({ success: true, data: null });
+  const call = { cancellation: signal() };
+  expect(await runtime.invoke(capability, null, call)).toEqual({ success: true, data: null });
   const context = await invocation.promise;
   expect(Object.isFrozen(context)).toBe(true);
+  expect(context).not.toBe(call);
+  expect(context.cancellation).not.toBe(call.cancellation);
+  expect(Reflect.ownKeys(context)).toEqual(["cancellation"]);
   expectCancellationOpaque(context.cancellation);
   expect(await runtime.shutdown()).toEqual(ok);
   expect(cancellation.cancelled).toBe(true);

@@ -3,6 +3,7 @@ import type {
   ActivationContext,
   ActivationFailure,
   AdmissionDecision,
+  Cancellation,
   Capability,
   Clock,
   ConfigReplacement,
@@ -136,8 +137,8 @@ function binding(entry: Extension, locator = "https://fixture.invalid/artifact")
   };
 }
 
-export function request(subject = "alice", cancellation = signal()): InvocationContext {
-  return { principal: { subjectId: subject }, credential: { reference: `${subject}-credential` }, transaction: { id: `${subject}-transaction` }, cancellation };
+export function request(label = "default", cancellation: Cancellation = signal()): InvocationContext {
+  return { hostContext: label, cancellation };
 }
 
 export interface Hooks {
@@ -148,7 +149,7 @@ export interface Hooks {
 
 export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<RuntimeOptions> = {}) {
   const clock = new TestClock();
-  const state = { candidate: initial, loads: 0, activations: 0, cleanups: 0, calls: 0, authorizations: 0, authorized: true };
+  const state = { candidate: initial, loads: 0, activations: 0, cleanups: 0, calls: 0 };
   const events: LifecycleEvent[] = [];
   const diagnostics: Diagnostic[] = [];
   const factory = fixtureFactory(initial, hooks, state);
@@ -166,10 +167,7 @@ export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<
     setPlan: (value: ResolvedPlan) => {
       state.candidate = value;
     },
-    deny: () => {
-      state.authorized = false;
-    },
-    counts: () => ({ loads: state.loads, activations: state.activations, cleanups: state.cleanups, calls: state.calls, authorizations: state.authorizations }),
+    counts: () => ({ loads: state.loads, activations: state.activations, cleanups: state.cleanups, calls: state.calls }),
   };
 }
 
@@ -179,8 +177,6 @@ interface FixtureState {
   activations: number;
   cleanups: number;
   calls: number;
-  authorizations: number;
-  authorized: boolean;
 }
 
 function fixtureFactory(initial: ResolvedPlan, hooks: Hooks, state: FixtureState): PluginFactory {
@@ -197,9 +193,7 @@ function fixtureFactory(initial: ResolvedPlan, hooks: Hooks, state: FixtureState
               data: {
                 input,
                 values: context.configuration.values,
-                subject: invocation.principal.subjectId,
-                credential: invocation.credential.reference,
-                transaction: invocation.transaction.id,
+                label: typeof invocation.hostContext === "string" ? invocation.hostContext : null,
               },
             };
           },
@@ -241,12 +235,6 @@ function fixtureOptions(
       },
     },
     policy: { evaluate: () => (hooks.policy ? hooks.policy() : Promise.resolve({ kind: "allow" })) },
-    authority: {
-      async authorize() {
-        state.authorizations++;
-        return state.authorized ? { kind: "allow" } : { kind: "deny" };
-      },
-    },
     clock,
     observer: {
       observe: (event) => {

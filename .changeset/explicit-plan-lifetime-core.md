@@ -7,5 +7,8 @@ applied plan on source or preparation failure, and fence admission while applyin
 an accepted replacement. Hosts can call `runtime.revoke()` to fence admission and
 cancel work synchronously, then await bounded cleanup. After revocation, only an
 explicit host refresh with a newly authorized source read can recover ordinary
-admission; a revoked local-debug frame cannot be refreshed. Operation timeouts
-and per-use authorization remain.
+admission; a revoked local-debug frame cannot be refreshed. Remove
+`InvocationAuthority`, `AuthorizationRequest` and `options.authority` from both
+runtime entries. Caller authorization belongs at the host/service boundary;
+artifact admission and security startup readiness still gate dispatch. Ordinary
+provider execution remains bounded.

@@ -11,7 +11,9 @@ assert(parsed.success);
 const allowed={success:true,data:undefined};
 const unavailable={success:false,error:{code:"unavailable"}};
 const cancellation={cancelled:false,onCancel(){return {dispose(){}}}};
-const request={principal:{subjectId:"alice"},credential:{reference:"fixture-credential"},transaction:{id:"call"},cancellation};
+const handle={opaque:true};
+const request={cancellation,hostContext:handle,extra:"not-forwarded"};
+const envelopes=new Set();
 let loads=0, calls=0, cleanups=0, offline=false, permit=true, now=0;
 const started=Promise.withResolvers();
 const delivery=Promise.withResolvers();
@@ -22,6 +24,10 @@ const runtime=createRuntime({
     loads++;
     return {success:true,data:{async activate(context){
       assert(context.providers.register(capability,{async invoke(input,request){
+        assert(Object.isFrozen(request) && request.cancellation!==cancellation && request.hostContext===handle);
+        assert(Reflect.ownKeys(request).join(",")==="cancellation,hostContext" && !envelopes.has(request));
+        envelopes.add(request);
+        if(!permit) return {success:false,error:{code:"denied"}};
         calls++;
         if(input==="hold") { started.resolve(request.cancellation); return delivery.promise; }
         return {success:true,data:"executed"};
@@ -29,8 +35,7 @@ const runtime=createRuntime({
       return {success:true,data:{async cleanup(){cleanups++;return allowed}}};
     }}};
   }},
-  policy:{async evaluate(request){assert(!("validity" in request));return {kind:"allow"}}},
-  authority:{async authorize({verifiedContext,invocation}){return {kind:permit && verifiedContext.authorizationId==="verified" && invocation.credential.reference==="fixture-credential" ? "allow" : "deny"}}},
+  policy:{async evaluate(request){assert(!("validity" in request) && request.context.authorizationId==="verified");return {kind:"allow"}}},
   clock:{now:()=>now,schedule(delay,callback){const timer=setTimeout(callback,delay);return {dispose(){clearTimeout(timer)}}}},
   observer:{observe(){}},diagnostics:{write(){}},bounds:{source:100,policy:100,load:100,activation:100,invocation:100,replacement:100,cleanup:100},
   supportedContributionKinds:[],securityStartupCapabilities:[],hostCapabilities:[],versionOwnership:createVersionOwnership(),
@@ -41,7 +46,7 @@ offline=true;now=120_000;
 assert(!(await runtime.refresh()).success);
 assert((await runtime.invoke(capability,null,request)).data==="executed");
 permit=false;
-assert((await runtime.invoke(capability,null,request)).error?.code==="denied" && calls===1);
+assert((await runtime.invoke(capability,null,request)).error?.code==="denied" && envelopes.size===2 && calls===1);
 permit=true;
 const pending=runtime.invoke(capability,"hold",request);
 const active=await Promise.race([started.promise,pending.then(()=>null)]);
@@ -52,20 +57,25 @@ delivery.resolve({success:true,data:"too late"});
 assert(!(await pending).success && (await revoked).success && cleanups===1);
 assert(!(await runtime.invoke(capability,null,request)).success && calls===2 && loads===1);
 assert((await runtime.shutdown()).success && cleanups===1);
-console.log("Packed Core: v3 installation, offline execution, per-call denial and explicit revocation during invocation passed.");
+console.log("Packed Core: v3 installation, offline execution, minimal dispatch, provider denial and explicit revocation passed.");
 `;
 
-export const coreTypeConsumer = `import {createRuntime,type RuntimeOptions,type InvocationAuthority} from "@pylons/core";
-import type {InvocationContext} from "@pylons/contracts";
-const authority:InvocationAuthority={async authorize(request){const context:InvocationContext=request.invocation;return context.principal.subjectId ? {kind:"allow"} : {kind:"deny"}}};
+export const coreTypeConsumer = `import {createRuntime,type RuntimeOptions} from "@pylons/core";
+// @ts-expect-error caller authority is not a Core port
+import type { InvocationAuthority } from "@pylons/core";
+// @ts-expect-error authorization requests are not a Core contract
+import type { AuthorizationRequest } from "@pylons/core";
+import type {Cancellation, InvocationContext} from "@pylons/contracts";
 declare const options:RuntimeOptions;
-const runtime=createRuntime({...options,authority});
+declare const cancellation:Cancellation;
+const context:InvocationContext={cancellation};
+const runtime=createRuntime(options);
 const revoked: ReturnType<typeof runtime.shutdown> = runtime.revoke();
-// @ts-expect-error authoritative per-call decision is required
-const unsafeAuthority:InvocationAuthority={};
+// @ts-expect-error caller authority is not a runtime option
+createRuntime({...options,authority:{}});
 // @ts-expect-error raw provider handles are not public
 runtime.provider;
-export {runtime,revoked,unsafeAuthority};
+export {runtime,revoked,context};
 `;
 
 export const coreLocalRuntimeConsumer = `import {createVersionOwnership} from "@pylons/core";
@@ -79,7 +89,6 @@ const runtime=createLocalDebugRuntime({
   context:{authorizationId:"verified"},host:"cli",hostContractVersion:"v",
   loader:{async load(){throw new Error("unexpected load")}},
   policy:{async evaluate(request){assert(!("validity" in request));return {kind:"allow"}}},
-  authority:{async authorize(){return {kind:"deny"}}},
   clock:{now(){throw new Error("unexpected wall-clock check")},schedule(delay){assert(delay===101);return {dispose(){}}}},
   observer:{observe(){}},diagnostics:{write(){}},
   bounds:{policy:101,load:102,activation:103,replacement:104,cleanup:105},supportedContributionKinds:[],
@@ -100,6 +109,8 @@ declare const wire:ResolvedPlan;
 declare const ordinary:RuntimeOptions;
 const plan:LocalFramePlan=options.plan;
 const runtime:Runtime=createLocalDebugRuntime({...options,plan});
+// @ts-expect-error caller authority is not a local debug option
+createLocalDebugRuntime({...options,authority:{}});
 // @ts-expect-error a wire plan cannot be promoted to a local frame
 createLocalDebugRuntime({...options,plan:wire});
 // @ts-expect-error source-backed options cannot become a debug frame
