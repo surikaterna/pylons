@@ -12,7 +12,7 @@ export const stateExplanation: Readonly<Record<RuntimeState, string>> = {
   activating: "The scoped instance is initializing; it is not ready yet.",
   ready: "The scoped instance is ready. Each invocation still requires authorization.",
   failed: "This generation failed. Only the public failure code is shown, when available.",
-  stopped: "This generation has stopped; it may be retained in snapshot history.",
+  stopped: "This generation has stopped and is not ready to run.",
   "declaration-only": "Metadata declarations are available without an executable extension.",
   "restart-required": "Configuration changed but this instance needs a restart to apply it.",
 };

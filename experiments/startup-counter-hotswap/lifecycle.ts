@@ -1,14 +1,13 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
-import type { ArtifactLoader, Cancellation, PluginFactory } from "@pylons/contracts";
+import type { ArtifactBinding, ArtifactLoader, Cancellation, Extension, PluginFactory, ResolvedPlan } from "@pylons/contracts";
 import { parseResolvedPlan } from "@pylons/contracts";
 import { createRuntime, createVersionOwnership } from "@pylons/core";
 import { type Command, counterCapability } from "./protocol.ts";
 
 type Stage = Extract<Command, { kind: "stage" }>;
-const scope = { hostId: "local-server", tenantId: "counter-dev" };
-const context = { scope, authorizationId: "trusted-local-counter" };
+const context = { authorizationId: "trusted-local-counter" };
 const versionOwnership = createVersionOwnership();
 const bounds = { source: 2000, policy: 2000, load: 2000, activation: 2000, invocation: 35_000, replacement: 2000, cleanup: 2000 };
 export const cancellation: Cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
@@ -17,7 +16,7 @@ function planFor(build: Stage, locator: string) {
   // The shared version owner forbids changing evaluated bytes under a previously used definition identity.
   const definition = { pluginId: `counter-${build.digest}`, definitionVersion: build.digest };
   const revision = `local-save-${build.epoch}`;
-  const extension = {
+  const extension: Extension = {
     id: "counter",
     artifactKey: "counter",
     hosts: ["server"],
@@ -26,7 +25,7 @@ function planFor(build: Stage, locator: string) {
     dependencies: [],
     activation: { kind: "startup" },
   };
-  const binding = {
+  const binding: ArtifactBinding = {
     extensionId: extension.id,
     artifactKey: extension.artifactKey,
     artifactVersion: build.digest,
@@ -34,20 +33,17 @@ function planFor(build: Stage, locator: string) {
     loaderId: "local-counter-build",
     integrity: { algorithm: "sha256", digest: build.digest },
   };
-  const expires = Date.now() + 60 * 60 * 1000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 1,
+    schemaVersion: 3,
     inventory: {
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 3,
       revision,
-      validity: { freshUntil: expires, authorizedUntil: expires },
       installations: [{ definition, enabled: true, selectedExtensions: [extension.id], operatorBindings: [binding] }],
     },
     definitions: [{ schemaVersion: 1, identity: { ...definition, name: "Startup counter" }, contributions: [], extensions: [extension], dependencies: [] }],
-    configs: [{ schemaVersion: 1, scope, revision, definition, values: {} }],
+    configs: [{ schemaVersion: 2, revision, definition, values: {} }],
     provenance: { sourceId: "local-save", revision, authorizationId: context.authorizationId },
-  });
+  } satisfies ResolvedPlan);
   if (!parsed.success) throw new Error("invalid local plan");
   return parsed.data;
 }
@@ -122,12 +118,6 @@ export function candidate(build: Stage) {
       async evaluate(request) {
         if (request.host !== "server" || request.binding?.locator !== locator) return { kind: "deny", code: "untrusted" };
         return { kind: "allow" };
-      },
-    },
-    authority: {
-      async authorize({ invocation }) {
-        const fromFeed = invocation.principal.subjectId === "host-feed" && invocation.credential.reference === context.authorizationId;
-        return { kind: fromFeed ? "allow" : "deny" };
       },
     },
     clock: { now: Date.now, schedule: work.schedule },

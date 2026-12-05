@@ -51,9 +51,9 @@ export async function demandAndReuse(client: Client, fixture: Fixture): Promise<
     "D02-D03-scoped-singleflight",
   );
   const calls = events(report).filter((event) => event.kind === "invocation");
-  check(calls.length > 8 && calls.every((event) => event.requestMatches === true), "D04-request-local-credentials");
-  check(new Set(calls.map((event) => event.transaction)).size === calls.length, "D04-request-local-transactions");
-  check(calls.some((event) => event.subject === "a-bob") && calls.some((event) => event.subject === "b-bob"), "D04-user-change");
+  check(calls.length > 8 && calls.every((event) => event.minimalContext === true && typeof event.traceId === "string"), "D04-caller-neutral-context");
+  check(new Set(calls.map((event) => event.traceId)).size === calls.length, "D04-request-local-traces");
+  check(!JSON.stringify(report).match(/[ab][:-](alice|bob)/), "D04-no-caller-credential-in-trace");
   check(fixture.trace.filter((entry) => entry.path.startsWith("artifacts/")).length === 2, "D02-cold-exact-downloads");
   const wrong = await client.command({ op: "invoke", tenant: "a", token: "b-alice", document: { title: "long enough" } });
   check(get(get(wrong, "error"), "code") === "denied", "D05-guarded-wrong-tenant");
@@ -71,7 +71,7 @@ function requiredReady(report: unknown, plugin: string, state: string): number {
     return (
       get(event, "kind") === "state-changed" &&
       get(snapshot, "state") === state &&
-      get(get(generation, "scope"), "tenantId") === "b" &&
+      get(record, "scope") === "b" &&
       get(get(generation, "definition"), "pluginId") === plugin
     );
   });

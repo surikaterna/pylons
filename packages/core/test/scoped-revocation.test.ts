@@ -3,6 +3,7 @@ import type {
   ActivatedInstance,
   ActivationContext,
   ActivationFailure,
+  AdmissionDecision,
   InvocationContext,
   PlanSource,
   Provider,
@@ -13,12 +14,12 @@ import type {
 import { createEventEmitter } from "../src/eventemitter.js";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
 
-function externalFixture(tenant = "a", securityRequired = true) {
-  const initial = plan([], "r1", tenant);
+function externalFixture(securityRequired = true) {
+  const initial = plan([]);
   let result: Result<ResolvedPlan, SourceFailure> = { success: true, data: initial };
   let calls = 0;
   const security = { capabilityId: "security", contractVersion: "opaque" };
-  const hints = createEventEmitter<{ readonly scope: { readonly hostId: string; readonly tenantId: string } }>();
+  const hints = createEventEmitter<void>();
   const provider: Provider = {
     async invoke() {
       calls++;
@@ -138,7 +139,7 @@ test("source revocation prevents pending startup from succeeding in a recovered 
 });
 
 test.each([false, true])("unauthorized empty plan revokes external admission until valid acceptance (security requirement %s)", async (securityRequired) => {
-  const h = externalFixture("a", securityRequired);
+  const h = externalFixture(securityRequired);
   await h.runtime.refresh();
   expect((await h.runtime.startup()).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
@@ -151,7 +152,7 @@ test.each([false, true])("unauthorized empty plan revokes external admission unt
     expect((await h.runtime.invoke(value, null, request())).success).toBe(false);
   }
   h.setResult({ success: false, error: { code: "unavailable" } });
-  h.hints.fire({ scope: plan([]).inventory.scope });
+  h.hints.fire();
   await flush();
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   h.setResult({ success: true, data: plan([], "wrong", "other") });
@@ -169,12 +170,13 @@ test.each([false, true])("unauthorized empty plan revokes external admission unt
   h.hints.dispose();
 });
 
-test("one scoped revocation cannot close another tenant coordinator's external admission", async () => {
-  const a = externalFixture("a");
-  const b = externalFixture("b");
+test("one source revocation cannot close another coordinator's external admission with the same grant", async () => {
+  const a = externalFixture();
+  const b = externalFixture();
   await Promise.all([a.runtime.refresh(), b.runtime.refresh()]);
   a.setResult({ success: false, error: { code: "unauthorized" } });
-  await a.runtime.refresh();
+  a.hints.fire();
+  await flush();
   expect((await a.runtime.startup()).success).toBe(false);
   expect((await a.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await b.runtime.startup()).success).toBe(true);
@@ -230,52 +232,31 @@ test("revocation cancels an external invocation and rejects its late result even
   expect(h.clock.pending).toBe(0);
 });
 
-test("revocation during per-call authorization cannot publish or invoke in a recovered admission epoch", async () => {
-  const source = sourceControl();
-  let decisions = 0;
-  let calls = 0;
-  const started = deferred<InvocationContext>();
-  const decision = deferred<{ readonly kind: "allow" }>();
-  const h = harness(
-    plan([]),
-    {},
-    {
-      source: source.port,
-      authority: {
-        async authorize(value) {
-          decisions++;
-          if (decisions !== 1) return { kind: "allow" };
-          started.resolve(value.invocation);
-          return decision.promise;
-        },
-      },
-      hostCapabilities: [
-        {
-          capability,
-          isReady: () => true,
-          provider: {
-            async invoke() {
-              calls++;
-              return { success: true, data: null };
-            },
-          },
-        },
-      ],
+test("revocation during artifact admission cannot dispatch in a recovered admission epoch", async () => {
+  const started = deferred<void>();
+  const decision = deferred<AdmissionDecision>();
+  let hold = false;
+  const h = harness(undefined, {
+    async policy() {
+      if (!hold) return { kind: "allow" };
+      hold = false;
+      started.resolve();
+      return decision.promise;
     },
-  );
+  });
   await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
+  hold = true;
   const old = h.runtime.invoke(capability, null, request());
-  const context = await started.promise;
-  source.setAuthorized(false);
+  await started.promise;
+  await h.runtime.revoke();
   await h.runtime.refresh();
-  expect(context.cancellation.cancelled).toBe(true);
-  source.setAuthorized(true);
-  await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
   decision.resolve({ kind: "allow" });
   expect((await old).success).toBe(false);
-  expect(calls).toBe(0);
+  expect(h.counts().calls).toBe(0);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  expect(calls).toBe(1);
+  expect(h.counts().calls).toBe(1);
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
 });

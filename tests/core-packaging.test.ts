@@ -23,7 +23,7 @@ test("exact core facade permits registry dependency only and preserves contracts
   for (const dependency of ["workspace:*", "file:../contracts", "link:../contracts", "^0.0.0"]) {
     expect(() => validateCoreManifest({ ...coreManifest, dependencies: { "@pylons/contracts": dependency } })).toThrow(FoundationError);
   }
-  const declarations = ["/clean/node_modules/zod/v3/index.d.cts", "/clean/node_modules/@pylons/core/dist/index.d.ts"];
+  const declarations = ["/clean/node_modules/@pylons/contracts/dist/index.d.ts", "/clean/node_modules/@pylons/core/dist/index.d.ts"];
   expect(() => validateDeclarationFiles(declarations, "core")).not.toThrow();
   expect(() => validateDeclarationFiles(declarations)).toThrow(FoundationError);
   for (const file of [
@@ -65,18 +65,17 @@ test("core selected JS graph rejects linked outputs and unchosen graphs", async 
   });
 });
 
-test("core installation profile has exactly core contracts zod and rejects a linked sibling", async () => {
+test("core installation profile has exactly Core and Contracts and rejects a linked sibling", async () => {
   await fixture(async (root) => {
     for (const [directory, manifest] of [
       ["@pylons/core", coreManifest],
       ["@pylons/contracts", contractsManifest],
-      ["zod", { name: "zod", version: "3.25.76" }],
     ]) {
       if (typeof directory !== "string") throw new Error("invalid-fixture");
       await mkdir(join(root, "node_modules", directory), { recursive: true });
       await writeFile(join(root, "node_modules", directory, "package.json"), JSON.stringify(manifest));
     }
-    expect((await installedGraph(root, "core")).length).toBe(3);
+    expect((await installedGraph(root, "core")).length).toBe(2);
     await rm(join(root, "node_modules/@pylons/contracts"), { recursive: true });
     await symlink("/tmp/opencode", join(root, "node_modules/@pylons/contracts"));
     await expect(installedGraph(root, "core")).rejects.toThrow("symlink");

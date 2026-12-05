@@ -5,11 +5,12 @@ import { type Client, client } from "./demo-client.js";
 
 type Fixture = Awaited<ReturnType<typeof startFixture>>;
 
-async function matchesReport(page: Page, consumer: Client, scope: string): Promise<void> {
-  const entries = snapshots(await consumer.command({ op: "report" }), scope);
+async function matchesReport(page: Page, consumer: Client, ...scopes: string[]): Promise<void> {
+  const report = await consumer.command({ op: "report" });
+  const entries = scopes.flatMap((scope) => snapshots(report, scope).map((entry) => ({ scope, entry })));
   const cards = page.locator("#lifecycle article");
-  check((await cards.count()) === entries.length, "clarity-all-retained-generations");
-  for (const [index, entry] of entries.entries()) {
+  check((await cards.count()) === entries.length, "clarity-current-plan-selections");
+  for (const [index, { scope, entry }] of entries.entries()) {
     const generation = get(entry, "generation");
     const definition = get(generation, "definition");
     const card = cards.nth(index);
@@ -24,8 +25,8 @@ async function matchesReport(page: Page, consumer: Client, scope: string): Promi
           get(generation, "generationId"),
           get(generation, "desiredRevision"),
           get(generation, "appliedRevision") ?? "not applied",
-          get(get(generation, "scope"), "hostId"),
-          get(get(generation, "scope"), "tenantId"),
+          "browser-demo",
+          scope,
         ]),
       "clarity-exact-context-revisions",
     );
@@ -79,37 +80,62 @@ async function transitions(page: Page, consumer: Client, fixture: Fixture): Prom
 
 async function revisions(page: Page, consumer: Client, fixture: Fixture): Promise<void> {
   fixture.scopes.a.revision = "r2";
-  await consumer.command({ op: "refresh", tenant: "a" });
+  await page.locator("#refresh").click();
+  await page.locator('#lifecycle article[data-plugin="basic-validation"] dd').filter({ hasText: /^r2$/ }).waitFor({ state: "attached" });
   await matchesReport(page, consumer, "a");
   await page.locator("#tenant").selectOption("b");
-  await consumer.command({ op: "validate", token: "b-bob", document: { title: "A long document title", reference: "REF-1" } });
+  const original = await consumer.command({ op: "validate", token: "b-bob", document: { title: "A long document title", reference: "REF-1" } });
+  check(get(original, "code") === 0, "clarity-original-B-valid");
   fixture.scopes.b.revision = "r2";
+  fixture.scopes.b.values["reference-required"].initMode = "partial-fail";
   await consumer.command({ op: "refresh", tenant: "b" });
   await page.waitForSelector('#lifecycle article[data-state="restart-required"]');
   await matchesReport(page, consumer, "b");
+  const previous = await cardGenerations(page);
+  check(previous.length === 2 && new Set(previous).size === 2, "clarity-two-B-generations-before-replacement");
   fixture.scopes.b.version = "2";
   fixture.scopes.b.revision = "v2";
   await consumer.command({ op: "refresh", tenant: "b" });
   await consumer.command({ op: "validate", token: "b-alice", document: { title: "A long document title", reference: "REF-1" } });
+  await checkReplacement(page, previous);
   await matchesReport(page, consumer, "b");
-  check((await page.locator("#lifecycle article").count()) > 2, "clarity-history-not-collapsed");
   await timeline(page, consumer, "b");
   await page.locator("#lifecycle-filter").selectOption("all");
-  const proof = await consumer.command({ op: "report" });
-  check(
-    (await page.locator("#lifecycle article").count()) === snapshots(proof, "a").length + snapshots(proof, "b").length,
-    "diagnostics-all-retained-both-scopes",
-  );
+  await matchesReport(page, consumer, "a", "b");
+  await timeline(page, consumer, "a", "b");
   await page.locator("#lifecycle-filter").selectOption("selected");
 }
 
-async function timeline(page: Page, consumer: Client, scope: string): Promise<void> {
+function cardGenerations(page: Page): Promise<string[]> {
+  return page.locator('#lifecycle article dt:text-is("Generation") + dd').allTextContents();
+}
+
+async function checkReplacement(page: Page, previous: readonly string[]): Promise<void> {
+  const current = await cardGenerations(page);
+  check(
+    previous.every((id) => !current.includes(id)),
+    "clarity-former-B-generations-absent-from-cards",
+  );
+  check(current.length === 2 && new Set(current).size === 2, "clarity-two-B-replacement-generations");
+  const lines = await page.locator("#lifecycle-timeline li").allTextContents();
+  for (const id of previous) {
+    check(
+      lines.some((line) => line.endsWith(` ${id} state-changed stopped`)),
+      "clarity-former-B-generation-stop-in-timeline",
+    );
+    check(
+      lines.some((line) => line.includes(` ${id} provider-changed `) && line.endsWith(" ready=false")),
+      "clarity-former-B-provider-withdrawn",
+    );
+  }
+}
+
+async function timeline(page: Page, consumer: Client, ...scopes: string[]): Promise<void> {
   const view = await consumer.command({ op: "diagnostics" });
   const expected = list(get(view, "events"))
     .filter((entry) => {
-      const event = get(entry, "event");
-      const generation = get(event, "kind") === "state-changed" ? get(get(event, "snapshot"), "generation") : get(event, "generation");
-      return get(get(generation, "scope"), "tenantId") === scope;
+      const scope = get(entry, "scope");
+      return typeof scope === "string" && scopes.includes(scope);
     })
     .slice(-40)
     .map((entry) => {
@@ -123,7 +149,7 @@ async function timeline(page: Page, consumer: Client, scope: string): Promise<vo
           : `${get(capability, "capabilityId")}@${get(capability, "contractVersion")} ready=${get(event, "ready")}`;
       const at = get(entry, "at");
       check(typeof at === "number", "diagnostics-actual-host-event-timestamp");
-      return `${new Date(at).toISOString()} ${scope} ${get(get(generation, "definition"), "pluginId")} ${get(generation, "generationId")} ${get(event, "kind")} ${detail}`;
+      return `${new Date(at).toISOString()} ${get(entry, "scope")} ${get(get(generation, "definition"), "pluginId")} ${get(generation, "generationId")} ${get(event, "kind")} ${detail}`;
     });
   check(JSON.stringify(await page.locator("#lifecycle-timeline li").allTextContents()) === JSON.stringify(expected), "diagnostics-exact-capture-order-window");
   check((await page.locator("#lifecycle").textContent())?.includes("Host-provided security capability: ready"), "diagnostics-security-change-visible");
@@ -193,5 +219,5 @@ async function run(failure: boolean): Promise<void> {
 await run(false);
 await run(true);
 console.log(
-  "Compiled browser clarity: selected tenants, metadata, loading/activating/ready, warm revisions, restart/history, safe failure, keyboard/responsive and closed guards passed.",
+  "Compiled browser clarity: tenant filters, metadata, loading/activating/ready, warm revisions, replacement cards and terminal events, safe failure, keyboard/responsive and closed guards passed.",
 );

@@ -4,10 +4,13 @@ export interface PlanNode {
   readonly missing: boolean;
 }
 
-export interface DependencyPlan {
-  readonly layers: readonly (readonly string[])[];
+interface DependencyIssues {
   readonly cycles: ReadonlySet<string>;
   readonly blocked: ReadonlySet<string>;
+}
+
+export interface DependencyPlan extends DependencyIssues {
+  readonly layers: readonly (readonly string[])[];
 }
 
 function reaches(start: string, target: string, nodes: ReadonlyMap<string, PlanNode>): boolean {
@@ -55,9 +58,14 @@ function layersFor(nodes: ReadonlyMap<string, PlanNode>, excluded: ReadonlySet<s
   return layers;
 }
 
-export function planDependencies(entries: readonly PlanNode[]): DependencyPlan {
+export function analyzeDependencies(entries: readonly PlanNode[]): DependencyIssues & { readonly nodes: ReadonlyMap<string, PlanNode> } {
   const nodes = new Map(entries.map((node) => [node.id, node]));
   const cycles = new Set(entries.filter((node) => reaches(node.id, node.id, nodes)).map((node) => node.id));
   const blocked = blockedNodes(nodes, cycles);
+  return { nodes, cycles, blocked };
+}
+
+export function planDependencies(entries: readonly PlanNode[]): DependencyPlan {
+  const { nodes, cycles, blocked } = analyzeDependencies(entries);
   return { cycles, blocked, layers: layersFor(nodes, new Set([...cycles, ...blocked])) };
 }

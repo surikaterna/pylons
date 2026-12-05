@@ -40,11 +40,10 @@ export function observedPorts(
 }
 
 export function sourceGuidance(code: SourceOutcome["code"]): string {
-  if (code === "invalid-plan")
-    return "Invalid or expired metadata. Restart the demo fixture from this rebuilt worktree and use its printed fixture origin; grants last 60 seconds and are not renewed.";
+  if (code === "invalid-plan") return "Invalid metadata. Restart the demo fixture from this rebuilt worktree and use its printed fixture origin.";
   if (code === "invalid-definition") return "Invalid catalog metadata; rebuild and restart the demo fixture.";
   if (code === "unauthorized") return "Metadata authorization failed; check the host and tenant credential.";
-  if (code === "unavailable") return "Metadata source unavailable; check the printed fixture origin and network availability.";
+  if (code === "unavailable") return "Metadata read unavailable; check the fixture origin, connectivity and read grant.";
   if (code === "not-found") return "Definition not found in the authorized catalog.";
   if (code === "cancelled") return "Metadata operation cancelled.";
   return "Metadata read succeeded; this does not imply executable readiness.";

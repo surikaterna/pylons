@@ -30,11 +30,9 @@ const clock: Clock = {
 };
 
 function emptyPlan() {
-  const scope = { hostId: "timeout-probe", tenantId: "a" };
-  const until = clock.now() + 10000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 1,
-    inventory: { schemaVersion: 1, scope, revision: "r1", validity: { freshUntil: until, authorizedUntil: until }, installations: [] },
+    schemaVersion: 3,
+    inventory: { schemaVersion: 3, revision: "r1", installations: [] },
     definitions: [],
     configs: [],
     provenance: { sourceId: "private-probe", revision: "r1", authorizationId: "verified-probe" },
@@ -44,6 +42,7 @@ function emptyPlan() {
 }
 
 function cooperativeProvider() {
+  const entered = Promise.withResolvers<void>();
   let context: InvocationContext | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
   let finish: ((result: Result<JsonValue, InvocationFailure>) => void) | undefined;
@@ -63,11 +62,13 @@ function cooperativeProvider() {
           clearInterval(interval);
           resolve({ success: false, error: { code: "cancelled" } });
         });
+        entered.resolve();
       });
     },
   };
   return {
     provider,
+    entered: entered.promise,
     state: () => ({ cancellationObserved, providerCancelled: context?.cancellation.cancelled ?? false, active, fallbackCleanups }),
     dispose() {
       if (active) fallbackCleanups++;
@@ -87,7 +88,7 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     },
   };
   return {
-    context: { scope: plan.inventory.scope, authorizationId: "verified-probe" },
+    context: { authorizationId: "verified-probe" },
     host: "cli",
     hostContractVersion: "1",
     source: {
@@ -102,11 +103,6 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     },
     policy: {
       async evaluate() {
-        return { kind: "allow" };
-      },
-    },
-    authority: {
-      async authorize() {
         return { kind: "allow" };
       },
     },
@@ -132,13 +128,10 @@ function released(state: ReturnType<ReturnType<typeof cooperativeProvider>["stat
 
 async function exercise(mode: Mode, runtime: Runtime, caller: Signal, cooperative: ReturnType<typeof cooperativeProvider>) {
   const invocation = runtime.invoke({ capabilityId: "validation", contractVersion: "1" }, null, {
-    principal: { subjectId: "probe-user" },
-    credential: { reference: "probe-reference" },
-    transaction: { id: "probe-transaction" },
     cancellation: caller,
   });
   if (mode === "shutdown") {
-    await Bun.sleep(5);
+    await Promise.race([cooperative.entered, invocation]);
     const beforeExternal = cooperative.state();
     const shutdown = await runtime.shutdown();
     const result = await invocation;

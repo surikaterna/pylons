@@ -3,6 +3,7 @@ import type {
   ActivationContext,
   ActivationFailure,
   AdmissionDecision,
+  Cancellation,
   Capability,
   Clock,
   ConfigReplacement,
@@ -10,6 +11,7 @@ import type {
   Diagnostic,
   Extension,
   InvocationContext,
+  JsonValue,
   LifecycleEvent,
   PlanSource,
   PluginFactory,
@@ -85,11 +87,16 @@ export interface PluginFixture {
   readonly dependencies?: readonly Dependency[];
   readonly enabled?: boolean;
   readonly value?: number;
+  readonly values?: JsonValue;
+  readonly locator?: string;
   readonly version?: string;
 }
 
-export function plan(plugins: readonly PluginFixture[] = [{ id: "base", entries: [extension()] }], revision = "r1", tenant = "a"): ResolvedPlan {
-  const scope = { hostId: "host", tenantId: tenant };
+export function plan(
+  plugins: readonly PluginFixture[] = [{ id: "base", entries: [extension()] }],
+  revision = "r1",
+  authorizationId = "verified",
+): ResolvedPlan {
   const definitions = plugins.map((plugin) => ({
     schemaVersion: 1,
     identity: { pluginId: plugin.id, name: plugin.id, definitionVersion: plugin.version ?? "v1" },
@@ -101,38 +108,37 @@ export function plan(plugins: readonly PluginFixture[] = [{ id: "base", entries:
     definition: { pluginId: plugin.id, definitionVersion: plugin.version ?? "v1" },
     enabled: plugin.enabled ?? true,
     selectedExtensions: (plugin.entries ?? []).map((entry) => entry.id),
-    operatorBindings: (plugin.entries ?? []).map(binding),
+    operatorBindings: (plugin.entries ?? []).map((entry) => binding(entry, plugin.locator)),
   }));
   const result = parseResolvedPlan({
-    schemaVersion: 1,
-    inventory: { schemaVersion: 1, scope, revision, validity: { freshUntil: 1000, authorizedUntil: 2000 }, installations },
+    schemaVersion: 3,
+    inventory: { schemaVersion: 3, revision, installations },
     definitions,
     configs: installations.map((entry, index) => ({
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 2,
       revision,
       definition: entry.definition,
-      values: { minimum: plugins[index]?.value ?? 3 },
+      values: plugins[index]?.values ?? { minimum: plugins[index]?.value ?? 3 },
     })),
-    provenance: { sourceId: "fixture", revision, authorizationId: "verified" },
+    provenance: { sourceId: "fixture", revision, authorizationId },
   });
   if (!result.success) throw new Error("invalid-fixture");
   return result.data;
 }
 
-function binding(entry: Extension) {
+function binding(entry: Extension, locator = "https://fixture.invalid/artifact") {
   return {
     extensionId: entry.id,
     artifactKey: entry.artifactKey,
     artifactVersion: "artifact",
-    locator: "https://fixture.invalid/artifact",
+    locator,
     integrity: { algorithm: "sha256", digest: "a".repeat(64) },
     loaderId: "fixture",
   };
 }
 
-export function request(subject = "alice", cancellation = signal()): InvocationContext {
-  return { principal: { subjectId: subject }, credential: { reference: `${subject}-credential` }, transaction: { id: `${subject}-transaction` }, cancellation };
+export function request(label = "default", cancellation: Cancellation = signal()): InvocationContext {
+  return { hostContext: label, cancellation };
 }
 
 export interface Hooks {
@@ -143,7 +149,7 @@ export interface Hooks {
 
 export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<RuntimeOptions> = {}) {
   const clock = new TestClock();
-  const state = { candidate: initial, loads: 0, activations: 0, cleanups: 0, calls: 0, authorizations: 0, authorized: true };
+  const state = { candidate: initial, loads: 0, activations: 0, cleanups: 0, calls: 0 };
   const events: LifecycleEvent[] = [];
   const diagnostics: Diagnostic[] = [];
   const factory = fixtureFactory(initial, hooks, state);
@@ -161,10 +167,7 @@ export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<
     setPlan: (value: ResolvedPlan) => {
       state.candidate = value;
     },
-    deny: () => {
-      state.authorized = false;
-    },
-    counts: () => ({ loads: state.loads, activations: state.activations, cleanups: state.cleanups, calls: state.calls, authorizations: state.authorizations }),
+    counts: () => ({ loads: state.loads, activations: state.activations, cleanups: state.cleanups, calls: state.calls }),
   };
 }
 
@@ -174,8 +177,6 @@ interface FixtureState {
   activations: number;
   cleanups: number;
   calls: number;
-  authorizations: number;
-  authorized: boolean;
 }
 
 function fixtureFactory(initial: ResolvedPlan, hooks: Hooks, state: FixtureState): PluginFactory {
@@ -192,10 +193,7 @@ function fixtureFactory(initial: ResolvedPlan, hooks: Hooks, state: FixtureState
               data: {
                 input,
                 values: context.configuration.values,
-                subject: invocation.principal.subjectId,
-                credential: invocation.credential.reference,
-                transaction: invocation.transaction.id,
-                tenant: context.generation.scope.tenantId,
+                label: typeof invocation.hostContext === "string" ? invocation.hostContext : null,
               },
             };
           },
@@ -226,7 +224,7 @@ function fixtureOptions(
   diagnostics: Diagnostic[],
 ): RuntimeOptions {
   return {
-    context: { scope: initial.inventory.scope, authorizationId: "verified" },
+    context: { authorizationId: initial.provenance.authorizationId },
     host: "server",
     hostContractVersion: "opaque",
     source,
@@ -237,12 +235,6 @@ function fixtureOptions(
       },
     },
     policy: { evaluate: () => (hooks.policy ? hooks.policy() : Promise.resolve({ kind: "allow" })) },
-    authority: {
-      async authorize() {
-        state.authorizations++;
-        return state.authorized ? { kind: "allow" } : { kind: "deny" };
-      },
-    },
     clock,
     observer: {
       observe: (event) => {

@@ -1,0 +1,1 @@
+{"name":"@pylons-dev-fixture/c","version":"0.0.0","private":true,"type":"module","pylons":{"schemaVersion":1,"contributions":[],"dependencies":[],"extensions":[{"id":"test","artifactKey":"factory","hosts":["browser"],"hostContractVersion":"1","provides":[],"activation":{"kind":"startup"},"dependencies":[]}]}}

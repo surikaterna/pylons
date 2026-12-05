@@ -1,12 +1,52 @@
 import { expect, test } from "bun:test";
 import type { ActivatedInstance, ActivationContext, ActivationFailure, ArtifactLoader, Result } from "@pylons/contracts";
-import { capability, capabilityDependency, deferred, extension, harness, plan, pluginDependency, request, signal } from "./fixtures.js";
+import { createEventEmitter } from "../src/eventemitter.js";
+import { capability, capabilityDependency, deferred, extension, flush, harness, plan, pluginDependency, request, signal } from "./fixtures.js";
 
-test("two runtimes isolate tenant configurations and every request context", async () => {
-  const a = harness(plan([{ id: "base", entries: [extension()], value: 3 }], "r", "a"));
-  const b = harness(plan([{ id: "base", entries: [extension()], value: 8 }], "r", "b"));
+function boundRuntime(value: number) {
+  const candidate = plan([{ id: "base", entries: [extension()], value }]);
+  const [definition] = candidate.definitions;
+  if (!definition) throw new Error("Missing fixture definition");
+  const hints = createEventEmitter<void>();
+  let allowed = true;
+  let reads = 0;
+  const fixture = harness(
+    candidate,
+    {},
+    {
+      source: {
+        onInvalidation: hints.event,
+        async read() {
+          reads++;
+          return allowed ? { success: true, data: candidate } : { success: false, error: { code: "unauthorized" } };
+        },
+      },
+      policy: {
+        async evaluate(request) {
+          expect(request.definition).toBe(definition);
+          expect(request.context).toEqual({ authorizationId: "verified" });
+          return { kind: "allow" };
+        },
+      },
+    },
+  );
+  return {
+    ...fixture,
+    reads: () => reads,
+    revoke: () => {
+      allowed = false;
+      hints.fire();
+    },
+  };
+}
+
+test("same grant, plugin and generation identify no shared runtime state", async () => {
+  const a = boundRuntime(3);
+  const b = boundRuntime(8);
   await Promise.all([a.runtime.refresh(), b.runtime.refresh()]);
   await Promise.all([a.runtime.demand(capability, signal()), b.runtime.demand(capability, signal())]);
+  expect(a.runtime.snapshots()[0]?.generation).toEqual(b.runtime.snapshots()[0]?.generation);
+  expect(a.runtime.snapshots()[0]?.generation.generationId).toBeDefined();
   const results = await Promise.all([
     a.runtime.invoke(capability, null, request("alice")),
     b.runtime.invoke(capability, null, request("bob")),
@@ -15,17 +55,25 @@ test("two runtimes isolate tenant configurations and every request context", asy
   expect(results).toEqual([
     {
       success: true,
-      data: { input: null, values: { minimum: 3 }, subject: "alice", credential: "alice-credential", transaction: "alice-transaction", tenant: "a" },
+      data: { input: null, values: { minimum: 3 }, label: "alice" },
     },
-    { success: true, data: { input: null, values: { minimum: 8 }, subject: "bob", credential: "bob-credential", transaction: "bob-transaction", tenant: "b" } },
+    { success: true, data: { input: null, values: { minimum: 8 }, label: "bob" } },
     {
       success: true,
-      data: { input: null, values: { minimum: 3 }, subject: "carol", credential: "carol-credential", transaction: "carol-transaction", tenant: "a" },
+      data: { input: null, values: { minimum: 3 }, label: "carol" },
     },
   ]);
+  a.revoke();
+  await flush();
+  expect([a.reads(), b.reads()]).toEqual([2, 1]);
+  expect((await a.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect([a.counts().cleanups, b.counts().cleanups]).toEqual([1, 0]);
   await a.runtime.shutdown();
+  a.revoke();
+  expect(a.reads()).toBe(2);
   expect((await b.runtime.invoke(capability, null, request())).success).toBe(true);
   await b.runtime.shutdown();
+  expect([a.counts().cleanups, b.counts().cleanups]).toEqual([1, 1]);
 });
 
 test("required capability providers initialize before dependents; unrelated graph survives cycles", async () => {
@@ -64,7 +112,7 @@ test("required capability providers initialize before dependents; unrelated grap
   await h.runtime.shutdown();
 });
 
-test("mandatory security startup gates protected invocation and authoritative bypass denial", async () => {
+test("mandatory security startup gates invocation independently of provider readiness", async () => {
   const security = { capabilityId: "security", contractVersion: "opaque" };
   const h = harness(
     plan([
@@ -79,8 +127,6 @@ test("mandatory security startup gates protected invocation and authoritative by
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await h.runtime.startup()).success).toBe(true);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  h.deny();
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   await h.runtime.shutdown();
   const missing = harness(undefined, {}, { securityStartupCapabilities: [security] });
   await missing.runtime.refresh();

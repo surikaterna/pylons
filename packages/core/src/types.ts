@@ -31,19 +31,12 @@ export interface Bounds {
   readonly cleanup: number;
 }
 
-export interface AuthorizationRequest {
-  readonly verifiedContext: VerifiedContext;
-  readonly capability: Capability;
-  readonly invocation: InvocationContext;
-}
-
-export interface InvocationAuthority {
-  authorize(request: AuthorizationRequest): Promise<{ readonly kind: "allow" } | { readonly kind: "deny" }>;
-}
-
 export interface HostCapability {
+  /** Copied at runtime construction. */
   readonly capability: Capability;
+  /** The provider and its invoke method are bound at runtime construction. */
   readonly provider: Provider;
+  /** Bound at construction. Synchronously read established state without changing routing or readiness. */
   isReady(): boolean;
 }
 
@@ -65,7 +58,6 @@ export interface RuntimeOptions {
   readonly source: PlanSource;
   readonly loader: ArtifactLoader;
   readonly policy: AdmissionPolicy;
-  readonly authority: InvocationAuthority;
   readonly clock: Clock;
   readonly observer: RuntimeObserver;
   readonly diagnostics: DiagnosticSink;
@@ -75,6 +67,10 @@ export interface RuntimeOptions {
   readonly hostCapabilities: readonly HostCapability[];
   readonly versionOwnership: VersionOwnership;
 }
+
+export type RuntimeServices = Omit<RuntimeOptions, "source" | "policy" | "bounds"> & {
+  readonly bounds: Omit<Bounds, "source" | "invocation">;
+};
 
 export interface CoreFailure {
   readonly code: "closed" | "cancelled" | "timeout" | "invalid-plan" | "unavailable" | "blocked" | "restart-required" | "provider-not-ready";
@@ -94,5 +90,6 @@ export interface Runtime {
   demand(capability: Capability, cancellation: Cancellation): Promise<Result<undefined, CoreFailure>>;
   invoke(capability: Capability, input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
   snapshots(): readonly RuntimeSnapshot[];
+  revoke(): ReturnType<Runtime["shutdown"]>;
   shutdown(): Promise<Result<undefined, { readonly code: "cleanup-failed" }>>;
 }

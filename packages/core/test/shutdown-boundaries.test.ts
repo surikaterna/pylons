@@ -41,28 +41,25 @@ test("shutdown during source and selection-policy awaits releases timers and pre
   expect(policy.runtime.snapshots()).toHaveLength(0);
 });
 
-test("shutdown during authoritative authorization does not reach provider or retain invocation timer", async () => {
-  const authorized = deferred<{ readonly kind: "allow" }>();
+test("shutdown during artifact admission does not reach provider or retain timers", async () => {
+  const decision = deferred<AdmissionDecision>();
   const started = deferred<undefined>();
-  const h = harness(
-    undefined,
-    {},
-    {
-      authority: {
-        async authorize() {
-          started.resolve(undefined);
-          return authorized.promise;
-        },
-      },
+  let hold = false;
+  const h = harness(undefined, {
+    async policy() {
+      if (!hold) return { kind: "allow" };
+      started.resolve(undefined);
+      return decision.promise;
     },
-  );
+  });
   await h.runtime.refresh();
   await h.runtime.demand(capability, signal());
+  hold = true;
   const invoke = h.runtime.invoke(capability, null, request());
   await started.promise;
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
-  authorized.resolve({ kind: "allow" });
+  decision.resolve({ kind: "allow" });
   expect((await invoke).success).toBe(false);
   expect(h.counts().calls).toBe(0);
 });

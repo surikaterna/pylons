@@ -1,58 +1,111 @@
-import type { ResolvedPlan } from "@pylons/contracts";
-import { bounded } from "./boundary.js";
+import type { Cancellation, ConfigReplacement, JsonValue } from "@pylons/contracts";
+import { type Boundary, bounded } from "./boundary.js";
+import type { Candidate } from "./candidate.js";
+import { bindingKey } from "./compatibility.js";
 import type { Generation } from "./generation.js";
 import type { Observation } from "./observation.js";
-import type { Selection } from "./selection.js";
-import type { RuntimeOptions } from "./types.js";
+import { type Selection, selectPlan } from "./selection.js";
+import { buildSelectedPlan, type SelectedPlan } from "./selectionplan.js";
+import type { RuntimeServices } from "./types.js";
+
+export interface PreparedPlan {
+  readonly plan: Candidate;
+  readonly selections: readonly Selection[];
+  readonly graph: SelectedPlan;
+}
+
+export async function preparePlan(
+  plan: Candidate,
+  options: RuntimeServices,
+  observation: Observation,
+  cancellation: Cancellation,
+): Promise<Boundary<PreparedPlan>> {
+  const selections = await selectPlan(plan, options, observation, cancellation);
+  if (selections.kind !== "value") return selections;
+  if (cancellation.cancelled) return { kind: "cancelled" };
+  try {
+    const graph = buildSelectedPlan(selections.value, options.hostCapabilities, cancellation);
+    return cancellation.cancelled ? { kind: "cancelled" } : { kind: "value", value: { plan, selections: selections.value, graph } };
+  } catch {
+    return { kind: "failed" };
+  }
+}
+
+function record(value: unknown): value is Readonly<Record<string, unknown>> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_key, item: unknown) =>
+    record(item)
+      ? Object.fromEntries(
+          Object.keys(item)
+            .sort()
+            .map((key) => [key, item[key]]),
+        )
+      : item,
+  );
+}
 
 export function sameExecutable(left: Selection, right: Selection): boolean {
-  return JSON.stringify([left.definition, left.extension, left.binding]) === JSON.stringify([right.definition, right.extension, right.binding]);
+  const approval = (selection: Selection) => selection.binding && bindingKey(selection.binding);
+  return approval(left) === approval(right) && canonical(left.definition) === canonical(right.definition);
+}
+
+function jsonArray(value: JsonValue): value is readonly JsonValue[] {
+  return Array.isArray(value);
+}
+
+function equalValues(left: JsonValue | undefined, right: JsonValue | undefined): boolean {
+  // Normalized configuration is bounded, immutable JSON; compare without losing signed zero to serialization.
+  if (Object.is(left, right)) return true;
+  if (typeof left !== "object" || typeof right !== "object" || left === null || right === null) return false;
+  if (jsonArray(left)) return jsonArray(right) && left.length === right.length && left.every((value, index) => equalValues(value, right[index]));
+  if (jsonArray(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every((key) => Object.hasOwn(right, key) && equalValues(left[key], right[key]));
 }
 
 export function sameValues(left: Selection, right: Selection): boolean {
-  return JSON.stringify(left.configuration.values) === JSON.stringify(right.configuration.values);
+  return equalValues(left.configuration.values, right.configuration.values);
 }
 
 export async function replaceConfiguration(
   generation: Generation,
   candidate: Selection,
-  plan: ResolvedPlan,
-  options: RuntimeOptions,
+  revision: string,
+  options: RuntimeServices,
   observation: Observation,
   candidateCurrent: () => boolean,
 ): Promise<void> {
-  generation.desiredRevision = plan.inventory.revision;
-  generation.validity = plan.inventory.validity;
   generation.replacing = true;
-  generation.providers.pause();
-  const replace = generation.instance?.replaceConfiguration;
-  if (!replace) {
-    generation.replacing = false;
-    await generation.close("restart-required");
-    observation.diagnose("restart-required");
-    return;
-  }
   const result = await bounded(
-    () => replace.call(generation.instance, candidate.configuration, generation.lifetime),
+    async (): Promise<ConfigReplacement["kind"]> => {
+      const instance = generation.instance;
+      const replace = instance?.replaceConfiguration;
+      if (generation.closed || !candidateCurrent()) return "failed";
+      if (!replace) return "restart-required";
+      const outcome = await replace.call(instance, candidate.configuration, generation.lifetime);
+      return outcome.kind === "applied" && outcome.appliedRevision !== revision ? "failed" : outcome.kind;
+    },
     options.clock,
     options.bounds.replacement,
     generation.lifetime,
   );
-  if (generation.closed || !candidateCurrent() || !(await generation.allowed(true)) || !candidateCurrent()) {
-    await generation.close();
+  if (!candidateCurrent() || generation.closed) return;
+  if (!(await generation.allowed(candidate)) || !candidateCurrent()) {
+    if (candidateCurrent()) await generation.close();
     return;
   }
-  const applied = result.kind === "value" && result.value.kind === "applied" && result.value.appliedRevision === plan.inventory.revision;
-  if (applied) {
+  if (result.kind === "value" && result.value === "applied") {
     generation.selection = candidate;
-    generation.appliedRevision = plan.inventory.revision;
+    generation.appliedRevision = revision;
     generation.replacing = false;
     generation.setState("ready");
-    if (generation.ready()) generation.providers.publish();
     return;
   }
   generation.replacing = false;
-  const restart = result.kind === "value" && result.value.kind === "restart-required";
+  const restart = result.kind === "value" && result.value === "restart-required";
   await generation.close(restart ? "restart-required" : "failed");
-  observation.diagnose(restart ? "restart-required" : "activation-failed");
+  if (candidateCurrent()) observation.diagnose(restart ? "restart-required" : "activation-failed");
 }

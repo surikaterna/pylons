@@ -1,0 +1,10 @@
+{
+  "name": "@pylons/dev",
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "@pylons/contracts": "workspace:*",
+    "es-module-lexer": "2.3.2",
+    "vite": "5.4.21"
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "name": "@pylons-demo/slugify-title",
+  "version": "2.0.0",
+  "private": true,
+  "type": "module",
+  "pylons": {
+    "schemaVersion": 1,
+    "displayName": "Slugify title",
+    "contributions": [
+      {
+        "id": "generate-url-slug",
+        "kind": "example:title-action",
+        "required": true,
+        "metadata": {
+          "label": "Generate URL slug",
+          "owner": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+          "pointId": "title-actions",
+          "pointVersion": "1"
+        },
+        "provider": { "capabilityId": "slugify-title.generate", "contractVersion": "2" }
+      }
+    ],
+    "dependencies": [],
+    "configurationSchema": { "type": "object", "additionalProperties": false },
+    "extensions": [
+      {
+        "id": "provider",
+        "artifactKey": "factory",
+        "hosts": ["browser", "server"],
+        "hostContractVersion": "1",
+        "provides": [{ "capabilityId": "slugify-title.generate", "contractVersion": "2" }],
+        "activation": {
+          "kind": "demand-capability",
+          "capability": { "capabilityId": "slugify-title.generate", "contractVersion": "2" }
+        },
+        "dependencies": [
+          {
+            "kind": "plugin",
+            "definition": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+            "required": true
+          }
+        ]
+      }
+    ]
+  }
+}

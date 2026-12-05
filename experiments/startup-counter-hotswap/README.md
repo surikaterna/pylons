@@ -1,14 +1,15 @@
 # Startup counter save-and-debug experiment
 
-Private local server developer loop for `armada-if065`. Run from the repository root with installed Bun **1.4.2**, TypeScript **5.9.3**, and Node **26.13.0**. Bun owns the file watcher, build, event feed and count. The explicitly selected Node process hosts the actual scoped `@pylons/core` runtime and optionally its inspector; it is not a Bun fallback. The experiment requires only the baseline contracts/core and installed workspace tools.
+Private local server developer loop for `armada-if065`. Run from the repository root with installed Bun **1.4.2**, TypeScript **5.9.3**, and Node **26.13.0**. Bun owns the file watcher, build, event feed and count. The explicitly selected Node process hosts the actual `@pylons/core` runtime and optionally its inspector; it is not a Bun fallback. The experiment requires only contracts/core and installed workspace tools.
 
 ```sh
 export PATH=/home/sprawl/.local/share/mise/installs/bun/1.4.2/bin:$PATH
 export PYLONS_INSPECTOR_NODE="$HOME/.local/share/mise/installs/node/26.13.0/bin/node"
 bun install --frozen-lockfile --offline --ignore-scripts
-bun run typecheck # emits workspace contracts/core JS and declarations
+bun node_modules/typescript/bin/tsc -p packages/contracts/tsconfig.build.json
+bun node_modules/typescript/bin/tsc -p packages/core/tsconfig.build.json
 exp=experiments/startup-counter-hotswap
-bun node_modules/.bin/biome check "$exp"
+bun node_modules/.bin/biome check --config-path "$exp/biome.json" "$exp"
 bun node_modules/typescript/bin/tsc -p "$exp/tsconfig.json"
 bun "$exp/verify.ts"
 bun "$exp/verify-safety.ts"
@@ -36,8 +37,8 @@ The safety verifier checks ordinary and reply-shaped plugin logs, invalid contro
 
 ## Ownership and limits
 
-- One locally trusted service, one server/tenant scope and one host feed. Each candidate gets a parsed immutable plan and its own Pylons runtime in the same child, sharing Core's version owner. A content-addressed definition preserves Core's immutable identity rule; the host's epoch and applied plan revision distinguish activations. The loader verifies the exact emitted JS and embedded map bytes. `refresh` and `startup`, not a demand, prepare the provider.
+- One locally trusted service and one host feed. Each candidate gets a parsed immutable v3 plan and inventory (with v2 config) and its own Pylons runtime in the same child, sharing Core's version owner. A content-addressed definition preserves Core's immutable identity rule; the host's epoch and applied plan revision distinguish activations. The loader verifies the exact emitted JS and embedded map bytes. `refresh` and `startup`, not a demand, prepare the provider.
 - Independent 50 ms source scans detect stable saves (including editor renames); rapid intermediate saves may coalesce. An event waits for a scan begun after it arrived. Activation, retire and delivery serialize: the candidate cannot take an event until ready and the incumbent is shut down, no plugin subscribes directly to the feed, and only the host commits a result matching the active epoch, digest and next event ID. Commands and replies are framed and correlated; the dedicated reply descriptor never reads stdout or stderr.
 - A compile failure or a settled startup rejection with successful rollback leaves the incumbent in place. If candidate load or activation is still in flight at a deadline or when startup fails, rollback is ambiguous even if the operation settles during cleanup. The child exits and the host reaps it before serving any further events. Transport errors and failed cleanup also stop the session; restart to continue.
-- This is a trusted, single-file transpile loop, not a full typecheck-on-save or module graph watcher. The checked-in TypeScript is checked by the explicit `tsc` command. The dev plan expires after an hour; restart for a fresh session or to reclaim evaluated modules. Process/module caching is **not** hot unload. State is in memory only. An unresponsive or paused child is killed on the reply deadline and the session stops; graceful shutdown is also bounded.
+- This is a trusted, single-file transpile loop, not a full typecheck-on-save or module graph watcher. The checked-in TypeScript is checked by the explicit `tsc` command. The plan has no time-based expiry; the host retires the active runtime on replacement or session stop. Restart to reclaim evaluated modules. Process/module caching is **not** hot unload. State is in memory only. An unresponsive or paused child is killed on the reply deadline and the session stops; graceful shutdown is also bounded.
 - The optional inspector binds only to loopback on a random port. It can execute code as the same user: do not forward or expose it. The private pipe, local plan, and content hash are not a sandbox or production trust model. No general HMR, MF transport, public package change, or Ghost integration is claimed.

@@ -2,14 +2,13 @@ import { expect, test } from "bun:test";
 import type { Result } from "@pylons/contracts";
 import { createHttpDefinitionCatalog, createHttpPlanSource } from "../src/index.js";
 import type { HttpSourceOptions, MetadataResponse, TransportFailure } from "../src/types.js";
-import { Cancel, context, deferred, definition, options, plan, TestClock } from "./fixtures.js";
+import { Cancel, context, deferred, definition, options, plan } from "./fixtures.js";
 
 test("catalog snapshots externally verified context at construction and requested ref at read", async () => {
-  const input = { scope: { ...context.scope }, authorizationId: context.authorizationId };
+  const input = { ...context };
   const ref = { ...definition };
   const pending = deferred<Result<MetadataResponse, TransportFailure>>();
   const catalog = createHttpDefinitionCatalog({ ...options("http://localhost"), transport: { read: () => pending.promise } }, input);
-  input.scope.tenantId = "other";
   input.authorizationId = "other";
   const result = catalog.read(ref, new Cancel());
   ref.pluginId = "other";
@@ -19,34 +18,51 @@ test("catalog snapshots externally verified context at construction and requeste
   expect(await result).toEqual({ success: true, data: expected });
 });
 test("plan read snapshots verified context across policy and transport awaits", async () => {
-  const input = { scope: { ...context.scope }, authorizationId: context.authorizationId };
+  const input = { ...context };
   const pending = deferred<Result<MetadataResponse, TransportFailure>>();
   const source = createHttpPlanSource({ ...options("http://localhost"), transport: { read: () => pending.promise } });
   const result = source.read(input, new Cancel());
-  input.scope.tenantId = "other";
   input.authorizationId = "other";
   pending.resolve({ success: true, data: { status: 200, body: JSON.stringify(plan()) } });
   expect(await result).toEqual({ success: true, data: plan() });
 });
-test("expiry crossed while transport is pending rejects completion", async () => {
-  const clock = new TestClock();
-  const pending = deferred<Result<MetadataResponse, TransportFailure>>();
-  const source = createHttpPlanSource({ ...options("http://localhost", clock), transport: { read: () => pending.promise } });
+test("transport uses the same immutable URL and credentials the authorizer inspected", async () => {
+  const endpoint = { url: "http://localhost/metadata", headers: { authorization: "Bearer authorized" } };
+  const base = options(endpoint.url);
+  const permission = deferred<void>();
+  const source = createHttpPlanSource({
+    ...base,
+    resolveEndpoint: () => endpoint,
+    authorization: {
+      async authorize(request, resolved, cancellation) {
+        expect(resolved).toEqual({ url: "http://localhost/metadata", headers: { authorization: "Bearer authorized" } });
+        expect(Object.isFrozen(resolved.headers)).toBe(true);
+        await permission.promise;
+        return base.authorization.authorize(request, resolved, cancellation);
+      },
+    },
+    transport: {
+      async read({ endpoint: resolved }) {
+        expect(resolved).toEqual({ url: "http://localhost/metadata", headers: { authorization: "Bearer authorized" } });
+        return { success: true, data: { status: 200, body: JSON.stringify(plan()) } };
+      },
+    },
+  });
   const result = source.read(context, new Cancel());
-  await Promise.resolve();
-  clock.time = 1500;
-  pending.resolve({ success: true, data: { status: 200, body: JSON.stringify(plan()) } });
-  expect(await result).toEqual({ success: false, error: { code: "invalid-plan" } });
+  endpoint.url = "http://wrong.invalid";
+  endpoint.headers.authorization = "Bearer wrong";
+  permission.resolve();
+  expect(await result).toEqual({ success: true, data: plan() });
 });
-test("revocation of same authorization identity cannot fall back to cached success", async () => {
-  let revoked = false;
+test("metadata policy denial of same authorization identity cannot fall back to cached success", async () => {
+  let denied = false;
   let reads = 0;
   const base = options("http://localhost");
   const source = createHttpPlanSource({
     ...base,
     authorization: {
       async authorize(request, endpoint, cancellation) {
-        return revoked ? { success: false, error: { code: "unauthorized" } } : base.authorization.authorize(request, endpoint, cancellation);
+        return denied ? { success: false, error: { code: "unauthorized" } } : base.authorization.authorize(request, endpoint, cancellation);
       },
     },
     transport: {
@@ -57,8 +73,8 @@ test("revocation of same authorization identity cannot fall back to cached succe
     },
   });
   expect((await source.read(context, new Cancel())).success).toBe(true);
-  revoked = true;
-  expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unauthorized" } });
+  denied = true;
+  expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unavailable" } });
   expect(reads).toBe(1);
 });
 test("policy never called for pre-cancelled read and no resources acquired", async () => {

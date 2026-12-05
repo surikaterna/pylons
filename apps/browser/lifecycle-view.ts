@@ -13,18 +13,17 @@ export class LifecycleView {
     const scopes: readonly Tenant[] = filter instanceof HTMLSelectElement && filter.value === "selected" ? [scope] : tenants;
     const rows = scopes.flatMap((tenant) => {
       const runtime = host.scoped(tenant);
-      return this.labels[tenant].project(runtime.snapshots(), runtime.metadata());
+      return this.labels[tenant].project(runtime.snapshots(), runtime.metadata()).map((row) => card(row, tenant));
     });
     const target = document.getElementById("lifecycle");
     if (!target) return;
     const heading = text("h3", `Tenant ${scopes.length === 2 ? "A + B" : scope.toUpperCase()} · browser host`);
     const note = text(
       "p",
-      "All retained generation snapshots for the displayed tenants are listed below. Rows are not a claim of current selection; metadata labels describe the matching definition, not readiness.",
+      "Cards show selections in the current plan for each displayed tenant. Metadata labels describe the matching definition, not readiness.",
     );
-    const cards = rows.map(card);
-    target.replaceChildren(heading, note, ...cards);
-    if (rows.length === 0) target.append(text("p", "No lifecycle snapshots available yet."));
+    target.replaceChildren(heading, note, ...rows);
+    if (rows.length === 0) target.append(text("p", "No current selections for the displayed tenants."));
     this.diagnostics(host, scopes, target);
   }
 
@@ -48,12 +47,9 @@ export class LifecycleView {
     }
     target.append(
       text("h3", "Lifecycle timeline"),
-      text("p", "Last 40 observed events for displayed tenants, in capture order. This is a display window, not deletion of host history."),
+      text("p", "Last 40 host events for displayed tenants, in capture order, including stops and provider withdrawals."),
     );
-    const events = view.events.filter((entry) => {
-      const value = entry.event.kind === "state-changed" ? entry.event.snapshot.generation : entry.event.generation;
-      return scopes.includes(value.scope.tenantId);
-    });
+    const events = view.events.filter((entry) => scopes.includes(entry.scope));
     const list = document.createElement("ol");
     list.id = "lifecycle-timeline";
     list.append(...events.slice(-40).map((entry) => text("li", eventLine(entry))));
@@ -71,14 +67,14 @@ function field(list: HTMLDListElement, label: string, value: string): void {
   list.append(text("dt", label), text("dd", value));
 }
 
-function card(row: LifecycleRow): HTMLElement {
+function card(row: LifecycleRow, tenant: Tenant): HTMLElement {
   const { snapshot } = row;
   const { generation } = snapshot;
   const article = document.createElement("article");
   article.className = "lifecycle-card";
   article.dataset.plugin = generation.definition.pluginId;
   article.dataset.state = snapshot.state;
-  article.append(text("h4", `${generation.scope.tenantId.toUpperCase()} · ${generation.definition.pluginId} · ${snapshot.state}`), text("p", row.explanation));
+  article.append(text("h4", `${tenant.toUpperCase()} · ${generation.definition.pluginId} · ${snapshot.state}`), text("p", row.explanation));
   article.append(
     text("p", `Declared capabilities: ${row.capabilities === undefined ? "metadata unavailable" : row.capabilities.join(", ") || "none declared"}`),
   );
@@ -91,8 +87,8 @@ function card(row: LifecycleRow): HTMLElement {
   field(list, "Generation", generation.generationId);
   field(list, "Desired revision", generation.desiredRevision);
   field(list, "Applied revision", row.appliedRevision);
-  field(list, "Host scope", generation.scope.hostId);
-  field(list, "Tenant scope", generation.scope.tenantId);
+  field(list, "Host scope", "browser-demo");
+  field(list, "Tenant scope", tenant);
   details.append(list);
   article.append(details);
   return article;

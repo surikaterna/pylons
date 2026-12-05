@@ -27,3 +27,5 @@ export interface LoaderOptions {
   };
   readonly diagnostics: DiagnosticSink;
 }
+
+export type LoadPolicy = Pick<LoaderOptions, "limits" | "diagnostics">;
