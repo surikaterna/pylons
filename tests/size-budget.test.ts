@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { assertStandaloneCoreBudget } from "../scripts/size-budget.js";
+import { assertPluginSize, assertStandaloneCoreBudget } from "../scripts/size-budget.js";
 
 function compressed(gzip: number, brotli: number) {
   return { gzip: { bytes: gzip }, brotli: { bytes: brotli } };
@@ -19,3 +19,8 @@ for (const profile of ["core", "checkedCore"] as const) {
     });
   }
 }
+
+test("the separate raw plugin cap permits exactly 16,384 bytes", () => {
+  expect(() => assertPluginSize("title-case", 16_384)).not.toThrow();
+  expect(() => assertPluginSize("title-case", 16_385)).toThrow("title-case");
+});

@@ -5,6 +5,7 @@ import {
   type PlanSource,
   type PluginDefinition,
   parsePluginPackage,
+  parseResolvedPlan,
   type ResolvedPlan,
   type VerifiedContext,
 } from "@pylons/contracts";
@@ -20,54 +21,46 @@ export function parseCatalog(packages: readonly unknown[]): PluginDefinition[] {
   });
 }
 
-export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, expiresAt: number): ResolvedPlan {
-  const revision = "local-title-editor-1";
+export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, revision: string): ResolvedPlan {
   if (new Set(approvals.map(({ definition }) => definition.pluginId)).size !== approvals.length) throw new Error("Duplicate operator approval");
-  if (new Set(definitions.map(({ identity }) => identity.pluginId)).size !== definitions.length) throw new Error("Pylons refresh failed: invalid-plan");
-  return Object.freeze({
-    schemaVersion: 2,
-    inventory: Object.freeze({
-      schemaVersion: 2,
+  const parsed = parseResolvedPlan({
+    schemaVersion: 3,
+    inventory: {
+      schemaVersion: 3,
       revision,
-      validity: Object.freeze({ freshUntil: expiresAt, authorizedUntil: expiresAt }),
-      installations: Object.freeze(definitions.map((definition) => installation(definition, approvals))),
-    }),
-    // Definitions came from parseCatalog and are already deeply immutable.
-    definitions: Object.freeze([...definitions]),
-    configs: Object.freeze(
-      definitions.map(({ identity }) => Object.freeze({ schemaVersion: 2, revision, definition: identityRef(identity), values: Object.freeze({}) })),
-    ),
-    provenance: Object.freeze({ sourceId: "local-catalog", revision, authorizationId: context.authorizationId }),
+      installations: definitions.map((definition) => installation(definition, approvals)),
+    },
+    definitions,
+    configs: definitions.map(({ identity }) => ({ schemaVersion: 2, revision, definition: identityRef(identity), values: {} })),
+    provenance: { sourceId: "local-catalog", revision, authorizationId: context.authorizationId },
   });
+  if (!parsed.success) throw new Error("Pylons refresh failed: invalid-plan");
+  return parsed.data;
 }
 
 function installation(definition: PluginDefinition, approvals: readonly Approval[]): Installation {
   const approval = approvals.find((entry) => sameDefinition(entry.definition, definition.identity));
-  const operatorBindings = (approval?.bindings ?? []).map((binding) => Object.freeze({ ...binding, integrity: Object.freeze({ ...binding.integrity }) }));
+  const operatorBindings = approval?.bindings ?? [];
   const selectedExtensions = operatorBindings.map(({ extensionId }) => extensionId);
-  if (new Set(selectedExtensions).size !== selectedExtensions.length) throw new Error("Pylons refresh failed: invalid-plan");
-  for (const binding of operatorBindings) {
-    if (!definition.extensions.some(({ id, artifactKey }) => id === binding.extensionId && artifactKey === binding.artifactKey))
-      throw new Error("Pylons refresh failed: invalid-plan");
-  }
-  return Object.freeze({
+  return {
     definition: identityRef(definition.identity),
     enabled: true,
-    selectedExtensions: Object.freeze(selectedExtensions),
-    operatorBindings: Object.freeze(operatorBindings),
-  });
+    selectedExtensions,
+    operatorBindings,
+  };
 }
 
 function identityRef({ pluginId, definitionVersion }: DefinitionRef): DefinitionRef {
-  return Object.freeze({ pluginId, definitionVersion });
+  return { pluginId, definitionVersion };
 }
 
-export function localSource(plan: ResolvedPlan, context: VerifiedContext): PlanSource {
+export function localSource(plan: () => ResolvedPlan | undefined, context: VerifiedContext): PlanSource {
   return {
     async read(actual, cancellation) {
       if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
       if (!matchesContext(actual, context)) return { success: false, error: { code: "unauthorized" } };
-      return { success: true, data: plan };
+      const candidate = plan();
+      return candidate ? { success: true, data: candidate } : { success: false, error: { code: "unavailable" } };
     },
   };
 }

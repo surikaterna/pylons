@@ -4,9 +4,9 @@ import { startFixture } from "../apps/fixture-server/main.js";
 import { balanced, check, get, logging } from "./demo-assert.js";
 import { client } from "./demo-client.js";
 import { demandAndReuse, discovery, keyboard, serverBypass } from "./demo-happy.js";
-import { cleanup, expiry, failure, late, updates } from "./demo-risks.js";
+import { authority, cleanup, failure, late, updates } from "./demo-risks.js";
 
-const scenarios = ["happy", "update", "expiry", "network", "partial", "cleanup", "read", "load", "init"];
+const scenarios = ["happy", "update", "authority", "network", "partial", "cleanup", "read", "load", "init"];
 async function run(host: Host, scenario: string): Promise<void> {
   const fixture = await startFixture();
   const consumer = await client(host, fixture.origin);
@@ -20,7 +20,7 @@ async function run(host: Host, scenario: string): Promise<void> {
       await serverBypass(consumer, host);
       await keyboard(consumer);
     } else if (scenario === "update") await updates(consumer, fixture);
-    else if (scenario === "expiry") await expiry(consumer, fixture);
+    else if (scenario === "authority") await authority(consumer, fixture, host);
     else if (scenario === "network" || scenario === "partial") await failure(consumer, fixture, host, scenario === "partial");
     else if (scenario === "cleanup") await cleanup(consumer, fixture);
     else if (scenario === "read" || scenario === "load" || scenario === "init") await late(consumer, fixture, host, scenario);

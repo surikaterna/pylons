@@ -1,7 +1,7 @@
 # HTTP metadata source (.5)
 
-Canonical **armada-0wq76.5** only; implementation candidate awaiting independent
-Auditor, not a release or registry availability claim. Worktree
+Originally **armada-0wq76.5**; v3 adapter migration under **armada-63vqn**.
+This is not a release or registry availability claim. Initial implementation worktree
 `/home/sprawl/projects/pylons/worktrees/source-http`, branch
 `feature/pylons-source-http`, exact base
 `5abc6113414f5fed86b712709e5bd49066b502f5`. See [provenance](provenance.md)
@@ -10,25 +10,49 @@ for setup, rights, source revisions and unchanged prior-stage scope.
 ## API and authority
 
 The [package README](../packages/source-http/README.md) is the control-response
-and recovery contract. Both source and context-bound catalog parse the existing
-canonical v2 ResolvedPlan. Catalog returns only the requested
+and recovery contract. Both source and context-bound catalog parse the
+canonical v3 `ResolvedPlan` (inventory v3, config v2, definition v1), with
+no plan deadlines or legacy-wire conversion. Catalog returns only the requested
 metadata with proof of source/revision/config/authorization correspondence;
 global unassigned definitions are deliberately not exposed without that proof.
 Source metadata trust is separate from artifact admission. Mandatory injected
-authorization/endpoint/transport/clock plus explicit byte/time/freshness bounds
-have no allow-default or universal TTL. VerifiedContext carries only the host-verified
+authorization/endpoint/transport/clock plus explicit byte/time/read-age bounds
+have no allow-default or universal TTL. `VerifiedContext` carries only the host-verified
 authorization grant identity. Route and credentials are bound by the host in the
 endpoint resolver and authorization policy.
 
-No cache, denial cache or invalidation event exists. Recovery is caller reread.
-Every read reauthorizes; callers retaining plans must honor both freshness and
-authorization deadlines. Local latest-read tokens (adapter instance, authorization,
+No cache, polling or invalidation event exists. Recovery is caller reread.
+Every read reauthorizes for its bound request and endpoint. On both ports, the
+clock must remain finite and nondecreasing at the checks, and metadata reads
+must finish before both the grant's absolute deadline and request start plus
+its maximum read age. The final clock sample is the acceptance point, after
+metadata selection, watchdog/transport cleanup and the caller's cancellation
+getter. The adapter then checks only its own cancellation and supersession
+state so it can reject reentrant interruption from the clock. The caller
+cancellation subscription is released after the result promise settles.
+Acceptance does not bound when the caller resumes after awaiting the result.
+The same grant binds provenance; Contracts checks
+revision coherence. Those bounds say nothing about how long an applied plan
+is valid. Metadata grant denial or expiry, HTTP 401/403 and unreachable
+transport fail the read as `unavailable`. Hosts can enforce offline-sensitive
+per-call denial and independently revoke an applied plan on an authoritative
+host decision. Local latest-read tokens (adapter instance, authorization,
 kind and reference lane), not revision lexical order, reject late completions.
 Neutral root and optional fetch subpath have strict portable declarations.
 Fetch-only internal compilation uses DOM definitions for actual fetch, but its
 public declaration contains only the neutral HttpTransport return type.
 
-## Validation coverage and commands
+## v3 integration boundary
+
+The fixture emits v3 on its existing metadata and catalog routes, with config
+v2 and definition v1. The shared source retains host-bound endpoints and
+credentials and a finite metadata grant; that grant bounds the read, not
+the applied plan. A fixture HTTP 403 makes the read unavailable without
+revoking the applied plan. Offline-sensitive denial belongs in host admission
+or per-call policy; withdrawal requires explicit host revocation. The compiled
+and packed source consumers use v3 fixtures.
+
+## Historical .5 validation coverage and commands
 
 All commands run with pinned Bun1.4.2, TypeScript5.9.3, Biome2.4.13,
 @types/bun1.4.0 and Changesets2.29.7. Existing webpack5.106.2/MF2.9.0,

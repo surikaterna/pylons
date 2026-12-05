@@ -37,9 +37,8 @@ export function definition(executable = false): PluginDefinition {
 }
 export function inventory(executable = false): InstallationInventory {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     revision: "revision-a",
-    validity: { freshUntil: 1000, authorizedUntil: 2000 },
     installations: [
       {
         definition: { pluginId: "example.validation", definitionVersion: "definition-2" },
@@ -60,7 +59,7 @@ export function config(revision = "revision-a"): ConfigSideband {
 }
 export function plan(executable = false): ResolvedPlan {
   return {
-    schemaVersion: 2,
+    schemaVersion: 3,
     inventory: inventory(executable),
     definitions: [definition(executable)],
     configs: [config()],

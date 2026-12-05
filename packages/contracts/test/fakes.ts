@@ -123,9 +123,7 @@ export function factoryFake(contexts: ActivationContext[]): PluginFactory {
                 input,
                 config: context.configuration.values,
                 generation: context.generation.generationId,
-                subject: request.principal.subjectId,
-                credential: request.credential.reference,
-                transaction: request.transaction.id,
+                label: typeof request.hostContext === "string" ? request.hostContext : null,
               },
             };
           },

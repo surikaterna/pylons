@@ -16,11 +16,12 @@ test("opaque revisions are not sorted; desired/applied follow actual supported c
   h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "a"));
   const pending = h.runtime.refresh();
   expect(await started.promise).toBe("a");
-  expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("a");
+  expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("z");
   expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("z");
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   replacement.resolve({ kind: "applied", appliedRevision: "a" });
   expect((await pending).success).toBe(true);
+  expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("a");
   expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("a");
   await h.runtime.shutdown();
 });
@@ -53,7 +54,7 @@ test("unsupported replacement and failures never claim applied and disable stays
   }
 });
 
-test("source failure and invalid candidates do not renew finite prior validity", async () => {
+test("offline and invalid snapshots leave the plan usable without a plan timer until disabled or removed", async () => {
   let sourceResult: Result<ResolvedPlan, SourceFailure> = { success: true, data: plan() };
   const source: PlanSource = {
     async read() {
@@ -63,31 +64,36 @@ test("source failure and invalid candidates do not renew finite prior validity",
   const h = harness(undefined, {}, { source });
   await h.runtime.refresh();
   await h.runtime.demand(capability, signal());
-  sourceResult = { success: false, error: { code: "unavailable" } };
-  expect((await h.runtime.refresh()).success).toBe(false);
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  sourceResult = { success: true, data: plan(undefined, "new", "other") };
-  expect((await h.runtime.refresh()).success).toBe(false);
-  h.clock.advance(1000);
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-  expect(h.runtime.snapshots()[0]?.failureCode).toBe("expired");
-  await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
-});
-
-test("absolute expiry fences metadata, demand and invocation without a timer callback", async () => {
-  const h = harness();
-  await h.runtime.refresh();
-  await h.runtime.demand(capability, signal());
-  expect(h.runtime.metadata()).toHaveLength(1);
+  sourceResult = { success: false, error: { code: "unavailable" } };
+  h.clock.advance(86_400_000);
+  expect((await h.runtime.refresh()).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  // Simulate a suspended scheduler, not a stopped clock.
-  h.clock.time = 1000;
-  expect(h.clock.pending).toBeGreaterThan(0);
-  expect(h.runtime.metadata()).toHaveLength(0);
-  expect((await h.runtime.demand(capability, signal())).success).toBe(false);
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-  expect(h.counts().calls).toBe(1);
+  const received = plan(undefined, "new");
+  for (const mismatch of [{ sourceId: "" }, { revision: "wrong-revision" }, { authorizationId: "other" }]) {
+    const provenance = Object.freeze({ ...received.provenance, ...mismatch });
+    sourceResult = { success: true, data: Object.freeze({ ...received, provenance }) };
+    expect(await h.runtime.refresh()).toEqual({ success: false, error: { code: "invalid-plan" } });
+  }
+  expect(h.clock.pending).toBe(0);
+  for (const value of [plan([{ id: "base", entries: [extension()], enabled: false }], "disable"), plan([], "remove")]) {
+    const removing = value.inventory.installations.length === 0;
+    const before = h.runtime.snapshots()[0]?.generation;
+    const start = h.events.length;
+    sourceResult = { success: true, data: value };
+    expect((await h.runtime.refresh()).success).toBe(true);
+    expect(h.runtime.metadata()).toHaveLength(0);
+    expect((await h.runtime.demand(capability, signal())).success).toBe(false);
+    expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+    if (removing) {
+      expect(h.runtime.snapshots()).toEqual([]);
+      expect(h.events.slice(start)).toMatchObject([
+        { kind: "state-changed", snapshot: { state: "stopped", generation: { ...before, desiredRevision: "remove" } } },
+      ]);
+    } else {
+      expect(h.runtime.snapshots()).toMatchObject([{ state: "disabled" }]);
+    }
+  }
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
 });
@@ -142,7 +148,7 @@ test("shutdown during replacement prevents late application", async () => {
   expect(h.clock.pending).toBe(0);
 });
 
-test("explicit unauthorized source revokes ready admission before validity expires", async () => {
+test("explicit unauthorized source revokes ready admission", async () => {
   let authorized = true;
   const h = harness(
     undefined,
@@ -165,22 +171,24 @@ test("explicit unauthorized source revokes ready admission before validity expir
   await h.runtime.shutdown();
 });
 
-test.each(["shutdown", "expiry", "live"])("unactivated reconfiguration rechecks admission after close (%s)", async (mode) => {
+test.each(["shutdown", "live"])("unactivated reconfiguration publishes a coherent view before notifying (%s)", async (mode) => {
   const h = harness();
   await h.runtime.refresh();
   const original = h.runtime.snapshots()[0]?.generation.generationId;
   const events: string[] = [];
   let closed = false;
+  let observedRevision: string | undefined;
   h.runtime.onState(({ state }) => {
     if (state !== "stopped" || closed) return;
     closed = true;
+    observedRevision = h.runtime.snapshots()[0]?.generation.desiredRevision;
     if (mode === "shutdown") void h.runtime.shutdown();
-    if (mode === "expiry") h.clock.advance(1000);
   });
   h.runtime.onState(({ state }) => events.push(state));
-  h.setPlan(plan(undefined, "r2"));
+  h.setPlan(plan([{ id: "base", entries: [extension()], value: 7 }], "r2"));
   const result = await h.runtime.refresh();
   const final = h.runtime.snapshots()[0];
+  expect(observedRevision).toBe("r2");
   if (mode === "live") {
     expect(result.success).toBe(true);
     expect(events).toEqual(["stopped", "blocked"]);
@@ -189,9 +197,10 @@ test.each(["shutdown", "expiry", "live"])("unactivated reconfiguration rechecks 
     expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   } else {
     expect(events).not.toContain("blocked");
-    expect(events.at(-1)).toBe(mode === "shutdown" ? "stopped" : "denied");
-    expect(final?.generation.generationId).toBe(original);
-    expect(final?.state).toBe(mode === "shutdown" ? "stopped" : "denied");
+    expect(result).toEqual({ success: false, error: { code: "closed" } });
+    expect(events.at(-1)).toBe("stopped");
+    expect(final?.generation.generationId).not.toBe(original);
+    expect(final?.state).toBe("stopped");
   }
   await h.runtime.shutdown();
 });

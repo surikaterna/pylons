@@ -22,7 +22,7 @@ export async function startFixture(port = 0, horizon = 10000) {
   const trace: HttpTrace[] = [];
   const requests: string[] = [];
   const held = new Map<string, { promise: Promise<void>; release: () => void }>();
-  const faults = new Set<string>();
+  const faults = new Map<string, 401 | 503>();
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port,
@@ -30,15 +30,7 @@ export async function startFixture(port = 0, horizon = 10000) {
       const path = new URL(request.url).pathname.slice(1);
       requests.push(path);
       const response = await route(path, request, server.url.href, output, artifacts, scopes, held, faults);
-      const bytes = await response.arrayBuffer();
-      trace.push({
-        path,
-        status: response.status,
-        bytes: bytes.byteLength,
-        sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
-        at: Date.now(),
-      });
-      return responseBytes(path, bytes, response.status);
+      return recordResponse(trace, path, response);
     },
     error: () => Response.json({ error: "fixture-failed" }, { status: 503 }),
   });
@@ -54,14 +46,28 @@ export async function startFixture(port = 0, horizon = 10000) {
     release(key: string) {
       release(held, key);
     },
-    fail(path: string) {
-      faults.add(path);
+    fail(path: string, status: 401 | 503 = 503) {
+      faults.set(path, status);
+    },
+    recover(path: string) {
+      faults.delete(path);
     },
     async stop() {
       for (const key of held.keys()) release(held, key);
       await server.stop(true);
     },
   };
+}
+async function recordResponse(trace: HttpTrace[], path: string, response: Response): Promise<Response> {
+  const bytes = await response.arrayBuffer();
+  trace.push({
+    path,
+    status: response.status,
+    bytes: bytes.byteLength,
+    sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+    at: Date.now(),
+  });
+  return responseBytes(path, bytes, response.status);
 }
 function responseBytes(path: string, bytes: ArrayBuffer, status: number): Response {
   return new Response(bytes, {
@@ -93,12 +99,13 @@ async function route(
   artifacts: readonly Artifact[],
   scopes: { a: ScopeState; b: ScopeState },
   held: Map<string, { promise: Promise<void>; release: () => void }>,
-  faults: ReadonlySet<string>,
+  faults: ReadonlyMap<string, 401 | 503>,
 ): Promise<Response> {
   if (request.method === "OPTIONS") return new Response(null, { status: 204 });
   if (path === "control") return control(request, scopes);
   await held.get(path)?.promise;
-  if (faults.has(path)) return Response.json({ error: "SECRET_ERROR_SENTINEL" }, { status: 503 });
+  const status = faults.get(path);
+  if (status !== undefined) return Response.json({ error: "SECRET_ERROR_SENTINEL" }, { status });
   if (path === "operator/artifacts")
     return request.headers.get("authorization") === "Bearer demo-operator" ? Response.json(artifacts) : new Response(null, { status: 401 });
   if (path.startsWith("metadata/") || path.startsWith("catalog/")) return metadata(path, request, origin, artifacts, scopes);
@@ -120,7 +127,9 @@ async function route(
 function metadata(path: string, request: Request, origin: string, artifacts: readonly Artifact[], scopes: { a: ScopeState; b: ScopeState }): Response {
   const [, host, scope] = path.split("/");
   if (!tenant(scope) || !(host === "server" || host === "browser" || host === "cli")) return new Response(null, { status: 404 });
-  if (request.headers.get("authorization") !== `Bearer metadata-${host}-${scope}` || !scopes[scope].authorized) return new Response(null, { status: 403 });
-  if (scopes[scope].outage) return new Response(null, { status: 503 });
-  return Response.json(resolvedPlan(host satisfies Host, scope, origin, artifacts, scopes[scope]));
+  const current = scopes[scope];
+  if (request.headers.get("authorization") !== `Bearer metadata-${host}-${scope}` || !current.authorized || Date.now() >= current.metadataUntil)
+    return new Response(null, { status: 403 });
+  if (current.outage) return new Response(null, { status: 503 });
+  return Response.json(resolvedPlan(host satisfies Host, scope, origin, artifacts, current));
 }

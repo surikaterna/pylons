@@ -114,8 +114,8 @@ function verify(result: Proof, scenario: string, traces: readonly Trace[]) {
   if (positive) {
     assert.equal(result.proof.sameFactory, true);
     assert.deepEqual(result.proof.instances, [
-      { first: { valid: true, tenant: "a", identity: "a-first" }, second: { valid: true, tenant: "a", identity: "a-second" } },
-      { first: { valid: false, tenant: "b", identity: "b-first" }, second: { valid: false, tenant: "b", identity: "b-second" } },
+      { first: { valid: true, tenant: "a", label: "a-first" }, second: { valid: true, tenant: "a", label: "a-second" } },
+      { first: { valid: false, tenant: "b", label: "b-first" }, second: { valid: false, tenant: "b", label: "b-second" } },
     ]);
     assert.equal(traces[0]?.path, "metadata");
   }

@@ -30,16 +30,7 @@ async function scoped(factory: PluginFactory, request: LoadRequest, tenant: stri
 }
 
 async function invoke(provider: Provider, tenant: string, invocation: string) {
-  const identity = `${tenant}-${invocation}`;
-  const result = await provider.invoke(
-    { title: "four" },
-    {
-      principal: { subjectId: identity },
-      credential: { reference: `${identity}-credential` },
-      transaction: { id: `${identity}-transaction` },
-      cancellation: neverCancelled,
-    },
-  );
+  const result = await provider.invoke({ title: "four" }, { cancellation: neverCancelled, hostContext: `${tenant}-${invocation}` });
   if (!result.success) throw new Error("invoke-failed");
   return result.data;
 }

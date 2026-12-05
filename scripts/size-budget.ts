@@ -2,6 +2,12 @@ import assert from "node:assert/strict";
 
 type CompressedSize = { gzip: { bytes: number }; brotli: { bytes: number } };
 
+const pluginCap = 16_384;
+
+export function assertPluginSize(name: string, bytes: number): void {
+  assert(bytes <= pluginCap, `${name}: ${bytes} bytes exceeds the ${pluginCap}-byte plugin cap`);
+}
+
 export function assertStandaloneCoreBudget(bundles: Record<"core" | "checkedCore", CompressedSize>): void {
   for (const profile of ["core", "checkedCore"] as const) {
     const { gzip, brotli } = bundles[profile];

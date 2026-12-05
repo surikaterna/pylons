@@ -13,8 +13,8 @@ try {
   if (!origin || title === undefined) throw new Error("arguments-invalid");
   const session = await activate(origin, "cli", bunLoader(origin));
   try {
-    const first = await session.invoke({ title }, requestContext("cli-first"));
-    const second = await session.invoke({ title }, requestContext("cli-second"));
+    const first = await session.invoke({ title }, requestContext());
+    const second = await session.invoke({ title }, requestContext());
     console.log(JSON.stringify({ host: "cli", first, second, counts: session.counts() }));
     if (!first.success) process.exitCode = 2;
     else if (isObject(first.data) && first.data.valid === false) process.exitCode = 1;

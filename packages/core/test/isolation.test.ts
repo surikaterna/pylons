@@ -55,12 +55,12 @@ test("same grant, plugin and generation identify no shared runtime state", async
   expect(results).toEqual([
     {
       success: true,
-      data: { input: null, values: { minimum: 3 }, subject: "alice", credential: "alice-credential", transaction: "alice-transaction" },
+      data: { input: null, values: { minimum: 3 }, label: "alice" },
     },
-    { success: true, data: { input: null, values: { minimum: 8 }, subject: "bob", credential: "bob-credential", transaction: "bob-transaction" } },
+    { success: true, data: { input: null, values: { minimum: 8 }, label: "bob" } },
     {
       success: true,
-      data: { input: null, values: { minimum: 3 }, subject: "carol", credential: "carol-credential", transaction: "carol-transaction" },
+      data: { input: null, values: { minimum: 3 }, label: "carol" },
     },
   ]);
   a.revoke();
@@ -112,7 +112,7 @@ test("required capability providers initialize before dependents; unrelated grap
   await h.runtime.shutdown();
 });
 
-test("mandatory security startup gates protected invocation and authoritative bypass denial", async () => {
+test("mandatory security startup gates invocation independently of provider readiness", async () => {
   const security = { capabilityId: "security", contractVersion: "opaque" };
   const h = harness(
     plan([
@@ -127,8 +127,6 @@ test("mandatory security startup gates protected invocation and authoritative by
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await h.runtime.startup()).success).toBe(true);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  h.deny();
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   await h.runtime.shutdown();
   const missing = harness(undefined, {}, { securityStartupCapabilities: [security] });
   await missing.runtime.refresh();

@@ -21,7 +21,7 @@ export interface PresentedAction extends TitleAction {
   readonly mapping: ArtifactMapping;
 }
 
-function sameMapping(left: ArtifactMapping, right: ArtifactMapping): boolean {
+export function sameMapping(left: ArtifactMapping, right: ArtifactMapping): boolean {
   return (
     sameBinding(left.binding, right.binding) &&
     left.host === right.host &&
@@ -83,7 +83,7 @@ function selectedExtensions(plan: ResolvedPlan, snapshots: readonly RuntimeSnaps
   // Cold eligible extensions are blocked until demand; even dependency-blocked
   // selections count towards Pylons capability ambiguity.
   return snapshots.flatMap((snapshot) => {
-    if (snapshot.state !== "blocked" || snapshot.extensionId === undefined) return [];
+    if ((snapshot.state !== "blocked" && snapshot.state !== "ready") || snapshot.extensionId === undefined) return [];
     const definition = plan.definitions.find(({ identity }) => sameDefinition(identity, snapshot.generation.definition));
     const extension = definition?.extensions.find(({ id }) => id === snapshot.extensionId);
     const installation = plan.inventory.installations.find(({ definition }) => sameDefinition(definition, snapshot.generation.definition));

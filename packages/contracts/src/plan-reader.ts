@@ -1,4 +1,4 @@
-import { type DeclarationPath, list, own, readPlanVersion, record, reject, text } from "./declaration-input.js";
+import { type DeclarationPath, readField, readList, readText, readWireVersion, record, reject } from "./declaration-input.js";
 import { isIdentifier, readDefinition } from "./declaration-reader.js";
 import type { DefinitionRef, PluginDefinition } from "./definition.js";
 import type { Installation } from "./installation.js";
@@ -49,20 +49,20 @@ function checkReferences(plan: ResolvedPlan, path: DeclarationPath): void {
 function readProvenance(value: JsonValue | undefined, path: DeclarationPath): ResolvedPlan["provenance"] {
   const input = record(value, path, ["sourceId", "revision", "authorizationId"]);
   return Object.freeze({
-    sourceId: text(own(input, "sourceId"), [...path, "sourceId"], isIdentifier),
-    revision: readRevision(own(input, "revision"), [...path, "revision"]),
-    authorizationId: text(own(input, "authorizationId"), [...path, "authorizationId"], isIdentifier),
+    sourceId: readText(input, path, "sourceId", isIdentifier),
+    revision: readField(input, path, "revision", readRevision),
+    authorizationId: readText(input, path, "authorizationId", isIdentifier),
   });
 }
 
 export function readPlan(value: JsonValue, path: DeclarationPath): ResolvedPlan {
   const input = record(value, path, ["schemaVersion", "inventory", "definitions", "configs", "provenance"]);
   const plan = Object.freeze({
-    schemaVersion: readPlanVersion(input, path),
-    inventory: readInventory(own(input, "inventory"), [...path, "inventory"]),
-    definitions: list(own(input, "definitions"), [...path, "definitions"], readDefinition),
-    configs: list(own(input, "configs"), [...path, "configs"], readConfig),
-    provenance: readProvenance(own(input, "provenance"), [...path, "provenance"]),
+    schemaVersion: readWireVersion(input, path, 3),
+    inventory: readField(input, path, "inventory", readInventory),
+    definitions: readList(input, path, "definitions", readDefinition),
+    configs: readList(input, path, "configs", readConfig),
+    provenance: readField(input, path, "provenance", readProvenance),
   });
   if (plan.provenance.revision !== plan.inventory.revision) reject([...path, "provenance", "revision"], "coherence");
   checkReferences(plan, path);

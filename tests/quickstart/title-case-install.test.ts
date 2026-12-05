@@ -18,12 +18,6 @@ if (!titleApproval || !titleRelease) throw new Error("Missing title case approva
 async function discover(packages: readonly unknown[], approvalData: typeof operator) {
   const { approvals } = await composeCatalog(origin, { packages, operator: approvalData });
   const host = await openTitleHost(packages, approvals, {
-    expiresAt: Date.now() + 60_000,
-    authority: {
-      async authorize() {
-        return { kind: "deny" };
-      },
-    },
     loader: () => ({
       async load() {
         throw new Error("Discovery must not load a release");

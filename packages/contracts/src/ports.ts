@@ -2,7 +2,7 @@ import type { Cancellation } from "./cancellation.js";
 import type { DefinitionRef, Extension, Host, PluginDefinition } from "./definition.js";
 import type { Disposable } from "./disposable.js";
 import type { Event } from "./event.js";
-import type { ArtifactBinding, Installation, Validity } from "./installation.js";
+import type { ArtifactBinding, Installation } from "./installation.js";
 import type { Result } from "./parsing.js";
 import type { ResolvedPlan } from "./plan.js";
 import type { LifecycleEvent, PluginFactory } from "./runtime.js";
@@ -21,8 +21,8 @@ export interface LoadFailure {
 }
 
 export interface PlanSource {
-  // The host binds routing here. Success yields one deeply immutable, coherent plan;
-  // sources crossing an untyped boundary must validate before returning success.
+  // The host binds routing here. Success yields one detached, deeply immutable,
+  // coherent snapshot for the verified context. Validate untyped inputs before success.
   read(context: VerifiedContext, cancellation: Cancellation): Promise<Result<ResolvedPlan, SourceFailure>>;
   readonly onInvalidation?: Event<void>;
 }
@@ -46,10 +46,10 @@ export interface AdmissionRequest {
   readonly host: Host;
   readonly extension?: Extension;
   readonly binding?: ArtifactBinding;
-  readonly validity: Validity;
 }
 export type AdmissionDecision = { readonly kind: "allow" } | { readonly kind: "deny"; readonly code: "unauthorized" | "untrusted" | "expired" | "unsupported" };
 export interface AdmissionPolicy {
+  // Any freshness or time-based denial is based on host policy, not plan fields.
   evaluate(request: AdmissionRequest): Promise<AdmissionDecision>;
 }
 export interface RuntimeObserver {

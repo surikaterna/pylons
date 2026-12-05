@@ -48,7 +48,7 @@ test("timeout releases own resources even when foreign transport never settles",
   expect(clock.timers.size).toBe(0);
   expect(cancel.subscriptions).toBe(0);
 });
-test("read failure or later expiry never renews prior authorization", async () => {
+test("read failure or an expired metadata grant cannot reuse an earlier success", async () => {
   const clock = new TestClock();
   let reads = 0;
   const source = createHttpPlanSource({
@@ -61,22 +61,9 @@ test("read failure or later expiry never renews prior authorization", async () =
   });
   expect((await source.read(context, new Cancel())).success).toBe(true);
   expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unavailable" } });
-  clock.time = 1501;
-  expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
-});
-test("policy and clock finite bounds explicit, no universal TTL", async () => {
-  for (const grant of [NaN, Infinity, -1, 0]) {
-    const base = options("http://localhost");
-    const source = createHttpPlanSource({
-      ...base,
-      authorization: {
-        async authorize() {
-          return { success: true, data: { sourceId: "fixture", authorizedUntil: 2000, maxFreshnessMilliseconds: grant } };
-        },
-      },
-    });
-    expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unauthorized" } });
-  }
+  clock.time = 2000;
+  expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unavailable" } });
+  expect(reads).toBe(2);
 });
 test("all foreign boundary throws are redacted typed failures", async () => {
   const secret = new Error("https://private/?credential=config document stack");

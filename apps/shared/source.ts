@@ -58,7 +58,7 @@ export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: 
         const expected = new URL(`${request.kind === "plan" ? "metadata" : "catalog"}/${host}/${scope}`, origin).href;
         if (endpoint.url !== expected || endpoint.headers.authorization !== token || request.context.authorizationId !== context.authorizationId)
           return { success: false, error: { code: "unauthorized" } };
-        return { success: true, data: { sourceId: "loopback-fixture", authorizedUntil: grantUntil, maxFreshnessMilliseconds: 65000 } };
+        return { success: true, data: { sourceId: "loopback-fixture", authorizedUntil: grantUntil, maxFreshnessMilliseconds: 1000 } };
       },
     },
   };

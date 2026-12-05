@@ -1,4 +1,4 @@
-// The ordinary loopback installer and editor share a wall clock, not a receipt-time lease.
+// The ordinary loopback installer and editor share a wall clock for metadata acceptance only.
 export const grantLifetime = 60_000;
 export const catalogReadTimeout = 2_000;
 export const metadataFileBytes = 16_384;

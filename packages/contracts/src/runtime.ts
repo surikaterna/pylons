@@ -15,7 +15,7 @@ export interface InvocationFailure {
   readonly code: "cancelled" | "denied" | "unavailable" | "invalid-input" | "provider-failed";
 }
 export interface RegistrationFailure {
-  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider";
+  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider" | "activation-ended";
 }
 
 export interface Generation {
@@ -25,18 +25,16 @@ export interface Generation {
   readonly appliedRevision?: string;
 }
 
-// Authority and host resources are request-local; activation receives none of these.
 export interface InvocationContext {
-  readonly principal: { readonly subjectId: string };
-  readonly credential: { readonly reference: string };
-  readonly transaction: { readonly id: string };
   readonly cancellation: Cancellation;
+  // An opaque, request-local handle; Core neither interprets nor copies it.
   readonly hostContext?: unknown;
 }
 export interface Provider {
   invoke(input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
 }
 export interface ProviderRegistrar {
+  /** Register during activation only. The handle can withdraw only this registration, even after activation. */
   register(capability: Capability, provider: Provider): Result<Disposable, RegistrationFailure>;
 }
 export interface OwnedResource {

@@ -5,17 +5,17 @@ import { type Plugin, plugins, type Tenant } from "../shared/domain.js";
 
 export interface ScopeState {
   revision: string;
-  until: number;
+  metadataUntil: number;
   enabled: boolean;
   authorized: boolean;
   outage: boolean;
   version: string;
   values: Record<Plugin, Record<string, JsonValue>>;
 }
-export function state(until: number): ScopeState {
+export function state(metadataUntil: number): ScopeState {
   return {
     revision: "r1",
-    until,
+    metadataUntil,
     enabled: true,
     authorized: true,
     outage: false,
@@ -33,11 +33,10 @@ export function resolvedPlan(host: Host, tenant: Tenant, origin: string, artifac
     operatorBindings: [binding(artifactFor(artifacts, plugin, host), origin, current.version)],
   }));
   const value = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     inventory: {
-      schemaVersion: 2,
+      schemaVersion: 3,
       revision: current.revision,
-      validity: { freshUntil: current.until, authorizedUntil: current.until },
       installations: installations.map((entry) => ({
         ...entry,
         definition: { pluginId: entry.definition.pluginId, definitionVersion: entry.definition.definitionVersion },

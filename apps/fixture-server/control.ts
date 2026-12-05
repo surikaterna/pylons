@@ -13,7 +13,7 @@ export async function control(request: Request, scopes: { a: ScopeState; b: Scop
   }
   if (value.version === "1" || value.version === "2") selected.version = value.version;
   if (typeof value.until === "number" && Number.isFinite(value.until) && value.until > Date.now() && value.until <= Date.now() + 60000)
-    selected.until = value.until;
+    selected.metadataUntil = value.until;
   if (object(value.values)) patchValues(value.values, selected);
   return Response.json({ revision: selected.revision, enabled: selected.enabled, authorized: selected.authorized });
 }

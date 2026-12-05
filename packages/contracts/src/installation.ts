@@ -1,7 +1,6 @@
 import type { DefinitionRef } from "./definition.js";
 import type { JsonValue } from "./json.js";
 
-export type Validity = { readonly freshUntil: number; readonly authorizedUntil: number };
 export type ArtifactBinding = {
   readonly extensionId: string;
   readonly artifactKey: string;
@@ -17,9 +16,8 @@ export type Installation = {
   readonly operatorBindings: readonly ArtifactBinding[];
 };
 export type InstallationInventory = {
-  readonly schemaVersion: 2;
+  readonly schemaVersion: 3;
   readonly revision: string;
-  readonly validity: Validity;
   readonly installations: readonly Installation[];
 };
 export type ConfigSideband = {
