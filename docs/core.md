@@ -74,7 +74,15 @@ Each selected generation has one flight. Demand callers hold individual cancella
 leases; startup holds durable interest. One cancellation cannot abort another caller's
 work. Last-lease abandonment before readiness cancels/closes the old generation; later
 demand gets a new identity. Ready instances belong to the generation until revocation.
-Provider registrations are provisional until activation and required readiness succeed.
+Plugins may register declared capabilities only while their factory activation is pending,
+including after an `await` within the factory. Registrations are provisional until activation
+and required readiness succeed. Core seals registration when it observes factory settlement,
+before post-activation admission and ready observers. A retained registrar then returns
+`activation-ended`; cancelled or closed generations return `closed-generation`.
+Disposal is idempotent and only withdraws that exact registration. A plugin can dispose and
+re-register a declared key during activation, but cannot replace a live provider. Disposing
+a published registration withdraws it once, using the same declared capability tuple as its
+ready event.
 Resources must be handed to `resources.own` immediately, including partial initialization.
 Resource identity is deduplicated within that generation, including an instance also owned
 as a resource. All cleanup attempts start independently; throw, typed failure or configured

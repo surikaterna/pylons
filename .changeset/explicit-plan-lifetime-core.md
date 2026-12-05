@@ -19,3 +19,8 @@ the capability tuple and captures the provider and method bindings. Update
 readiness state outside `isReady()`; the method is a synchronous read-only
 query, not a way to change routing. Dispatch rechecks the same unique ready
 target at entry and result acceptance, not continuously between those checks.
+
+Plugin provider registration is activation-only, including asynchronous work
+awaited by the factory. Retained ports reject registration before post-activation
+admission and publication; disposal withdraws only the exact registration and
+cannot remove a successor registered during activation.

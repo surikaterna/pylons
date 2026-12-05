@@ -1,14 +1,7 @@
 import type { Cancellation, Clock, Disposable } from "@pylons/contracts";
+import { disposeSafely } from "./cancellation.js";
 
 export type Boundary<T> = { readonly kind: "value"; readonly value: T } | { readonly kind: "cancelled" | "timeout" | "failed" };
-
-function release(handle: Disposable | undefined): void {
-  try {
-    handle?.dispose();
-  } catch {
-    // A host cleanup failure must not override the latched outcome or skip other cleanup.
-  }
-}
 
 export function bounded<T>(
   work: () => Promise<T>,
@@ -36,8 +29,8 @@ export function bounded<T>(
     }
     finish = (result) => {
       finish = () => {};
-      release(timer);
-      release(subscription);
+      disposeSafely(timer);
+      disposeSafely(subscription);
       if (result.kind === "timeout") onTimeout?.();
       resolve(result);
     };

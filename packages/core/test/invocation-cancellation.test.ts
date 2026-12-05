@@ -7,6 +7,57 @@ type Outcome = Result<JsonValue, InvocationFailure>;
 const cancelled: Outcome = { success: false, error: { code: "cancelled" } };
 const successful: Outcome = { success: true, data: "completed" };
 
+for (const reject of [false, true]) {
+  test(`watchdog survives throwing unsubscribe, reentrant shutdown and late ${reject ? "rejection" : "success"}`, async () => {
+    const clock = new TestClock();
+    const work = pendingOperation<Outcome>(clock);
+    const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
+    let releases = 0;
+    const caller = new TrackedSignal(() => {
+      releases++;
+      void fixture.runtime.shutdown();
+      throw new Error("host unsubscribe failed");
+    });
+    await start(fixture);
+    const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
+    await work.entered;
+    expect(() => clock.advance(100)).not.toThrow();
+    const failure: Outcome = { success: false, error: { code: "provider-failed" } };
+    expect(await Promise.race([pending, flush()])).toEqual(failure);
+    expect(work.state()).toEqual({ active: true, cancellations: 1, cancelled: true });
+    expect(caller.subscriptions).toBe(0);
+    expect(caller.cancelled).toBe(false);
+    if (reject) work.fail();
+    else work.finish(successful);
+    await fixture.runtime.shutdown();
+    await flush();
+    expect(await pending).toEqual(failure);
+    expect(releases).toBe(1);
+    expect(clock.pending).toBe(0);
+  });
+}
+
+for (const cancel of [false, true]) {
+  test(`throwing caller unsubscribe does not reject a ${cancel ? "cancelled" : "successful"} invocation`, async () => {
+    const clock = new TestClock();
+    const work = pendingOperation<Outcome>(clock, cancelled);
+    const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
+    const caller = new TrackedSignal(() => {
+      throw new Error("host unsubscribe failed");
+    });
+    await start(fixture);
+    const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
+    await work.entered;
+    if (cancel) expect(() => caller.cancel()).not.toThrow();
+    else work.finish(successful);
+    expect(await Promise.race([pending, flush()])).toEqual(cancel ? cancelled : successful);
+    expect(work.state()).toEqual({ active: false, cancellations: Number(cancel), cancelled: cancel });
+    expect(caller.subscriptions).toBe(0);
+    await fixture.runtime.shutdown();
+    expect(clock.pending).toBe(0);
+  });
+}
+
 const laterActions: readonly ("caller" | "shutdown")[] = ["caller", "shutdown"];
 for (const later of laterActions) {
   test(`provider deadline cancels cooperative work before result and later ${later}`, async () => {

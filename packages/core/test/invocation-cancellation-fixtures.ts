@@ -21,6 +21,8 @@ const securityProvider: Provider = {
 export class TrackedSignal implements Cancellation {
   cancelled = false;
   private readonly listeners = new Set<() => void>();
+  constructor(private readonly onDispose = () => {}) {}
+
   get subscriptions(): number {
     return this.listeners.size;
   }
@@ -30,6 +32,7 @@ export class TrackedSignal implements Cancellation {
     return {
       dispose: () => {
         this.listeners.delete(listener);
+        this.onDispose();
       },
     };
   }

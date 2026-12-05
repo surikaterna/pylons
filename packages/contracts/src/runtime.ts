@@ -15,7 +15,7 @@ export interface InvocationFailure {
   readonly code: "cancelled" | "denied" | "unavailable" | "invalid-input" | "provider-failed";
 }
 export interface RegistrationFailure {
-  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider";
+  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider" | "activation-ended";
 }
 
 export interface Generation {
@@ -34,6 +34,7 @@ export interface Provider {
   invoke(input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
 }
 export interface ProviderRegistrar {
+  /** Register during activation only. The handle can withdraw only this registration, even after activation. */
   register(capability: Capability, provider: Provider): Result<Disposable, RegistrationFailure>;
 }
 export interface OwnedResource {

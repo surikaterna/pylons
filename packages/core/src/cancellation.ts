@@ -1,6 +1,14 @@
 import type { Cancellation, Disposable } from "@pylons/contracts";
 import { createEventEmitter } from "./eventemitter.js";
 
+export function disposeSafely(handle: Disposable | undefined): void {
+  try {
+    handle?.dispose();
+  } catch {
+    // A host cleanup failure must not override settlement or skip other cleanup.
+  }
+}
+
 export class CancellationSource implements Cancellation {
   readonly #emitter = createEventEmitter<void>();
   #cancelledState = false;
@@ -11,15 +19,25 @@ export class CancellationSource implements Cancellation {
   }
 
   constructor(parents: readonly Cancellation[] = []) {
-    for (const parent of parents) {
-      if (this.#cancelledState) break;
-      if (parent.cancelled) this.cancel();
-      else {
-        const subscription = parent.onCancel(() => this.cancel());
-        if (this.#cancelledState) subscription.dispose();
-        else this.#subscriptions.push(subscription);
+    try {
+      for (const parent of parents) {
+        if (this.#cancelledState) break;
+        this.#link(parent);
       }
+    } catch (error) {
+      this.dispose();
+      throw error;
     }
+  }
+
+  #link(parent: Cancellation): void {
+    if (parent.cancelled) {
+      this.cancel();
+      return;
+    }
+    const subscription = parent.onCancel(() => this.cancel());
+    if (this.#cancelledState) disposeSafely(subscription);
+    else this.#subscriptions.push(subscription);
   }
 
   cancel(): void {
@@ -30,7 +48,7 @@ export class CancellationSource implements Cancellation {
   }
 
   dispose(): void {
-    for (const subscription of this.#subscriptions.splice(0)) subscription.dispose();
+    for (const subscription of this.#subscriptions.splice(0)) disposeSafely(subscription);
     this.#emitter.dispose();
   }
 }

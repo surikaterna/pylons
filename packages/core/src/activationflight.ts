@@ -1,5 +1,5 @@
 import type { Cancellation, Disposable, Result } from "@pylons/contracts";
-import { CancellationSource } from "./cancellation.js";
+import { CancellationSource, disposeSafely } from "./cancellation.js";
 import type { CoreFailure } from "./types.js";
 
 type Outcome = Result<undefined, CoreFailure>;
@@ -45,13 +45,13 @@ export class ActivationFlight {
       const finish = (outcome: Outcome): void => {
         if (finished) return;
         finished = true;
-        subscription?.dispose();
+        disposeSafely(subscription);
         this.leases--;
         resolve(outcome);
         if (!this.settled && this.leases === 0 && !this.startup) this.close();
       };
       subscription = caller.onCancel(() => finish({ success: false, error: { code: "cancelled" } }));
-      if (finished) subscription.dispose();
+      if (finished) disposeSafely(subscription);
       this.result.then(finish);
     });
   }

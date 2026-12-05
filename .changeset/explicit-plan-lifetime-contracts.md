@@ -6,3 +6,6 @@ Require v3 resolved plans and installation inventories without `validity` or pla
 
 Reduce `InvocationContext` to cancellation and optional opaque `hostContext`;
 remove caller principal, credential and transaction fields.
+
+`RegistrationFailure.code` includes `activation-ended` for a registrar used
+after factory activation. Exhaustive consumers must handle this additional case.

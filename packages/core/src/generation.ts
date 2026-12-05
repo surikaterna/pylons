@@ -156,20 +156,23 @@ export class Generation {
       !caller?.cancelled && this.#owner.current(this) && !this.closed && !admission?.cancelled && (!!replacement || this.#owner.admittingEpoch() === admission);
     if (!admission || !current()) return false;
     const cancellation = new CancellationSource(caller ? [this.lifetime, admission, caller] : [this.lifetime, admission]);
+    let decision: Awaited<ReturnType<typeof evaluateSelection>>;
     try {
-      const decision = await evaluateSelection(replacement ?? this.selection, this.evaluate, this.#options, cancellation);
-      if (decision.kind !== "value" || !current()) return false;
-      if (decision.value === "allow") return true;
-      this.#observation.diagnose("admission-denied");
-      if (current()) void this.close("denied");
-      return false;
+      decision = await evaluateSelection(replacement ?? this.selection, this.evaluate, this.#options, cancellation);
     } finally {
       cancellation.dispose();
     }
+    // Unsubscribing a caller can reenter before a policy decision is acted upon.
+    if (decision.kind !== "value" || !current()) return false;
+    if (decision.value === "allow") return true;
+    this.#observation.diagnose("admission-denied");
+    if (current()) void this.close("denied");
+    return false;
   }
 
   demand(cancellation: Cancellation, startup = false): Promise<Result<undefined, CoreFailure>> {
-    if (this.ready()) return this.#demandReady();
+    const admission = this.#owner.admission;
+    if (this.ready()) return this.#demandReady(cancellation, admission);
     if (this.closed || !this.#owner.current(this) || !this.#owner.admittingEpoch() || !this.selection.eligible || this.replacing)
       return Promise.resolve({ success: false, error: { code: "unavailable" } });
     if (this.state === "failed" || this.state === "restart-required" || this.failureCode)
@@ -181,9 +184,15 @@ export class Generation {
     return this.flight.join(cancellation, startup);
   }
 
-  async #demandReady(): Promise<Result<undefined, CoreFailure>> {
-    if ((await this.allowed()) && this.ready()) return { success: true, data: undefined };
-    return { success: false, error: { code: "unavailable" } };
+  async #demandReady(cancellation: Cancellation, admission: Cancellation): Promise<Result<undefined, CoreFailure>> {
+    const unavailable: Result<undefined, CoreFailure> = { success: false, error: { code: "unavailable" } };
+    if (this.#owner.admittingEpoch() !== admission) return unavailable;
+    const ready = (await this.allowed(undefined, cancellation)) && !cancellation.cancelled && this.ready() && this.providers.complete();
+    const cancelled = cancellation.cancelled;
+    // Both policy cleanup and the final readiness sample can reenter and fence this demand.
+    if (!this.#current() || this.#owner.admittingEpoch() !== admission) return unavailable;
+    if (cancelled) return { success: false, error: { code: "cancelled" } };
+    return ready ? { success: true, data: undefined } : unavailable;
   }
 
   async #activate(cancellation: Cancellation): Promise<Result<undefined, CoreFailure>> {
@@ -224,20 +233,26 @@ export class Generation {
     if (!this.#canActivate(cancellation)) return { success: false, error: { code: "unavailable" } };
     const activated = await bounded(
       async () => {
-        const result = await factory.activate({
-          generation: this.#generation(),
-          host: this.#options.host,
-          configuration: this.selection.configuration,
-          cancellation,
-          providers: this.providers,
-          resources: this.resources,
-        });
+        let result: Awaited<ReturnType<PluginFactory["activate"]>>;
+        try {
+          result = await factory.activate({
+            generation: this.#generation(),
+            host: this.#options.host,
+            configuration: this.selection.configuration,
+            cancellation,
+            providers: this.providers.activationPort(cancellation),
+            resources: this.resources,
+          });
+        } finally {
+          this.providers.seal();
+        }
         if (result.success) this.resources.own(result.data);
         return result;
       },
       this.#options.clock,
       this.#options.bounds.activation,
       cancellation,
+      () => this.providers.seal(),
     );
     if (activated.kind !== "value") return this.#fail("activation-failed", activated.kind === "timeout" ? "timeout" : "unavailable");
     if (!activated.value.success) return this.#fail("activation-failed");
