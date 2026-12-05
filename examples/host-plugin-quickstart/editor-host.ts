@@ -1,7 +1,7 @@
 import type { ArtifactBinding, ArtifactLoader, DiagnosticSink, ResolvedPlan } from "@pylons/contracts";
 import { type ArtifactMapping, createBrowserLoader } from "@pylons/loader-mf/browser";
 import { readGrant } from "./catalog-client.js";
-import { localContext, type localSession } from "./fixture-context.js";
+import { localContext } from "./fixture-context.js";
 import { createTitleHost } from "./host.js";
 import { localPlan, sameBinding } from "./local-plan.js";
 import { localLoaderOptions } from "./mf-release.js";
@@ -75,13 +75,12 @@ function snapshotBindings(plan: ResolvedPlan, releases: readonly Release[], bind
   }
 }
 
-export function createEditorHost(origin: string, session: ReturnType<typeof localSession>, note: (text: string) => void) {
+export function createEditorHost(origin: string, note: (text: string) => void) {
   // An in-flight load can only resolve a binding from its own plan. Unused snapshots can be collected.
   const bindings = new WeakMap<ArtifactBinding, Release>();
   let retained: readonly Release[] = [];
   let diagnostics: DiagnosticSink | undefined;
   const host = createTitleHost({
-    authority: session.authority,
     didFind: ({ code, pluginId, contributionId }) => note([code, pluginId, contributionId].filter(Boolean).join(" · ")),
     loader(sink) {
       diagnostics = sink;

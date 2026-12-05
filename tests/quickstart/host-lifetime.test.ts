@@ -16,7 +16,6 @@ function trackedHost() {
   let cleanups = 0;
   let invocations = 0;
   const host = createTitleHost({
-    authority: session.authority,
     loader: () => ({
       async load({ extension }) {
         const [capability] = extension.provides;

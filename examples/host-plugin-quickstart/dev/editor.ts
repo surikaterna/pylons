@@ -103,7 +103,6 @@ async function show() {
   try {
     const data = await connect(signal);
     const metadata = await openTitleHost(data.packages, data.approvals, {
-      authority: session.authority,
       loader: () => ({
         async load() {
           throw new Error("Discovery must not load artifacts");

@@ -54,10 +54,10 @@ needs its own catalog. There is no save or HMR.
    match the selected extension's provided and demand-activation capability.
    Ambiguous owners, provider references, or action IDs are rejected.
 3. [`dispatch.ts`](dispatch.ts) uses the selected contribution's provider,
-   not a plugin ID or filename. The app checks the current principal and verified
-   context **before** `demand()` because demand can fetch/execute code. Core
-   separately calls the fixture authority during `invoke()`, so a role change
-   while waiting to load can still deny the call.
+   not a plugin ID or filename. The app checks the current role **before**
+   `demand()` because demand can fetch/execute code. It rechecks after demand
+   and before accepting results, and cancels a pending click when the role
+   is withdrawn. The provider receives only cancellation, not caller identity.
 4. [`operator-catalog.ts`](operator-catalog.ts) joins installed declarations to
    operator approvals. [`mf-release.ts`](mf-release.ts) translates each approved
    browser release into its own single-script MF mapping. [`serve.ts`](serve.ts)

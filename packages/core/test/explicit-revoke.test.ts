@@ -42,13 +42,13 @@ for (const origin of origins) {
     expect(later).toEqual(["blocked", ...boundaries.slice(0, boundaries.indexOf(boundary)), "denied"]);
     expect(lifecycle.filter((event) => event.kind === "provider-changed")).toEqual([]);
     expect((await runtime.invoke(capability, null, request())).success).toBe(false);
-    expect(h.counts().authorizations).toBe(0);
+    expect(h.counts().calls).toBe(0);
     await runtime.shutdown();
   });
 }
 
-test("clock advancement does not withdraw readiness, but revoke requires fresh activation and still checks call authority", async () => {
-  const { runtime, clock, counts, deny } = harness();
+test("clock advancement does not withdraw readiness, but revoke requires fresh activation", async () => {
+  const { runtime, clock, counts } = harness();
   expect((await runtime.refresh()).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   const first = runtime.snapshots()[0]?.generation.generationId;
@@ -62,9 +62,8 @@ test("clock advancement does not withdraw readiness, but revoke requires fresh a
   expect(runtime.snapshots()[0]?.generation.generationId).not.toBe(first);
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
-  deny();
-  expect(await runtime.invoke(capability, null, request())).toEqual({ success: false, error: { code: "denied" } });
-  expect(counts()).toMatchObject({ loads: 2, activations: 2, cleanups: 1, calls: 1, authorizations: 2 });
+  expect((await runtime.invoke(capability, null, request())).success).toBe(true);
+  expect(counts()).toMatchObject({ loads: 2, activations: 2, cleanups: 1, calls: 2 });
   await runtime.shutdown();
 });
 

@@ -1,5 +1,14 @@
 import { expect, test } from "bun:test";
-import type { ActivationContext, ConfigReplacement, Disposable, InvocationContext, ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
+import type {
+  ActivationContext,
+  AdmissionDecision,
+  ConfigReplacement,
+  Disposable,
+  InvocationContext,
+  ResolvedPlan,
+  Result,
+  SourceFailure,
+} from "@pylons/contracts";
 import { createEventEmitter } from "../src/eventemitter.js";
 import { capability, deferred, extension, type Hooks, harness, plan, request, signal } from "./fixtures.js";
 
@@ -12,8 +21,9 @@ function barriers() {
   const cleanup = deferred<typeof cleanupSuccess>();
   const providerEntered = deferred<InvocationContext>();
   const provider = deferred<void>();
-  const authorityEntered = deferred<InvocationContext>();
-  const authority = deferred<{ kind: "allow" }>();
+  const admissionEntered = deferred<void>();
+  const admission = deferred<AdmissionDecision>();
+  let holdAdmission = false;
   const replacements: string[] = [];
   const dispatches: string[] = [];
   let onCleanup: (() => void) | undefined;
@@ -26,8 +36,17 @@ function barriers() {
     cleanup,
     providerEntered,
     provider,
-    authorityEntered,
-    authority,
+    admissionEntered,
+    admission,
+    armAdmission: () => {
+      holdAdmission = true;
+    },
+    async policy(): Promise<AdmissionDecision> {
+      if (!holdAdmission) return { kind: "allow" };
+      holdAdmission = false;
+      admissionEntered.resolve();
+      return admission.promise;
+    },
     replacements,
     dispatches,
     setCleanupHook,
@@ -57,7 +76,7 @@ function replacementFixture(nextValue = 2) {
   );
   const h = harness(
     initial,
-    { activate: activation(b) },
+    { activate: activation(b), policy: b.policy },
     {
       source: {
         async read() {
@@ -67,13 +86,6 @@ function replacementFixture(nextValue = 2) {
           return next.promise;
         },
         onInvalidation: hints.event,
-      },
-      authority: {
-        async authorize({ invocation }) {
-          if (invocation.principal.subjectId !== "hold-dispatch") return { kind: "allow" };
-          b.authorityEntered.resolve(invocation);
-          return b.authority.promise;
-        },
       },
     },
   );
@@ -86,9 +98,9 @@ function activation(b: ReturnType<typeof barriers>): NonNullable<Hooks["activate
     const removing = configuration.definition.pluginId === "removed";
     const registration = context.providers.register(removing ? removed : capability, {
       async invoke(_input, invocation) {
-        b.dispatches.push(invocation.principal.subjectId);
+        b.dispatches.push(typeof invocation.hostContext === "string" ? invocation.hostContext : "unexpected");
         const values = configuration.values;
-        if (invocation.principal.subjectId === "hold-result") {
+        if (invocation.hostContext === "hold-result") {
           b.providerEntered.resolve(invocation);
           await b.provider.promise;
         }
@@ -124,12 +136,14 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
   const prior = runtime.snapshots();
   const eventCount = f.events.length;
   const heldResult = runtime.invoke(capability, null, request("hold-result"));
+  const dispatched = await f.providerEntered.promise;
+  f.armAdmission();
   const heldDispatch = runtime.invoke(capability, null, request("hold-dispatch"));
-  const [dispatched, waiting] = await Promise.all([f.providerEntered.promise, f.authorityEntered.promise]);
+  await f.admissionEntered.promise;
   const refresh = runtime.refresh();
   await f.cleanupEntered.promise;
   f.hints.fire();
-  expect([dispatched.cancellation.cancelled, waiting.cancellation.cancelled]).toEqual([true, true]);
+  expect(dispatched.cancellation.cancelled).toBe(true);
   expect(runtime.snapshots()).toEqual(prior);
   expect(runtime.metadata()).toEqual([]);
   expect(f.events).toHaveLength(eventCount);
@@ -144,11 +158,11 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
   f.next.resolve(success ? { success: true, data: candidate("C", 3) } : { success: false, error: { code: "unavailable" } });
   expect((await refresh).success).toBe(success);
   await expectPublished(f, success ? "C" : "B", success ? 3 : 2);
-  f.authority.resolve({ kind: "allow" });
+  f.admission.resolve({ kind: "allow" });
   f.provider.resolve();
   expect((await heldDispatch).success).toBe(false);
   expect((await heldResult).success).toBe(false);
-  expect(f.dispatches).toEqual(["hold-result", "alice", "alice"]);
+  expect(f.dispatches).toEqual(["hold-result", "default", "default"]);
   expect(f.replacements).toEqual(success ? ["B", "C"] : ["B"]);
   expect(runtime.snapshots()[0]?.generation.generationId).toBe(prior[0]?.generation.generationId);
   expect(f.counts().activations).toBe(2);

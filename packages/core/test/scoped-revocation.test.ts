@@ -3,6 +3,7 @@ import type {
   ActivatedInstance,
   ActivationContext,
   ActivationFailure,
+  AdmissionDecision,
   InvocationContext,
   PlanSource,
   Provider,
@@ -231,52 +232,31 @@ test("revocation cancels an external invocation and rejects its late result even
   expect(h.clock.pending).toBe(0);
 });
 
-test("revocation during per-call authorization cannot publish or invoke in a recovered admission epoch", async () => {
-  const source = sourceControl();
-  let decisions = 0;
-  let calls = 0;
-  const started = deferred<InvocationContext>();
-  const decision = deferred<{ readonly kind: "allow" }>();
-  const h = harness(
-    plan([]),
-    {},
-    {
-      source: source.port,
-      authority: {
-        async authorize(value) {
-          decisions++;
-          if (decisions !== 1) return { kind: "allow" };
-          started.resolve(value.invocation);
-          return decision.promise;
-        },
-      },
-      hostCapabilities: [
-        {
-          capability,
-          isReady: () => true,
-          provider: {
-            async invoke() {
-              calls++;
-              return { success: true, data: null };
-            },
-          },
-        },
-      ],
+test("revocation during artifact admission cannot dispatch in a recovered admission epoch", async () => {
+  const started = deferred<void>();
+  const decision = deferred<AdmissionDecision>();
+  let hold = false;
+  const h = harness(undefined, {
+    async policy() {
+      if (!hold) return { kind: "allow" };
+      hold = false;
+      started.resolve();
+      return decision.promise;
     },
-  );
+  });
   await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
+  hold = true;
   const old = h.runtime.invoke(capability, null, request());
-  const context = await started.promise;
-  source.setAuthorized(false);
+  await started.promise;
+  await h.runtime.revoke();
   await h.runtime.refresh();
-  expect(context.cancellation.cancelled).toBe(true);
-  source.setAuthorized(true);
-  await h.runtime.refresh();
+  await h.runtime.demand(capability, signal());
   decision.resolve({ kind: "allow" });
   expect((await old).success).toBe(false);
-  expect(calls).toBe(0);
+  expect(h.counts().calls).toBe(0);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  expect(calls).toBe(1);
+  expect(h.counts().calls).toBe(1);
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
 });

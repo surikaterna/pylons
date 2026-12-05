@@ -149,7 +149,7 @@ reply, press **Ctrl+D** on an empty line to close stdin and exit the transport; 
 clean session normally exits0 even if a validation reply was invalid. Cleanup or
 infrastructure failure can make the process exit2. No forced kill
 on passing cases. Same-process repeat/concurrent requests reuse factories but own
-separate mutable scope instances and fresh principal/reference/transaction/cancellation.
+separate mutable scope instances and fresh cancellation and opaque trace handles.
 
 The managed fixture stops serving authorized metadata reads after **60 seconds**.
 Restart `bun run demo` for a fresh read window if testing takes longer. Browser
@@ -182,7 +182,8 @@ requests return401/403 without provider execution or foreign metadata disclosure
 
 External `credential-policy@1` host capability is an actually initialized synthetic
 credential policy, not a third remote plugin. False readiness fails startup/protected
-calls; true readiness never replaces per-call InvocationAuthority. AdmissionPolicy
+calls; true readiness never replaces the app's per-call credential, route and
+capability checks. No bearer or identity reaches the provider. AdmissionPolicy
 checks scoped assignment/enablement; loader independently pins full definition,
 binding, publisher/operator/origin, single-script profile and SHA before evaluation.
 Metadata endpoint identity/context grants come from the root, not plan self-claims.
@@ -249,7 +250,7 @@ scoped revocation, not a Core plan timer.
 | D01 | A/B canonical metadata/catalog, different graphs, zero executable requests/evaluation/activation |
 | D02 | Real status/bytes/SHA responses, local results, A/B scoped activation; B base-only excludes reference |
 | D03 | Two cold demand callers, one cancellation/survivor, zero subscriptions; repeats/concurrent calls no reactivation |
-| D04 | All four document combinations, actual reference execution, changed users, unique request transactions/reference checks |
+| D04 | All four document combinations, actual reference execution, changed users, minimal provider context and unique request traces |
 | D05 | Startup false/true/false, authoritative wrong-tenant guarded call; server401/403/422 bypass negatives; keyboard browser |
 | D06 | Applied exact replacement vs failed/mismatched desired-only, absent reference replacement, explicit version conflict |
 | D07 | Disable while restart-required; failed reads retain warm selection, per-call reference denial, explicit revoke fences held refresh and leaves the other scope usable |

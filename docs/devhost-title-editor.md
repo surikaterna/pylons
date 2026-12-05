@@ -155,8 +155,9 @@ before interpreting that assertion for the lifetime candidate.
 - One disposable opaque-origin frame owns one Core runtime, factory, and
   module cache. The parent bridge carries approved public metadata and
   bytes, bounded title text, and narrow results, not the parent invocation
-  context, credential, or host context. The frame creates its own local
-  fixture context and a trusted local snapshot under `@pylons/core/local-debug`.
+  context. The parent checks its local role and owns cancellation; the frame
+  supplies only its own cancellation link and a trusted local snapshot under
+  `@pylons/core/local-debug`.
   Frame retirement revokes the snapshot's lifetime. This does not promote
   any serialized source plan or bypass the packed host's policy.
   The frame runs the existing factory and registration ABI.

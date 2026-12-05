@@ -2,18 +2,22 @@ import { expect, test } from "bun:test";
 import type { ActivatedInstance, ActivationContext, ActivationFailure, Result } from "@pylons/contracts";
 import { capability, capabilityDependency, deferred, extension, flush, harness, plan, pluginDependency, request, signal } from "./fixtures.js";
 
-test("metadata is zero execution; demand is singleflight and invoke authorizes every call", async () => {
-  const h = harness();
+test("metadata is zero execution; demand is singleflight and invoke checks artifact admission", async () => {
+  let allowed = true;
+  const h = harness(undefined, {
+    async policy() {
+      return allowed ? { kind: "allow" } : { kind: "deny", code: "untrusted" };
+    },
+  });
   expect((await h.runtime.refresh()).success).toBe(true);
   expect(h.runtime.metadata()).toHaveLength(1);
   expect(h.counts().loads).toBe(0);
   await Promise.all([h.runtime.demand(capability, signal()), h.runtime.demand(capability, signal())]);
   expect(h.counts().activations).toBe(1);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  h.deny();
-  expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: false, error: { code: "denied" } });
+  allowed = false;
+  expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: false, error: { code: "unavailable" } });
   expect(h.counts().calls).toBe(1);
-  expect(h.counts().authorizations).toBe(2);
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
 });

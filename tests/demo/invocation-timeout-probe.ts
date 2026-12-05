@@ -42,6 +42,7 @@ function emptyPlan() {
 }
 
 function cooperativeProvider() {
+  const entered = Promise.withResolvers<void>();
   let context: InvocationContext | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
   let finish: ((result: Result<JsonValue, InvocationFailure>) => void) | undefined;
@@ -61,11 +62,13 @@ function cooperativeProvider() {
           clearInterval(interval);
           resolve({ success: false, error: { code: "cancelled" } });
         });
+        entered.resolve();
       });
     },
   };
   return {
     provider,
+    entered: entered.promise,
     state: () => ({ cancellationObserved, providerCancelled: context?.cancellation.cancelled ?? false, active, fallbackCleanups }),
     dispose() {
       if (active) fallbackCleanups++;
@@ -103,11 +106,6 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
         return { kind: "allow" };
       },
     },
-    authority: {
-      async authorize() {
-        return { kind: "allow" };
-      },
-    },
     clock,
     observer: { observe() {} },
     diagnostics: { write() {} },
@@ -130,13 +128,10 @@ function released(state: ReturnType<ReturnType<typeof cooperativeProvider>["stat
 
 async function exercise(mode: Mode, runtime: Runtime, caller: Signal, cooperative: ReturnType<typeof cooperativeProvider>) {
   const invocation = runtime.invoke({ capabilityId: "validation", contractVersion: "1" }, null, {
-    principal: { subjectId: "probe-user" },
-    credential: { reference: "probe-reference" },
-    transaction: { id: "probe-transaction" },
     cancellation: caller,
   });
   if (mode === "shutdown") {
-    await Bun.sleep(5);
+    await Promise.race([cooperative.entered, invocation]);
     const beforeExternal = cooperative.state();
     const shutdown = await runtime.shutdown();
     const result = await invocation;

@@ -1,6 +1,6 @@
 import type { ConfigSideband, PluginFactory } from "@pylons/contracts";
 import { object, validation } from "../../../apps/shared/domain.js";
-import { acquired, remoteEvent } from "../../../apps/shared/trace-contract.js";
+import { acquired, invocationTrace, remoteEvent } from "../../../apps/shared/trace-contract.js";
 import { initialize, resources } from "../../shared/resources.js";
 
 const plugin = "basic-validation";
@@ -23,9 +23,7 @@ export const factory: PluginFactory = {
         if (request.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
         remoteEvent("invocation", plugin, context, {
           applied: appliedRevision,
-          subject: request.principal.subjectId,
-          transaction: request.transaction.id,
-          requestMatches: request.credential.reference === `credential:${request.principal.subjectId}`,
+          ...invocationTrace(request),
         });
         const title = object(input) ? input.title : undefined;
         return { success: true, data: { valid: typeof title === "string" && title.length >= (appliedMinimum ?? 1) } };

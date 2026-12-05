@@ -23,7 +23,6 @@ export function validateServices(options: RuntimeServices): void {
   if (!options.bounds || names.some((key) => !Number.isFinite(options.bounds[key]) || options.bounds[key] <= 0)) throw new RuntimeConfigurationError();
   if (
     !options.loader ||
-    !options.authority ||
     !options.clock ||
     !options.observer ||
     !options.diagnostics ||
@@ -140,11 +139,12 @@ async function invoke(
   const admission = coordinator.admission;
   const generation = coordinator.resolve(capability);
   const current = () => coordinator.admissionCurrent(admission);
-  const result = await guardedInvoke(options, capability, input, context, {
+  const result = await guardedInvoke(options.clock, input, context, {
     cancellations: generation ? [coordinator.lifetime, admission, generation.lifetime] : [coordinator.lifetime, admission],
     ready: () => current() && coordinator.securityReady() && coordinator.providerReady(capability) && (!generation || generation.ready()) && current(),
-    admit: () => coordinator.admit(capability),
+    admit: (cancellation) => current() && coordinator.admit(capability, cancellation),
     provider: () => {
+      if (!current() || !coordinator.securityReady() || (generation && !generation.ready())) return undefined;
       const provider = coordinator.provider(capability);
       return current() ? provider : undefined;
     },

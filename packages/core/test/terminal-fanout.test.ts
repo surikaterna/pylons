@@ -162,7 +162,7 @@ test.each(terminalCases)("terminal callback %s / %s keeps ordered g1 fanout", as
   }
   await expectFenced(runtime);
   expect(f.calls).toEqual({ cleanup: 1, replace: 0, invoke: 0 });
-  expect(f.counts()).toMatchObject({ loads: 1, activations: 1, authorizations: 0 });
+  expect(f.counts()).toMatchObject({ loads: 1, activations: 1, calls: 0 });
   const final = runtime.snapshots()[0];
   if (!final) throw new Error("Missing terminal snapshot");
   expect(final.state).toBe(action === "shutdown" ? "stopped" : "denied");
@@ -265,7 +265,7 @@ test("a displaced generation's terminal commits even when a later replacement ca
   expect(terminal.map(trace)).toEqual([`${id}:disabled`, ...final.map(trace)]);
   for (const feed of feeds) expect(feed.slice(-terminal.length)).toEqual(terminal);
   await expectFenced(runtime);
-  expect(counts()).toMatchObject({ loads: 2, activations: 2, cleanups: 2, authorizations: 0 });
+  expect(counts()).toMatchObject({ loads: 2, activations: 2, cleanups: 2, calls: 0 });
   await runtime.shutdown();
   expect(counts().cleanups).toBe(2);
 });

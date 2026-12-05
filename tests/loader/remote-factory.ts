@@ -20,7 +20,8 @@ export const factory = Object.freeze<PluginFactory>({
           if (stopped) return { success: false, error: { code: "unavailable" } };
           metrics.invoked++;
           const title = object(input) && typeof input.title === "string" ? input.title : "";
-          return { success: true, data: { valid: title.length >= minimum, tenant, identity: request.principal.subjectId } };
+          const label = typeof request.hostContext === "string" ? request.hostContext : null;
+          return { success: true, data: { valid: title.length >= minimum, tenant, label } };
         },
       },
     );

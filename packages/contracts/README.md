@@ -1,5 +1,10 @@
 # @pylons/contracts
 
+Providers implement `invoke(input, context)`. `InvocationContext` supplies
+`cancellation` and optional opaque `hostContext`, not caller principal,
+credential or transaction fields. Host/service authorization is separate from
+`VerifiedContext` used for plan and artifact admission.
+
 Unpublished **0.0.0**, MIT, Copyright (c) Surikaterna. ESM and TypeScript
 declarations only; no CJS compatibility claim. The initial minor changeset records
 additive 0.1.0 intent; no versioning or publication has occurred.

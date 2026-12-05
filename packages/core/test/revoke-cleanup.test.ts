@@ -24,7 +24,7 @@ function fixture() {
     ctx.providers.register(capability, {
       async invoke(_input, context) {
         calls.invocations++;
-        if (context.principal.subjectId !== "hold") return { success: true, data: ctx.generation.generationId };
+        if (context.hostContext !== "hold") return { success: true, data: ctx.generation.generationId };
         context.cancellation.onCancel(() => calls.cancelled++);
         held.invoking.resolve(context.cancellation);
         return held.output.promise;

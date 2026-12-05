@@ -1,66 +1,62 @@
-import type { Cancellation, Capability, InvocationContext, InvocationFailure, JsonValue, Provider, Result } from "@pylons/contracts";
+import type { Cancellation, Clock, InvocationContext, InvocationFailure, JsonValue, Provider, Result } from "@pylons/contracts";
 import { bounded } from "./boundary.js";
 import { CancellationSource } from "./cancellation.js";
-import type { RuntimeServices } from "./types.js";
+
+function failure(code: InvocationFailure["code"]): Result<never, InvocationFailure> {
+  return { success: false, error: { code } };
+}
 
 export interface InvocationGuard {
   readonly cancellations: readonly Cancellation[];
   readonly providerTimeout: number | undefined;
   ready(): boolean;
-  admit(): Promise<boolean>;
+  admit(cancellation: Cancellation): Promise<boolean> | false;
   provider(): Provider | undefined;
 }
 
 export async function guardedInvoke(
-  options: RuntimeServices,
-  capability: Capability,
+  clock: Clock,
   input: JsonValue,
   request: InvocationContext,
   guard: InvocationGuard,
 ): Promise<Result<JsonValue, InvocationFailure>> {
   const cancellation = new CancellationSource([request.cancellation, ...guard.cancellations]);
   try {
-    return await invoke(options, capability, input, request, guard, cancellation);
+    return await invoke(clock, input, request, guard, cancellation);
   } finally {
     cancellation.dispose();
   }
 }
 
 async function invoke(
-  options: RuntimeServices,
-  capability: Capability,
+  clock: Clock,
   input: JsonValue,
   request: InvocationContext,
   guard: InvocationGuard,
   cancellation: CancellationSource,
 ): Promise<Result<JsonValue, InvocationFailure>> {
-  const context: InvocationContext = Object.freeze({
-    ...request,
+  if (cancellation.cancelled) return failure("cancelled");
+  const admitted = await guard.admit(cancellation);
+  if (!guard.ready()) return failure("unavailable");
+  if (cancellation.cancelled) return failure("cancelled");
+  if (!admitted) return failure("unavailable");
+  const { hostContext } = request;
+  const context = Object.freeze(hostContext === undefined ? { cancellation } : { cancellation, hostContext });
+  const result = await bounded(
+    () => {
+      // Scheduling and host readiness are callback boundaries; lookup only at entry.
+      const provider = guard.provider();
+      if (cancellation.cancelled) return Promise.resolve(failure("cancelled"));
+      return provider ? provider.invoke(input, context) : Promise.resolve(failure("unavailable"));
+    },
+    clock,
+    guard.providerTimeout,
     cancellation,
-    principal: Object.freeze({ ...request.principal }),
-    credential: Object.freeze({ ...request.credential }),
-    transaction: Object.freeze({ ...request.transaction }),
-  });
-  if (context.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-  if (!guard.ready() || !(await guard.admit())) return { success: false, error: { code: "unavailable" } };
-  const onTimeout = () => cancellation.cancel();
-  const authorization = await bounded(
-    () => options.authority.authorize({ verifiedContext: options.context, capability, invocation: context }),
-    options.clock,
-    options.bounds.policy,
-    cancellation,
-    onTimeout,
+    () => cancellation.cancel(),
   );
-  if (authorization.kind === "timeout") return { success: false, error: { code: "denied" } };
-  if (authorization.kind !== "value" || authorization.value.kind !== "allow")
-    return { success: false, error: { code: context.cancellation.cancelled ? "cancelled" : "denied" } };
-  if (!guard.ready() || !(await guard.admit()) || context.cancellation.cancelled) return { success: false, error: { code: "unavailable" } };
-  const provider = guard.provider();
-  if (!provider) return { success: false, error: { code: "unavailable" } };
-  const result = await bounded(() => provider.invoke(input, context), options.clock, guard.providerTimeout, cancellation, onTimeout);
-  if (result.kind === "timeout") return { success: false, error: { code: "provider-failed" } };
-  if (!guard.ready()) return { success: false, error: { code: "unavailable" } };
-  if (context.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-  if (result.kind !== "value") return { success: false, error: { code: "provider-failed" } };
+  if (result.kind === "timeout") return failure("provider-failed");
+  if (!guard.ready()) return failure("unavailable");
+  if (cancellation.cancelled) return failure("cancelled");
+  if (result.kind !== "value") return failure("provider-failed");
   return result.value;
 }
