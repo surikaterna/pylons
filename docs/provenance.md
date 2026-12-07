@@ -1,5 +1,11 @@
 # Foundation provenance
 
+**Historical stage record:** pending-audit, no-PR and bootstrap wording below
+describes the respective stages, not current status or permission. See the
+[agent handoff](agent-handoff.md) for the integrated source checkpoint and
+canonical tracking. These records retain the original source revisions, legal
+attribution and proposal transformations/restoration hashes.
+
 Canonical issue **armada-0wq76.1**; planning armada-9jpyz; epic armada-0wq76.
 This is the private foundation, not a runtime extraction/release or accepted architecture.
 The user approved public surikaterna/pylons, cloning/setup, pinned tooling installation,
@@ -59,7 +65,7 @@ tests, READMEs and this evidence are original foundation material, not runtime r
 
 ## Local bootstrap and isolation
 
-The initially empty public remote has no default branch or remote heads yet.
+At bootstrap, the initially empty public remote had no default branch or remote heads.
 bd 1.2.2 init automatically committed nonproduction infrastructure as
 `d34177ca331d3a077aedacedb45113aee307df0e`; the owner/Builder explicitly approved
 retaining that inspected seed as a setup exception after it was reported.

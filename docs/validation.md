@@ -1,5 +1,9 @@
 # Project validation
 
+These are standing gate instructions. See the [agent handoff](agent-handoff.md)
+for source and review status; the current checkpoint's observed outcomes are
+recorded [separately below](#2026-12-07-integrated-checkpoint-evidence).
+
 ## Local scratch setup
 
 Before launching either title editor or running the quickstart QA (including
@@ -117,10 +121,9 @@ The [packed size report](size.md) compares the historical Zod baseline
 `627f590` and the earlier lean cutover `76606d3`. Neither column measures the
 host-acquisition candidate. At the historical #5/base `67c0491`, checked Core
 measured 11,218 gzip and 10,235 Brotli bytes and missed the strict gzip gate.
-No integrated candidate measurement or qualified new pin is recorded here.
-The fixed editor pin is unchanged pending a reproducible measurement of the
-integrated candidate. A functional trace or one observed hash does not qualify
-a new pin.
+See the dated checkpoint evidence below for the integrated result. The fixed
+editor pin is unchanged and unqualified for the integrated checkpoint. A
+functional trace or a repeatable observed hash does not qualify a new pin.
 
 With the same clean, authorized candidate SHA used for the local qualification
 script, use the [scratch setup](#local-scratch-setup) and the pinned tools in the
@@ -158,6 +161,20 @@ gate. Keep the candidate's qualified measurements and raw editor pin separate
 from historical results. After an authorized pin update, qualify the resulting
 SHA with both commands; root E2E already reruns the fixed-pin proof. Do not
 claim full qualification until both commands pass for the same SHA.
+
+### 2026-12-07 integrated checkpoint evidence
+
+The [source checkpoint](agent-handoff.md#source-and-review-snapshot-2026-12-07)
+`4192a5db15c8945dc548e05821a41971ec68fab8` has the same tree
+`a6d8901ba2c40630aead6fffb1dbdea4b8106bf6` as the tested
+`57ba505c0ea2399635e7495cf379bc3ae857b219`. The fresh local assessment under
+`/var/tmp/pylons-postmerge-four.tMTy0aNf` ran on `57ba505`, not on the handoff
+docs revision. Clean-SHA qualification reached the first packed editor hash
+assertion in root E2E and failed; the remainder of the fixed-pin matrix did not
+pass. Isolated lifetime diagnostics passed separately, not as a pin substitute.
+The separate revision size run failed: checked Core measured **11,103 gzip /
+10,160 Brotli bytes**, with **864 gzip bytes** to remove to reach at most
+10,239. No qualified replacement pin, hosted green or release is established.
 
 ### Historical packed editor: ordinary catalog renewal (armada-cslp8)
 

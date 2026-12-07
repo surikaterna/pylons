@@ -1,17 +1,21 @@
 # Three-host, two-tenant private showcase — armada-0wq76.7
 
-Independent integrated audit is required before source delivery. No
-registry/version/PR/merge/Ghost adoption. The original `.7` demo base was
+See the [agent handoff](agent-handoff.md) for the integrated source checkpoint,
+review status and permissions. This runbook does not authorize delivery or release.
+Historically, the original `.7` demo base was
 `9c1eb16d6f11361863ab1eaa2949fa23e74d0ab2`, plus verified armada-44vqo correction
 (Auditor `01a0f574-161a-79b5-9027-491b6199a410`). Canonical status/evidence live in
 Beads, not this runbook. Owned new source is MIT; existing provenance/specs retained.
 
 ## Build and run
 
+For an authorized, owned run, use installed tools and the pinned workspace graph.
+See [validation](validation.md#validation-gates) for provisioning requirements
+and clean-SHA qualification.
+
 ```sh
-mise trust
-mise install
-bun install --frozen-lockfile
+export PATH="$HOME/.local/share/mise/installs/bun/1.4.2/bin:$PATH"
+bun --version # 1.4.2
 bun run typecheck
 bun run build
 bun run demo -- --smoke
@@ -24,10 +28,10 @@ ephemeral URL, and CLI fixture origin. Ctrl+C stops owned runtime/transport/fixt
 resources. Interactive supervision has NO automatic child kill deadline: the
 60-second fixture window limits metadata reads, not process or plan lifetime.
 E2E clients separately select an explicit bounded supervisor. Managed smoke
-performs finite work and shuts down
-explicitly; its regression has an external5s test deadline, not a managed-child TTL.
-If4040 is occupied, leave the other listener untouched unless its owner authorizes
-stopping it. Automated checks use isolated loopback namespaces, not a port switch.
+performs finite work on an ephemeral fixture port and shuts down explicitly;
+its regression has an external 5s deadline, not a managed-child TTL.
+If port 4040 is occupied, stop and leave the other listener untouched.
+Run full qualification in its isolated loopback namespace, not by switching ports.
 Do not expose this synthetic loopback fixture to production/network users.
 
 Tenant selection belongs to this application: it binds each route to its own
@@ -82,12 +86,18 @@ a collaborator ignores cancellation. Other awaited UI results also check closure
 
 ## Test the CLI in a second terminal
 
-First complete the build above and keep `bun run demo` running in terminal1.
-In terminal2, from the repository root, use its printed **cliOrigin** fixture URL,
-NOT the ephemeral authoritative server URL. Typically:
+First complete the build above and keep `bun run demo` running in Terminal 1.
+In Terminal 2, change to the root of the same worktree and run this setup before
+any CLI command. Replace the example `ORIGIN` with the printed **cliOrigin**
+fixture URL, not the ephemeral authoritative server URL.
 
 ```sh
-ORIGIN=http://127.0.0.1:4040
+export PATH="$HOME/.local/share/mise/installs/bun/1.4.2/bin:$PATH"
+if [ "$(bun --version)" != "1.4.2" ]; then
+  printf '%s\n' 'Bun 1.4.2 is required in Terminal 2.' >&2
+  exit 1
+fi
+ORIGIN=http://127.0.0.1:4040/
 ```
 
 Run each one-shot command separately; check `$?` immediately after each. Expected
@@ -233,7 +243,7 @@ only the named tenant's authorization and runtime selection. Example config chan
 
 ```sh
 curl -H 'Authorization: Bearer demo-operator' -H 'Content-Type: application/json' \
-  -d '{"tenant":"a","revision":"r2","values":{"basic-validation":{"minLength":8}}}' "$ORIGIN/control"
+  -d '{"tenant":"a","revision":"r2","values":{"basic-validation":{"minLength":8}}}' "${ORIGIN%/}/control"
 ```
 
 Library fixture controls additionally hold/release actual metadata/artifact/init
@@ -277,10 +287,10 @@ Counts come from actual instrumentation, NEVER debug-log parsing or scripted tot
 Late held-response records describe fixture-produced responses, not acceptance by a
 closed caller. Snapshot readiness/publication assertions remain separate.
 
-R1/R2 regressions: `bun run test:demo:ui` drives seven fresh compiled Chromium
-cases (abort/HTTP503/invalidJSON/invalidshape/held-shutdown/suppressed-abort guard/
-superseded response), with zero unhandled page rejections. It is included in
-`test:demo:e2e`. R3: `bun run test:demo:interactive` runs the actual managed command
+`bun run test:demo:ui` drives seven fresh compiled Chromium UI cases
+(abort/HTTP503/invalidJSON/invalidshape/held-shutdown/suppressed-abort guard/
+superseded response) plus startup readiness, recovery and withdrawal regressions.
+It is included in `test:demo:e2e`. `bun run test:demo:interactive` runs the managed command
 beyond12s, verifies live authenticated requests and local providers, then explicitly
 signals shutdown and asserts nativeexit0/no signal termination, balanced resources,
 zero timers and closed transports. This long regression is in root `test:e2e`, NOT
@@ -310,7 +320,7 @@ killed. Cleanup failure is a typed result, not readiness or validation success.
 
 `.demo-build` is the ONLY owned deletion target of demo build; symlinks are refused
 and tested. `.feasibility-build`/`.loader-build` remain independent. Private workspace
-addition changes only lock workspace records, no vendor resolutions/pins. No new
-changeset for private demo surfaces; the verified core PATCH/initial MINOR remain
-unchanged. Mandatory root/dedicated gate outcomes, exact artifacts/graphs/tar hashes,
+addition at the original showcase stage changed only lock workspace records, not
+vendor resolutions/pins. The private demo itself is not publishable. Root/dedicated
+gate outcomes, exact artifacts/graphs/tar hashes,
 touched-path ledger and sorted-path/NUL/fileSHAhex/LF fingerprint are recorded in Beads.
