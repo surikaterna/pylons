@@ -7,7 +7,7 @@ async function main(): Promise<void> {
   const origin = process.argv[2];
   if (!origin) throw new Error("input-failed");
   const host = await serverHost(origin, "server");
-  host.policy.initialize(true);
+  host.initializeSecurity(true);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: Number(process.argv[3] ?? 0),

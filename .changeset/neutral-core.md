@@ -2,4 +2,5 @@
 "@pylons/core": minor
 ---
 
-Introduce a scoped neutral lifecycle core with explicit injected authority and lifecycle boundaries.
+Introduce a neutral lifecycle core with explicit artifact admission and
+lifecycle boundaries.

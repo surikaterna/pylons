@@ -19,9 +19,6 @@ export const factory: PluginFactory = {
     const provider: Provider = {
       async invoke(input, request) {
         if (request.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-        if (!request.principal.subjectId || !request.credential.reference || !request.transaction.id) {
-          return { success: false, error: { code: "denied" } };
-        }
         logger.debug("remote invoked");
         const title = object(input) ? input.title : undefined;
         return { success: true, data: { valid: typeof title === "string" && title.length >= minimum } };

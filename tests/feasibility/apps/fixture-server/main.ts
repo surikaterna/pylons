@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseArtifacts } from "../../artifact-index.js";
 import { fixturePlan } from "../../fixture-metadata.js";
+import { executionDeadlineHeader, maximumExecutionGrantMs } from "../../metadata.js";
 import { cleanupRejectionArtifact } from "../../server-negative-artifacts.js";
 
 export type ServerFault = "hash" | "disabled" | "status" | "timeout" | "disconnect" | "cleanup";
@@ -23,7 +24,10 @@ export async function startFixture(tamper?: ServerFault) {
     const response = await respond(path, server.url.href, output, artifacts, tamper, faultBytes);
     const bytes = await response.arrayBuffer();
     trace.push({ path, status: response.status, bytes: bytes.byteLength });
-    return new Response(bytes, { status: response.status, headers: { "access-control-allow-origin": "*", "content-type": path === "browser" ? "text/html" : path.endsWith(".js") ? "text/javascript" : "application/json", "cache-control": "no-store" } });
+    const headers = new Headers({ "access-control-allow-origin": "*", "access-control-expose-headers": executionDeadlineHeader, "content-type": path === "browser" ? "text/html" : path.endsWith(".js") ? "text/javascript" : "application/json", "cache-control": "no-store" });
+    const executionUntil = response.headers.get(executionDeadlineHeader);
+    if (executionUntil !== null) headers.set(executionDeadlineHeader, executionUntil);
+    return new Response(bytes, { status: response.status, headers });
   } });
   return { origin: server.url.href, trace, requests, artifacts, stop: () => server.stop(true) };
 }
@@ -36,10 +40,10 @@ async function respond(path: string, origin: string, output: string, artifacts: 
   if (path.startsWith("metadata/") && (host === "server" || host === "browser" || host === "cli")) {
     const artifact = artifacts.find((entry) => entry.target === (host === "browser" ? "browser" : "bun"));
     if (artifact) {
-      const plan = fixturePlan(host, origin, tamper === "hash" ? { ...artifact, sha256: "0".repeat(64) } : artifact);
+      const plan = fixturePlan(origin, tamper === "hash" ? { ...artifact, sha256: "0".repeat(64) } : artifact);
       const installation = plan.inventory.installations[0];
       if (tamper === "disabled" && installation) installation.enabled = false;
-      return Response.json(plan);
+      return Response.json(plan, { headers: { [executionDeadlineHeader]: String(Date.now() + maximumExecutionGrantMs) } });
     }
   }
   if (artifacts.some((entry) => entry.file === path)) return new Response(await readFile(resolve(output, path)));

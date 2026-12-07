@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs";
 import { url } from "node:inspector";
 import type { Runtime } from "@pylons/core";
 import { cancellation, candidate } from "./lifecycle.ts";
@@ -7,9 +8,10 @@ const generations = new Map<number, { runtime: Runtime; digest: string }>();
 
 async function stage(build: Extract<Command, { kind: "stage" }>): Promise<Reply> {
   const { epoch, digest } = build;
-  const { runtime, assertSettled } = candidate(build);
+  const { runtime, plan, assertSettled } = candidate(build);
   try {
-    if (!(await runtime.refresh()).success || !(await runtime.startup()).success) throw new Error("startup refused");
+    const applied = await runtime.apply(plan);
+    if (!applied.success || !(await runtime.startup()).success) throw new Error("startup refused");
     const revision = runtime.snapshots().find(({ state }) => state === "ready")?.generation.appliedRevision;
     if (!revision) throw new Error("startup did not apply");
     generations.set(epoch, { runtime, digest });
@@ -31,12 +33,7 @@ async function dispatch(request: Command): Promise<Reply> {
     if (!(await generation.runtime.shutdown()).success) throw new Error("retirement cleanup failed; restart the session");
     return { kind: "retired", epoch, digest };
   }
-  const result = await generation.runtime.invoke(counterCapability, request.count, {
-    principal: { subjectId: "host-feed" },
-    credential: { reference: "trusted-local-counter" },
-    transaction: { id: `event-${request.event}` },
-    cancellation,
-  });
+  const result = await generation.runtime.invoke(counterCapability, request.count, { cancellation });
   if (!result.success || typeof result.data !== "number") return { kind: "rejected", epoch, digest, reason: "counter invocation failed" };
   return { kind: "counted", epoch, digest, event: request.event, count: result.data };
 }
@@ -69,5 +66,3 @@ await serve().catch((error: unknown) => {
   console.error(error);
   process.exit(1);
 });
-
-import { writeSync } from "node:fs";

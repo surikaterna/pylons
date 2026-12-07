@@ -13,7 +13,7 @@ import type {
   InvocationContext,
   InvocationFailure,
   JsonValue,
-  PlanSource,
+  ParsedResolvedPlan,
   Provider,
   Result,
   RuntimeObserver,
@@ -22,7 +22,6 @@ import type {
 } from "@pylons/contracts";
 
 export interface Bounds {
-  readonly source: number;
   readonly policy: number;
   readonly load: number;
   readonly activation: number;
@@ -31,19 +30,12 @@ export interface Bounds {
   readonly cleanup: number;
 }
 
-export interface AuthorizationRequest {
-  readonly verifiedContext: VerifiedContext;
-  readonly capability: Capability;
-  readonly invocation: InvocationContext;
-}
-
-export interface InvocationAuthority {
-  authorize(request: AuthorizationRequest): Promise<{ readonly kind: "allow" } | { readonly kind: "deny" }>;
-}
-
 export interface HostCapability {
+  /** Copied at runtime construction. */
   readonly capability: Capability;
+  /** The provider and its invoke method are bound at runtime construction. */
   readonly provider: Provider;
+  /** Bound at construction. Synchronously read established state without changing routing or readiness. */
   isReady(): boolean;
 }
 
@@ -62,10 +54,8 @@ export interface RuntimeOptions {
   readonly context: VerifiedContext;
   readonly host: Host;
   readonly hostContractVersion: string;
-  readonly source: PlanSource;
   readonly loader: ArtifactLoader;
   readonly policy: AdmissionPolicy;
-  readonly authority: InvocationAuthority;
   readonly clock: Clock;
   readonly observer: RuntimeObserver;
   readonly diagnostics: DiagnosticSink;
@@ -75,6 +65,10 @@ export interface RuntimeOptions {
   readonly hostCapabilities: readonly HostCapability[];
   readonly versionOwnership: VersionOwnership;
 }
+
+export type RuntimeServices = Omit<RuntimeOptions, "policy" | "bounds"> & {
+  readonly bounds: Omit<Bounds, "invocation">;
+};
 
 export interface CoreFailure {
   readonly code: "closed" | "cancelled" | "timeout" | "invalid-plan" | "unavailable" | "blocked" | "restart-required" | "provider-not-ready";
@@ -86,13 +80,21 @@ export interface MetadataEntry {
   readonly contributions: readonly Contribution[];
 }
 
-export interface Runtime {
+export interface RuntimeLifecycle {
   readonly onState: Event<RuntimeSnapshot>;
-  refresh(): Promise<Result<undefined, CoreFailure>>;
   metadata(): readonly MetadataEntry[];
   startup(): Promise<Result<undefined, CoreFailure>>;
   demand(capability: Capability, cancellation: Cancellation): Promise<Result<undefined, CoreFailure>>;
   invoke(capability: Capability, input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
   snapshots(): readonly RuntimeSnapshot[];
+  revoke(): ReturnType<RuntimeLifecycle["shutdown"]>;
   shutdown(): Promise<Result<undefined, { readonly code: "cleanup-failed" }>>;
+}
+
+export interface Runtime extends RuntimeLifecycle {
+  /**
+   * Apply a trusted, deeply immutable plan in call order. Parse untyped ingress
+   * with Contracts before handing it to Core. Each call has its own outcome.
+   */
+  apply(plan: ParsedResolvedPlan): Promise<Result<undefined, CoreFailure>>;
 }

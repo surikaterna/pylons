@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "trustedPublisherIds": ["local_title_author", "local_title_case_author"],
+  "approvals": [
+    {
+      "definition": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+      "definitionSha256": "809c6b916d7dbcd7bdc44aa72b64857c4c34c9d744e703bc981a1a53cbe82a12",
+      "releases": []
+    },
+    {
+      "definition": { "pluginId": "@pylons-demo/slugify-title", "definitionVersion": "2.0.0" },
+      "definitionSha256": "d7f02462afaae9da98e3d610fc718b319d6168eac09fdfd613e167fcd691199f",
+      "releases": [
+        {
+          "host": "browser",
+          "hostContractVersion": "1",
+          "extensionId": "provider",
+          "artifactKey": "factory",
+          "artifactVersion": "2.0.0",
+          "capability": { "capabilityId": "slugify-title.generate", "contractVersion": "2" },
+          "artifactPath": "/artifacts/slugify-title.js",
+          "digest": "f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a",
+          "publisherId": "local_title_author",
+          "container": "example_slugify_title",
+          "expose": "./factory",
+          "exportName": "factory"
+        }
+      ]
+    },
+    {
+      "definition": { "pluginId": "@pylons-demo/title-case", "definitionVersion": "1.0.0" },
+      "definitionSha256": "211029787525582df0cf6820c682f0a1c9c93e103f8c674e9e9448109862041c",
+      "releases": [
+        {
+          "host": "browser",
+          "hostContractVersion": "1",
+          "extensionId": "title-case-provider",
+          "artifactKey": "factory",
+          "artifactVersion": "1.0.0",
+          "capability": { "capabilityId": "title-case.convert", "contractVersion": "2" },
+          "artifactPath": "/artifacts/title-case.js",
+          "digest": "7c966ecf6b6ac638cd2414bf4cd6d4e1f077d92c02f2ac95c05bd7d30dd8a469",
+          "publisherId": "local_title_case_author",
+          "container": "example_title_case",
+          "expose": "./factory",
+          "exportName": "factory"
+        }
+      ]
+    }
+  ]
+}

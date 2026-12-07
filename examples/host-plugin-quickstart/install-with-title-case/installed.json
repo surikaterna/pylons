@@ -1,0 +1,4 @@
+{
+  "schemaVersion": 1,
+  "declarations": ["title-tools.package.json", "slugify-title.package.json", "title-case.package.json"]
+}

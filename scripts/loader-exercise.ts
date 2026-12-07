@@ -4,14 +4,13 @@ import { cancelSource, neverCancelled } from "./loader-fixture.js";
 async function scoped(factory: PluginFactory, request: LoadRequest, tenant: string, minimum: number) {
   let provider: Provider | undefined;
   const instance = await factory.activate({
-    generation: { scope: { hostId: "host", tenantId: tenant }, definition: request.definition.identity, generationId: tenant, desiredRevision: "1" },
+    generation: { definition: request.definition.identity, generationId: "g1", desiredRevision: "1" },
     host: request.host,
     configuration: {
-      schemaVersion: 1,
-      scope: { hostId: "host", tenantId: tenant },
+      schemaVersion: 2,
       revision: "1",
       definition: request.definition.identity,
-      values: { minimum },
+      values: { minimum, tenant },
     },
     cancellation: neverCancelled,
     providers: {
@@ -31,16 +30,7 @@ async function scoped(factory: PluginFactory, request: LoadRequest, tenant: stri
 }
 
 async function invoke(provider: Provider, tenant: string, invocation: string) {
-  const identity = `${tenant}-${invocation}`;
-  const result = await provider.invoke(
-    { title: "four" },
-    {
-      principal: { subjectId: identity },
-      credential: { reference: `${identity}-credential` },
-      transaction: { id: `${identity}-transaction` },
-      cancellation: neverCancelled,
-    },
-  );
+  const result = await provider.invoke({ title: "four" }, { cancellation: neverCancelled, hostContext: `${tenant}-${invocation}` });
   if (!result.success) throw new Error("invoke-failed");
   return result.data;
 }

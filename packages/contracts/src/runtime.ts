@@ -1,7 +1,7 @@
 import type { Cancellation } from "./cancellation.js";
 import type { Capability, DefinitionRef, Host } from "./definition.js";
 import type { Disposable } from "./disposable.js";
-import type { ConfigSideband, Scope } from "./installation.js";
+import type { ConfigSideband } from "./installation.js";
 import type { JsonValue } from "./json.js";
 import type { Result } from "./parsing.js";
 
@@ -15,29 +15,26 @@ export interface InvocationFailure {
   readonly code: "cancelled" | "denied" | "unavailable" | "invalid-input" | "provider-failed";
 }
 export interface RegistrationFailure {
-  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider";
+  readonly code: "duplicate-provider" | "closed-generation" | "undeclared-provider" | "activation-ended";
 }
 
-export interface ScopedGeneration {
-  readonly scope: Scope;
+export interface Generation {
   readonly definition: DefinitionRef;
   readonly generationId: string;
   readonly desiredRevision: string;
   readonly appliedRevision?: string;
 }
 
-// Authority and host resources are request-local; activation receives none of these.
 export interface InvocationContext {
-  readonly principal: { readonly subjectId: string };
-  readonly credential: { readonly reference: string };
-  readonly transaction: { readonly id: string };
   readonly cancellation: Cancellation;
+  // An opaque, request-local handle; Core neither interprets nor copies it.
   readonly hostContext?: unknown;
 }
 export interface Provider {
   invoke(input: JsonValue, context: InvocationContext): Promise<Result<JsonValue, InvocationFailure>>;
 }
 export interface ProviderRegistrar {
+  /** Register during activation only. The handle can withdraw only this registration, even after activation. */
   register(capability: Capability, provider: Provider): Result<Disposable, RegistrationFailure>;
 }
 export interface OwnedResource {
@@ -49,7 +46,7 @@ export interface ResourceOwnership {
 }
 
 export interface ActivationContext {
-  readonly generation: ScopedGeneration;
+  readonly generation: Generation;
   readonly host: Host;
   readonly configuration: ConfigSideband;
   readonly cancellation: Cancellation;
@@ -81,11 +78,11 @@ export type RuntimeState =
   | "declaration-only"
   | "restart-required";
 export interface RuntimeSnapshot {
-  readonly generation: ScopedGeneration;
+  readonly generation: Generation;
   readonly extensionId?: string;
   readonly state: RuntimeState;
-  readonly failureCode?: "dependency-missing" | "dependency-cycle" | "load-failed" | "activation-failed" | "expired" | "cleanup-failed";
+  readonly failureCode?: "dependency-missing" | "dependency-cycle" | "load-failed" | "activation-failed" | "cleanup-failed";
 }
 export type LifecycleEvent =
   | { readonly kind: "state-changed"; readonly snapshot: RuntimeSnapshot }
-  | { readonly kind: "provider-changed"; readonly generation: ScopedGeneration; readonly capability: Capability; readonly ready: boolean };
+  | { readonly kind: "provider-changed"; readonly generation: Generation; readonly capability: Capability; readonly ready: boolean };

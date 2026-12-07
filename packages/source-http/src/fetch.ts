@@ -37,7 +37,14 @@ async function fetchMetadata(request: TransportRequest): Promise<Result<Metadata
     }
     if (request.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
     subscription = request.cancellation.onCancel(() => controller.abort());
-    const response = await fetch(url, { method: "GET", headers: request.endpoint.headers, redirect: "manual", credentials: "omit", signal: controller.signal });
+    const response = await fetch(url, {
+      method: "GET",
+      headers: request.endpoint.headers,
+      redirect: "manual",
+      credentials: "omit",
+      cache: "no-store",
+      signal: controller.signal,
+    });
     if (response.status !== 200) {
       await response.body?.cancel();
       return { success: true, data: { status: response.status, body: "" } };
