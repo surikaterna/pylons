@@ -28,12 +28,44 @@ own scratch children, not the shared parent.
 
 ## Validation gates
 
-Use Bun **1.4.2**, TypeScript **5.9.3** and Biome **2.4.13** as pinned. From the
-assigned worktree run `bun install --frozen-lockfile` and confirm `bun.lock`
-did not change. Run `bun run lint`, `bun run typecheck` (including
-`typecheck:quickstart:author`), `bun run test`, `bun test`, `bun run build`,
-`bun run verify:packages`, `bun run test:e2e`, and `git diff --check`; review
-staged, unstaged and untracked scope with `git status --short`.
+From the root of a clean checkout of the exact authorized candidate commit:
+
+```sh
+# Export the installed pinned tools and set PYLONS_CANDIDATE_REV to the full candidate SHA.
+export PATH="$HOME/.local/share/mise/installs/bun/1.4.2/bin:$PATH"
+export PYLONS_INSPECTOR_NODE="$HOME/.local/share/mise/installs/node/26.13.0/bin/node"
+sh scripts/qualify-local.sh "${PYLONS_CANDIDATE_REV:?set the full candidate commit SHA}"
+```
+
+Provision before running: Bun **1.4.2**, TypeScript **5.9.3**, Biome **2.4.13**,
+Node **26.13.0** for the experiment inspector only, executable system Chromium
+at `/usr/bin/chromium`, `timeout`, `unshare`, `mount`, `ip`,
+and Linux user, mount, PID and network namespace support. Workspace dependencies
+and the Bun cache for the isolated consumer installs must already be populated
+from the pinned graph. Workspace provisioning is separate; with a warm cache
+use `bun install --frozen-lockfile --offline --ignore-scripts` and confirm
+`bun.lock` did not change. Complete the [scratch setup](#local-scratch-setup)
+first. The qualification run binds its private disk-backed `/var/tmp` scratch
+over `/tmp/opencode` inside its own namespace. It has only isolated loopback,
+does not launch or connect to a live demo, and does not bootstrap the workspace
+or download dependencies. The existing packed gates still install tarballs and
+cached dependencies into disposable consumers; a missing prerequisite or cache
+entry fails the run. Several compiled gates require `/usr/bin/chromium`.
+Qualification ignores any inherited `PYLONS_CHROMIUM` so the dev-human and
+dev-browser gates use the same path. Use `PYLONS_CHROMIUM` only when running
+those individual probes directly for focused diagnosis.
+
+The command fails on the first failed gate and prints each gate before running
+it. Root lint and typecheck precede the real build; the build precedes the
+standalone package verification and packed consumers. `bun run test` covers
+the root/package unit inventory except `packages/dev/test`, which is covered by
+`test:devhost:e2e` inside root E2E. Those two inventories cover bare `bun test`
+discovery; do not rerun it for qualification. The command separately runs the
+[startup counter experiment](../experiments/startup-counter-hotswap/README.md)
+pinned lint, typecheck and both verifiers, and the long dev-human debugger
+proof. It finishes with root E2E and `git diff --check`. For the delivered
+patch additionally review `git status --short` and use
+`git diff --check <review-base> <candidate>` to check the committed range.
 
 The [host-acquisition cutover](explicit-plan-lifetime.md) keeps the v3
 plan/inventory wire with v2 config and v1 definition/package authoring.
@@ -44,8 +76,9 @@ never call Core. Root E2E covers demo, dev browser and ordinary packed editor.
 Contracts-only production install (one package), all emitted Contracts JS/types,
 all six installed parsers with valid current records and wrong roots, the bounded
 frozen JSON snapshot, and strict no-DOM NodeNext/Bundler compiler closures. The
-older Zod v3 graph below is historical. Size and pin qualification is a
-[separate gate](#separate-size-and-pin-qualification).
+older Zod v3 graph below is historical. A local pass covers functional tests
+and the checked-in fixed pin, **not** the
+[separate strict revision size gate](#separate-size-and-pin-qualification).
 
 The MF admission slice uses the same compact definition and exact binding reader
 at construction. Both workspace and packed loader E2E assert real named factory
@@ -57,11 +90,11 @@ evaluation for a same-length modified HTTP response. See the
 For the private [title editor quickstart](../examples/host-plugin-quickstart/README.md),
 root lint and typecheck include the example and its strict author project;
 unit gates cover discovery, authorization and invocation boundaries.
-After `bun run typecheck`, `bun run typecheck:quickstart:author` checks both
-actual author entries and their negative type fixtures, `bun test tests/quickstart`
-checks the focused integration boundaries, and `bun run test:quickstart:packed`
-runs the focused Chromium traces against an isolated tarball consumer. For a
-fixed bundle, it checks the raw editor pin for either plugin installed first,
+The included `typecheck:quickstart:author` checks both actual author entries
+and their negative type fixtures. For focused diagnosis, `bun test tests/quickstart`
+checks the integration boundaries, and `bun run test:quickstart:packed` runs
+Chromium traces against an isolated tarball consumer. The packed proof checks
+the raw editor pin for either plugin installed first,
 the second staged but unapproved, and both approved. It invokes both actions in
 both orders. It repeats the matrix with pinned Vite and es-module-lexer
 installed and the dev editor source present, but without running the dev launcher.
@@ -70,16 +103,13 @@ Both configurations check the normal input closure and disabled dev routes.
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
 
-`bun tests/quickstart/lifetime-packed.ts` also runs the lifetime-specific
-packed checks separately: warm use after an offline refresh, cold artifact
-failure, verified replacement and explicit revocation. This is functional
-evidence, not a substitute for the fixed-pin packed matrix.
-
-For integrated demo evidence also run `bun run test:demo`,
-`bun run test:demo:e2e`, `bun run test:demo:ui`,
-`bun run test:demo:interactive` and `bun run demo -- --smoke`.
-See the [startup counter experiment](../experiments/startup-counter-hotswap/README.md)
-for its separate pinned typecheck, lint and two inspector/rollback verifiers.
+Root E2E already includes the demo browser gates and bounded managed smoke.
+Its packed proof already includes the lifetime suite: warm use after an offline
+refresh, cold artifact failure, verified replacement and explicit revocation.
+If the earlier fixed-pin assertion blocks execution of the lifetime suite, run
+`bun tests/quickstart/lifetime-packed.ts` in the same kind of isolated environment
+for diagnosis only. A passing lifetime trace is functional evidence, not a
+substitute for a passing fixed-pin matrix or a successful qualification run.
 
 ### Separate size and pin qualification
 
@@ -92,15 +122,29 @@ The fixed editor pin is unchanged pending a reproducible measurement of the
 integrated candidate. A functional trace or one observed hash does not qualify
 a new pin.
 
-After an integrated candidate is available as an authorized Git revision, use
-the [scratch setup](#local-scratch-setup) and the pinned tools in the size report
-to measure the lifetime delta from its base:
+With the same clean, authorized candidate SHA used for the local qualification
+script, use the [scratch setup](#local-scratch-setup) and the pinned tools in the
+size report to measure the lifetime delta from its base. This deliberately runs
+separately:
 
 ```sh
-# Set PYLONS_CANDIDATE_REV to the approved candidate commit first.
-bun scripts/measure-size.ts \
-  67c049155399370af1012ecbb38b2c57e80ccc30 \
-  "${PYLONS_CANDIDATE_REV:?set the candidate commit}"
+(
+  set -eu
+  export GIT_OPTIONAL_LOCKS=0
+  candidate=${PYLONS_CANDIDATE_REV:?set the full candidate commit SHA}
+  test "$(git rev-parse --verify HEAD)" = "$candidate"
+  status=$(git status --porcelain --untracked-files=all)
+  test -z "$status"
+  scratch=$(mktemp -d /var/tmp/pylons-size.XXXXXXXX)
+  trap 'rm -rf -- "$scratch"' EXIT
+  timeout --kill-after=10s 15m unshare -Urmn --pid --fork --kill-child --mount-proc \
+    sh -ec '
+      mount --bind "$1" /tmp/opencode
+      export TMPDIR="$1" TMP="$1" TEMP="$1" PYLONS_SIZE_SCRATCH="$1"
+      ip link set lo up
+      exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2"
+    ' sh "$scratch" "$candidate"
+)
 ```
 
 The command builds and packs revision archives twice per side, not dirty
@@ -111,8 +155,9 @@ Both trusted and checked standalone Core must be **strictly below
 editor, loader or combined-MF budget. If any standalone Core encoding misses
 the bound, fix and remeasure rather than rebaseline the pin around a failing
 gate. Keep the candidate's qualified measurements and raw editor pin separate
-from historical results; after authorized rebaseline, rerun
-`bun run test:quickstart:packed` and root `bun run test:e2e`.
+from historical results. After an authorized pin update, qualify the resulting
+SHA with both commands; root E2E already reruns the fixed-pin proof. Do not
+claim full qualification until both commands pass for the same SHA.
 
 ### Historical packed editor: ordinary catalog renewal (armada-cslp8)
 
@@ -220,7 +265,8 @@ real click, last-good rejection controls, and owned frame/port retirement.
 It also tests explicit cancellation, role revocation and producer shutdown
 while paused, including explicit recovery with no replay. The development
 handler has no timed debug grant or provider execution deadline.
-Run `bun tests/quickstart/dev-human.ts` separately for ARB: the real launcher,
+The local qualification script also runs `bun tests/quickstart/dev-human.ts`
+for ARB: the real launcher,
 61 simulated minutes with a watch poll, more than 125 real seconds at the
 original-source breakpoint, then a real result and SIGINT cleanup.
 

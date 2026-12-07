@@ -9,7 +9,7 @@ import type {
   RegistrationFailure,
   Result,
 } from "@pylons/contracts";
-import { capability, deferred, harness, plan, request, signal } from "./fixtures.js";
+import { capability, deferred, extension, harness, plan, request, signal } from "./fixtures.js";
 
 const ok: Result<undefined, never> = { success: true, data: undefined };
 const activation: Result<ActivatedInstance, never> = { success: true, data: { cleanup: async () => ok } };
@@ -61,12 +61,82 @@ test("async activation can replace a provisional registration without giving the
   const replacement = await activated.promise;
   replacement.dispose();
   replacement.dispose();
+  expect(h.runtime.snapshots()[0]?.state).toBe("blocked");
+  expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect(h.counts()).toMatchObject({ loads: 1, activations: 1 });
   expect(await h.runtime.shutdown()).toEqual(ok);
   expect(changes(h.events)).toEqual([
     [capability, generationId, true],
     [capability, generationId, false],
   ]);
+});
+
+test("startup stays blocked after one startup provider withdraws without restarting its healthy sibling", async () => {
+  const sibling = { ...capability, capabilityId: "sibling" };
+  const initial = plan([
+    {
+      id: "base",
+      entries: [
+        { ...extension(), activation: { kind: "startup" } },
+        { ...extension("sibling", [], [sibling]), activation: { kind: "startup" } },
+      ],
+    },
+  ]);
+  const registered = deferred<Disposable>();
+  const h = harness(initial, {
+    async activate(context) {
+      const handle = context.providers.register(capability, provider);
+      if (handle.success) registered.resolve(handle.data);
+      else register(context, provider, sibling);
+      return activation;
+    },
+  });
+  expect(await h.runtime.apply(initial)).toEqual(ok);
+  expect(await h.runtime.startup()).toEqual(ok);
+  (await registered.promise).dispose();
+  expect(await h.runtime.startup()).toEqual({ success: false, error: { code: "blocked" } });
+  expect(h.runtime.snapshots().map(({ state }) => state)).toEqual(["blocked", "ready"]);
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect(await h.runtime.demand(sibling, signal())).toEqual(ok);
+  expect(await h.runtime.invoke(sibling, null, request())).toEqual({ success: true, data: "selected" });
+  expect(h.counts()).toMatchObject({ loads: 2, activations: 2 });
+  await h.runtime.shutdown();
+});
+
+test("activation joiners cannot report success after unsubscribe withdraws a published provider", async () => {
+  const initial = plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]);
+  const registered = deferred<Disposable>();
+  const release = deferred<void>();
+  const h = harness(initial, {
+    async activate(context) {
+      registered.resolve(register(context));
+      await release.promise;
+      return activation;
+    },
+  });
+  expect(await h.runtime.apply(initial)).toEqual(ok);
+  const startup = h.runtime.startup();
+  const handle = await registered.promise;
+  const surviving = h.runtime.demand(capability, signal());
+  const withdrawing = h.runtime.demand(capability, {
+    cancelled: false,
+    onCancel() {
+      return { dispose: () => handle.dispose() };
+    },
+  });
+  const caller = signal();
+  const cancelled = h.runtime.demand(capability, caller);
+  caller.cancel();
+  expect(await cancelled).toEqual({ success: false, error: { code: "cancelled" } });
+  release.resolve();
+  const outcomes = await Promise.all([startup, surviving, withdrawing]);
+  expect(outcomes.map((result) => result.success)).toEqual([false, false, false]);
+  expect(changes(h.events).map((change) => change[2])).toEqual([true, false]);
+  expect(h.runtime.snapshots()[0]?.state).toBe("blocked");
+  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
+  expect(h.counts()).toMatchObject({ loads: 1, activations: 1 });
+  await h.runtime.shutdown();
 });
 
 test("registration is sealed while post-factory admission is pending, before ready or publication", async () => {

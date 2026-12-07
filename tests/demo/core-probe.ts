@@ -9,10 +9,11 @@ export function probeHost(scope: Tenant, ...input: ConstructorParameters<typeof 
   try {
     const host = new DemoHost(...input);
     const index = create.mock.calls.findIndex(([options]) => options.context.authorizationId === `demo-${scope}`);
+    const options = create.mock.calls[index]?.[0];
     const result = create.mock.results[index];
-    if (result?.type !== "return") throw new Error("Missing constructed runtime");
+    if (!options || result?.type !== "return") throw new Error("Missing constructed runtime");
     const runtime: core.Runtime = result.value;
-    return { host, runtime };
+    return { host, runtime, policy: options.policy };
   } finally {
     create.mockRestore();
   }
