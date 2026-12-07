@@ -6,13 +6,12 @@ import type { Coordinator } from "./coordinator.js";
 import type { Generation } from "./generation.js";
 import type { Observation } from "./observation.js";
 import { type Selection, selectPlan } from "./selection.js";
-import { buildSelectedPlan, type SelectedPlan } from "./selectionplan.js";
+import { type Memberships, prepareMembership } from "./selectionplan.js";
 import type { Runtime, RuntimeServices } from "./types.js";
 
 export interface PreparedPlan {
   readonly plan: Candidate;
-  readonly selections: readonly Selection[];
-  readonly graph: SelectedPlan;
+  readonly membership: Memberships;
 }
 
 export async function preparePlan(
@@ -26,8 +25,8 @@ export async function preparePlan(
     const selections = await selectPlan(plan, options, observation, cancellation);
     if (selections.kind !== "value") return selections;
     if (cancellation.cancelled) return { kind: "cancelled" };
-    const graph = buildSelectedPlan(selections.value, options.hostCapabilities, cancellation);
-    return cancellation.cancelled ? { kind: "cancelled" } : { kind: "value", value: { plan, selections: selections.value, graph } };
+    const membership = prepareMembership(selections.value, options.hostCapabilities, cancellation);
+    return cancellation.cancelled ? { kind: "cancelled" } : { kind: "value", value: { plan, membership } };
   } catch {
     return { kind: "failed" };
   }
