@@ -1,0 +1,135 @@
+import type {
+  ActivatedInstance,
+  ActivationContext,
+  ActivationFailure,
+  Cancellation,
+  Disposable,
+  InvocationContext,
+  InvocationFailure,
+  JsonValue,
+  Provider,
+  Result,
+} from "@pylons/contracts";
+import { capability, deferred, harness, TestClock } from "./fixtures.js";
+
+const securityProvider: Provider = {
+  async invoke() {
+    return { success: true, data: null };
+  },
+};
+
+export class TrackedSignal implements Cancellation {
+  cancelled = false;
+  private readonly listeners = new Set<() => void>();
+  constructor(private readonly onDispose = () => {}) {}
+
+  get subscriptions(): number {
+    return this.listeners.size;
+  }
+  onCancel(listener: () => void): Disposable {
+    if (this.cancelled) listener();
+    else this.listeners.add(listener);
+    return {
+      dispose: () => {
+        this.listeners.delete(listener);
+        this.onDispose();
+      },
+    };
+  }
+  cancel(): void {
+    if (this.cancelled) return;
+    this.cancelled = true;
+    for (const listener of [...this.listeners]) listener();
+    this.listeners.clear();
+  }
+}
+
+export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCancel = () => {}) {
+  const entered = deferred<void>();
+  let context: InvocationContext | undefined;
+  let timer: Disposable | undefined;
+  let subscription: Disposable | undefined;
+  let complete: ((value: T) => void) | undefined;
+  let reject: ((error: Error) => void) | undefined;
+  let active = false;
+  let cancellations = 0;
+  function release(): void {
+    active = false;
+    timer?.dispose();
+    subscription?.dispose();
+  }
+  return {
+    entered: entered.promise,
+    start(request: InvocationContext): Promise<T> {
+      context = request;
+      active = true;
+      timer = clock.schedule(10000, () => {});
+      return new Promise((resolve, fail) => {
+        complete = resolve;
+        reject = fail;
+        subscription = request.cancellation.onCancel(() => {
+          cancellations++;
+          onCancel();
+          if (cancelledValue === undefined) return;
+          release();
+          resolve(cancelledValue);
+        });
+        entered.resolve();
+      });
+    },
+    finish(value: T): void {
+      if (!complete) throw new Error("operation-not-started");
+      release();
+      complete(value);
+    },
+    fail(): void {
+      if (!reject) throw new Error("operation-not-started");
+      release();
+      reject(new Error("private-operation-failure"));
+    },
+    state: () => ({ active, cancellations, cancelled: context?.cancellation.cancelled ?? false }),
+  };
+}
+
+export function invocationHarness(provider: Provider, clock = new TestClock()) {
+  const security = { capabilityId: "credential-policy", contractVersion: "opaque" };
+  const fixture = harness(
+    undefined,
+    {},
+    {
+      clock,
+      securityStartupCapabilities: [security],
+      hostCapabilities: [
+        { capability, provider, isReady: () => true },
+        { capability: security, provider: securityProvider, isReady: () => true },
+      ],
+    },
+  );
+  return { ...fixture, clock };
+}
+
+export function countedProvider(result: Result<JsonValue, InvocationFailure>) {
+  let entries = 0;
+  const provider: Provider = {
+    async invoke() {
+      entries++;
+      return result;
+    },
+  };
+  return { provider, entries: () => entries };
+}
+
+export function providerActivation(provider: Provider): (context: ActivationContext) => Promise<Result<ActivatedInstance, ActivationFailure>> {
+  return async (context: ActivationContext) => {
+    const registered = context.providers.register(capability, provider);
+    if (!registered.success) return { success: false, error: { code: "initialization-failed" } };
+    const instance: ActivatedInstance = {
+      async cleanup() {
+        registered.data.dispose();
+        return { success: true, data: undefined };
+      },
+    };
+    context.resources.own(instance);
+    return { success: true, data: instance };
+  };
+}

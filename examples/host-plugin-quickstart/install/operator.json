@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "trustedPublisherIds": ["local_title_author"],
+  "approvals": [
+    {
+      "definition": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+      "definitionSha256": "809c6b916d7dbcd7bdc44aa72b64857c4c34c9d744e703bc981a1a53cbe82a12",
+      "releases": []
+    },
+    {
+      "definition": { "pluginId": "@pylons-demo/slugify-title", "definitionVersion": "2.0.0" },
+      "definitionSha256": "d7f02462afaae9da98e3d610fc718b319d6168eac09fdfd613e167fcd691199f",
+      "releases": [
+        {
+          "host": "browser",
+          "hostContractVersion": "1",
+          "extensionId": "provider",
+          "artifactKey": "factory",
+          "artifactVersion": "2.0.0",
+          "capability": { "capabilityId": "slugify-title.generate", "contractVersion": "2" },
+          "artifactPath": "/artifacts/slugify-title.js",
+          "digest": "f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a",
+          "publisherId": "local_title_author",
+          "container": "example_slugify_title",
+          "expose": "./factory",
+          "exportName": "factory"
+        }
+      ]
+    }
+  ]
+}
