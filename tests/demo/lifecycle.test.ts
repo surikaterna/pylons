@@ -3,10 +3,9 @@ import type { RuntimeSnapshot, RuntimeState } from "@pylons/contracts";
 import type { MetadataEntry } from "@pylons/core";
 import { LifecycleLabels, stateExplanation } from "../../apps/browser/lifecycle-model.js";
 
-function snapshot(state: RuntimeState, generationId = "g1", tenantId = "a"): RuntimeSnapshot {
+function snapshot(state: RuntimeState, generationId = "g1"): RuntimeSnapshot {
   return {
     generation: {
-      scope: { hostId: "browser-demo", tenantId },
       definition: { pluginId: "basic-validation", definitionVersion: "1" },
       generationId,
       desiredRevision: "r2",
@@ -53,9 +52,9 @@ describe("selected-tenant lifecycle projection", () => {
       generation: { ...snapshot("loading").generation, definition: { pluginId: "basic-validation", definitionVersion: "2" } },
     };
     expect(labelsA.project([v2], [])[0]?.capabilities).toBeUndefined();
-    const rowB = new LifecycleLabels().project([snapshot("blocked", "b1", "b")], [])[0];
+    const rowB = new LifecycleLabels().project([snapshot("blocked")], [])[0];
     expect(rowB?.capabilities).toBeUndefined();
-    expect(rowB?.snapshot.generation.scope.tenantId).toBe("b");
+    expect(rowB?.snapshot.generation.generationId).toBe("g1");
   });
   test("every public state has an explanation without inventing readiness", () => {
     for (const state of Object.keys(stateExplanation)) expect(stateExplanation).toHaveProperty(state);

@@ -3,21 +3,17 @@ import type {
   ArtifactLoader,
   Cancellation,
   Clock,
-  DefinitionCatalog,
   Diagnostic,
   DiagnosticSink,
   Event,
   LifecycleEvent,
   OwnedResource,
-  PlanSource,
   PluginFactory,
   Provider,
   ProviderRegistrar,
   ResourceOwnership,
   RuntimeObserver,
 } from "../src/index.js";
-import { parsePluginDefinition, parseResolvedPlan } from "../src/index.js";
-import { definition, plan } from "./fixtures.js";
 
 export function eventFake<T>(): { readonly event: Event<T>; fire(value: T): void; size(): number } {
   const listeners = new Set<(value: T) => void>();
@@ -57,26 +53,6 @@ export function cancellationFake(): { readonly cancellation: Cancellation; cance
 }
 export const neverCancelled: Cancellation = cancellationFake().cancellation;
 
-export function sourceFake(executable = false): PlanSource {
-  return {
-    async read(context, cancellation) {
-      if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-      if (context.scope.tenantId !== "tenant-a") return { success: false, error: { code: "unauthorized" } };
-      const parsed = parseResolvedPlan(plan(executable));
-      return parsed.success ? parsed : { success: false, error: { code: "invalid-plan" } };
-    },
-  };
-}
-export function catalogFake(): DefinitionCatalog {
-  return {
-    async read(ref, cancellation) {
-      if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-      if (ref.pluginId !== definition().identity.pluginId) return { success: false, error: { code: "not-found" } };
-      const parsed = parsePluginDefinition(definition());
-      return parsed.success ? parsed : { success: false, error: { code: "invalid-definition" } };
-    },
-  };
-}
 export function registrarFake(): { readonly port: ProviderRegistrar; readonly providers: Map<string, Provider> } {
   const providers = new Map<string, Provider>();
   return {
@@ -122,11 +98,8 @@ export function factoryFake(contexts: ActivationContext[]): PluginFactory {
               data: {
                 input,
                 config: context.configuration.values,
-                tenant: context.generation.scope.tenantId,
                 generation: context.generation.generationId,
-                subject: request.principal.subjectId,
-                credential: request.credential.reference,
-                transaction: request.transaction.id,
+                label: typeof request.hostContext === "string" ? request.hostContext : null,
               },
             };
           },

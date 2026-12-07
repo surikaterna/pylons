@@ -4,7 +4,7 @@ import type { ArtifactLoader } from "@pylons/contracts";
 import { object } from "./factory-guard.js";
 import { loader } from "./loader.js";
 import { checkedBytes, LoadError } from "./transport.js";
-import type { ArtifactMapping, LoaderOptions } from "./types.js";
+import type { ArtifactMapping, LoaderOptions, LoadPolicy } from "./types.js";
 
 export type { ArtifactMapping, LoaderOptions } from "./types.js";
 
@@ -13,7 +13,7 @@ function container(value: unknown): value is Container {
   return object(value) && typeof value.get === "function" && typeof value.init === "function";
 }
 
-async function evaluate(mapping: ArtifactMapping, options: LoaderOptions, signal: AbortSignal): Promise<unknown> {
+async function evaluate(mapping: ArtifactMapping, options: LoadPolicy, signal: AbortSignal): Promise<unknown> {
   if (Reflect.has(globalThis, mapping.container)) throw new LoadError("load-failed");
   const entry = mapping.binding.locator;
   const verify = async (url: string) => {

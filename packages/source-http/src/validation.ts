@@ -1,7 +1,7 @@
-import { parseResolvedPlan, type ResolvedPlan, type Result } from "@pylons/contracts";
-import type { HttpSourceOptions, MetadataGrant, MetadataRequest } from "./types.js";
+import { type ParsedResolvedPlan, parseResolvedPlan, type Result } from "@pylons/contracts";
+import type { HttpPlanReadFailure, HttpSourceOptions, MetadataGrant, MetadataRequest } from "./types.js";
 
-export type ReadFailure = { readonly code: "cancelled" | "unavailable" | "unauthorized" | "invalid-plan" | "not-found" };
+export type ReadFailure = HttpPlanReadFailure | { readonly code: "not-found" };
 export function failure(code: ReadFailure["code"]): Result<never, ReadFailure> {
   return { success: false, error: { code } };
 }
@@ -13,16 +13,20 @@ export function validOptions(options: HttpSourceOptions): boolean {
     options.timeoutMilliseconds > 0
   );
 }
-export function validGrant(grant: MetadataGrant, now: number): boolean {
-  return (
-    Number.isFinite(now) &&
-    Number.isFinite(grant.authorizedUntil) &&
-    grant.authorizedUntil > now &&
-    Number.isFinite(grant.maxFreshnessMilliseconds) &&
-    grant.maxFreshnessMilliseconds > 0 &&
-    Number.isFinite(now + grant.maxFreshnessMilliseconds) &&
-    grant.sourceId.length > 0
-  );
+export function isProvenanceId(value: unknown): value is string {
+  // Match Contracts' canonical provenance identifiers without importing its private reader.
+  return typeof value === "string" && value.length <= 256 && /^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(value);
+}
+export function readDeadline(grant: MetadataGrant, started: number): number | undefined {
+  const { sourceId, authorizedUntil, maxFreshnessMilliseconds } = grant;
+  if (!isProvenanceId(sourceId) || !Number.isFinite(authorizedUntil)) return undefined;
+  if (!Number.isFinite(maxFreshnessMilliseconds) || maxFreshnessMilliseconds <= 0) return undefined;
+  const freshnessDeadline = started + maxFreshnessMilliseconds;
+  const deadline = Math.min(authorizedUntil, freshnessDeadline);
+  return Number.isFinite(freshnessDeadline) && deadline > started ? deadline : undefined;
+}
+export function withinReadWindow(now: number, previous: number, deadline: number): boolean {
+  return Number.isFinite(now) && now >= previous && now < deadline;
 }
 export function withinBytes(body: string, limit: number): boolean {
   let bytes = 0;
@@ -33,17 +37,16 @@ export function withinBytes(body: string, limit: number): boolean {
   }
   return true;
 }
-export function validatePlan(input: unknown, request: MetadataRequest, grant: MetadataGrant, started: number, now: number): Result<ResolvedPlan, ReadFailure> {
+export function validatePlan(body: string, request: MetadataRequest, sourceId: string): Result<ParsedResolvedPlan, ReadFailure> {
+  let input: unknown;
+  try {
+    input = JSON.parse(body);
+  } catch {
+    return failure("invalid-plan");
+  }
   const parsed = parseResolvedPlan(input);
   if (!parsed.success) return failure("invalid-plan");
-  const plan = parsed.data;
-  const scope = plan.inventory.scope;
-  const validity = plan.inventory.validity;
-  if (!Number.isFinite(now) || now < started) return failure("unavailable");
-  if (scope.hostId !== request.context.scope.hostId || scope.tenantId !== request.context.scope.tenantId) return failure("invalid-plan");
-  if (plan.provenance.sourceId !== grant.sourceId || plan.provenance.authorizationId !== request.context.authorizationId) return failure("unauthorized");
-  if (!validGrant(grant, now) || validity.authorizedUntil > grant.authorizedUntil) return failure("unauthorized");
-  if (validity.freshUntil <= now || validity.authorizedUntil <= now || validity.freshUntil > started + grant.maxFreshnessMilliseconds)
-    return failure("invalid-plan");
+  const { provenance } = parsed.data;
+  if (provenance.sourceId !== sourceId || provenance.authorizationId !== request.context.authorizationId) return failure("unavailable");
   return parsed;
 }

@@ -10,14 +10,8 @@ import type {
   Provider,
   Result,
 } from "@pylons/contracts";
-import type { InvocationAuthority } from "../src/types.js";
-import { capability, harness, plan, TestClock } from "./fixtures.js";
+import { capability, deferred, harness, TestClock } from "./fixtures.js";
 
-const allowAuthority: InvocationAuthority = {
-  async authorize() {
-    return { kind: "allow" };
-  },
-};
 const securityProvider: Provider = {
   async invoke() {
     return { success: true, data: null };
@@ -27,6 +21,8 @@ const securityProvider: Provider = {
 export class TrackedSignal implements Cancellation {
   cancelled = false;
   private readonly listeners = new Set<() => void>();
+  constructor(private readonly onDispose = () => {}) {}
+
   get subscriptions(): number {
     return this.listeners.size;
   }
@@ -36,6 +32,7 @@ export class TrackedSignal implements Cancellation {
     return {
       dispose: () => {
         this.listeners.delete(listener);
+        this.onDispose();
       },
     };
   }
@@ -48,6 +45,7 @@ export class TrackedSignal implements Cancellation {
 }
 
 export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCancel = () => {}) {
+  const entered = deferred<void>();
   let context: InvocationContext | undefined;
   let timer: Disposable | undefined;
   let subscription: Disposable | undefined;
@@ -61,6 +59,7 @@ export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCanc
     subscription?.dispose();
   }
   return {
+    entered: entered.promise,
     start(request: InvocationContext): Promise<T> {
       context = request;
       active = true;
@@ -75,6 +74,7 @@ export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCanc
           release();
           resolve(cancelledValue);
         });
+        entered.resolve();
       });
     },
     finish(value: T): void {
@@ -91,21 +91,13 @@ export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCanc
   };
 }
 
-export function invocationHarness(provider: Provider, clock = new TestClock(), authority?: InvocationAuthority) {
+export function invocationHarness(provider: Provider, clock = new TestClock()) {
   const security = { capabilityId: "credential-policy", contractVersion: "opaque" };
-  const initial = plan([]);
-  const sourceState = { authorized: true };
   const fixture = harness(
-    initial,
+    undefined,
     {},
     {
       clock,
-      source: {
-        async read() {
-          return sourceState.authorized ? { success: true, data: initial } : { success: false, error: { code: "unauthorized" } };
-        },
-      },
-      authority: authority ?? allowAuthority,
       securityStartupCapabilities: [security],
       hostCapabilities: [
         { capability, provider, isReady: () => true },
@@ -113,20 +105,7 @@ export function invocationHarness(provider: Provider, clock = new TestClock(), a
       ],
     },
   );
-  return {
-    ...fixture,
-    clock,
-    revoke: () => {
-      sourceState.authorized = false;
-    },
-    restore: () => {
-      sourceState.authorized = true;
-    },
-  };
-}
-
-export async function start(fixture: ReturnType<typeof invocationHarness>): Promise<void> {
-  if (!(await fixture.runtime.refresh()).success || !(await fixture.runtime.startup()).success) throw new Error("fixture-startup-failed");
+  return { ...fixture, clock };
 }
 
 export function countedProvider(result: Result<JsonValue, InvocationFailure>) {

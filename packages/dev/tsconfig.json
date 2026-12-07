@@ -1,0 +1,5 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": { "skipLibCheck": true, "resolveJsonModule": true },
+  "include": ["src/**/*.ts", "test/**/*.ts", "fixtures/**/*.ts", "quickstart/**/*.ts"]
+}

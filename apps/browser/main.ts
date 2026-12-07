@@ -1,4 +1,5 @@
 import { createBrowserLoader } from "@pylons/loader-mf/browser";
+import { tenants } from "../shared/domain.js";
 import { DemoHost } from "../shared/host.js";
 import { bindLogging, diagnostics } from "../shared/logging.js";
 import { loaderOptions, operatorArtifacts } from "../shared/source.js";
@@ -9,13 +10,14 @@ async function main(): Promise<void> {
   const origin = location.origin;
   const artifacts = await operatorArtifacts(origin);
   const host = new DemoHost("browser", origin, createBrowserLoader(loaderOptions(origin, "browser", artifacts, diagnostics)), artifacts);
-  Reflect.set(globalThis, "__demoHost", host);
+  // Keep the interactive demo protocol, not the host object or its lifecycle ports.
+  Reflect.set(globalThis, "__demoHost", Object.freeze({ command: (value: unknown) => host.respond(value, (output) => structuredClone(output)) }));
   attachView(host);
-  const discovered = await Promise.all([host.discover("a"), host.discover("b")]);
-  if (host.closed) return;
-  if (discovered.some((value) => !value.result.success)) throw new Error("metadata-failed");
-  host.initializeSecurity(true);
-  await Promise.all([host.scoped("a").startup(), host.scoped("b").startup()]);
-  document.getElementById("status")?.replaceChildren("Metadata ready; providers remain lazy.");
+  for (const scope of tenants) {
+    void host.discover(scope).catch(() => diagnostics.write({ level: "error", code: "plan-invalid" }));
+  }
 }
-main().catch(() => document.getElementById("status")?.replaceChildren("Infrastructure failed."));
+function infrastructureFailed(): void {
+  document.getElementById("status")?.replaceChildren("Infrastructure failed.");
+}
+main().catch(infrastructureFailed);

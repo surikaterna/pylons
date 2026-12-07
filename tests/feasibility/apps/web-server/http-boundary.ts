@@ -44,7 +44,7 @@ export class HttpBoundary {
   private async validate(title: string): Promise<Response> {
     this.demand ??= Promise.resolve().then(this.loadSession);
     const session = await bounded(this.demand, this.milliseconds);
-    const result = await bounded(session.invoke({ title }, requestContext("server-call")), this.milliseconds);
+    const result = await bounded(session.invoke({ title }, requestContext()), this.milliseconds);
     return Response.json({ result, counts: session.counts() });
   }
 

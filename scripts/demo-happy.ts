@@ -8,11 +8,11 @@ export async function discovery(client: Client, fixture: Fixture): Promise<void>
   for (const scope of ["a", "b"]) {
     const result = await client.command({ op: "discover", tenant: scope });
     check(get(get(result, "result"), "success") === true, "D01-refresh");
-    check(list(get(result, "metadata")).length === (scope === "a" ? 1 : 2), "D01-distinct-metadata");
-    check(
-      list(get(result, "catalog")).every((entry) => entry === true),
-      "D01-public-catalog",
-    );
+    const expected = scope === "a" ? ["basic-validation"] : ["basic-validation", "reference-required"];
+    const metadata = list(get(result, "metadata"));
+    check(metadata.length === expected.length && expected.every((plugin) => metadata.some((entry) => matchesMetadata(entry, plugin))), "D01-distinct-metadata");
+    const catalog = list(get(result, "catalog"));
+    check(catalog.length === expected.length && catalog.every((entry) => entry === true), "D01-public-catalog");
   }
   check(count(await client.command({ op: "report" }), "evaluation") === 0, "D01-zero-evaluation");
   check(count(await client.command({ op: "report" }), "activation") === 0, "D01-zero-activation");
@@ -20,6 +20,17 @@ export async function discovery(client: Client, fixture: Fixture): Promise<void>
   check(get(await client.command({ op: "security", ready: false }), "success") === false, "D05-startup-fail");
   await validate(client, "a-alice", "four", 2);
   check(get(await client.command({ op: "security", ready: true }), "success") === true, "D05-startup-ready");
+}
+function matchesMetadata(entry: unknown, plugin: string): boolean {
+  const contributions = list(get(entry, "contributions"));
+  return (
+    get(entry, "pluginId") === plugin &&
+    get(entry, "definitionVersion") === "1" &&
+    contributions.length === 1 &&
+    get(contributions[0], "kind") === "demo:validation" &&
+    get(contributions[0], "id") === "validation" &&
+    get(get(contributions[0], "metadata"), "title") === plugin
+  );
 }
 export async function demandAndReuse(client: Client, fixture: Fixture): Promise<void> {
   const pair = await client.command({ op: "pair", tenant: "a" });
@@ -51,9 +62,9 @@ export async function demandAndReuse(client: Client, fixture: Fixture): Promise<
     "D02-D03-scoped-singleflight",
   );
   const calls = events(report).filter((event) => event.kind === "invocation");
-  check(calls.length > 8 && calls.every((event) => event.requestMatches === true), "D04-request-local-credentials");
-  check(new Set(calls.map((event) => event.transaction)).size === calls.length, "D04-request-local-transactions");
-  check(calls.some((event) => event.subject === "a-bob") && calls.some((event) => event.subject === "b-bob"), "D04-user-change");
+  check(calls.length > 8 && calls.every((event) => event.minimalContext === true && typeof event.traceId === "string"), "D04-caller-neutral-context");
+  check(new Set(calls.map((event) => event.traceId)).size === calls.length, "D04-request-local-traces");
+  check(!JSON.stringify(report).match(/[ab][:-](alice|bob)/), "D04-no-caller-credential-in-trace");
   check(fixture.trace.filter((entry) => entry.path.startsWith("artifacts/")).length === 2, "D02-cold-exact-downloads");
   const wrong = await client.command({ op: "invoke", tenant: "a", token: "b-alice", document: { title: "long enough" } });
   check(get(get(wrong, "error"), "code") === "denied", "D05-guarded-wrong-tenant");
@@ -71,7 +82,7 @@ function requiredReady(report: unknown, plugin: string, state: string): number {
     return (
       get(event, "kind") === "state-changed" &&
       get(snapshot, "state") === state &&
-      get(get(generation, "scope"), "tenantId") === "b" &&
+      get(record, "scope") === "b" &&
       get(get(generation, "definition"), "pluginId") === plugin
     );
   });

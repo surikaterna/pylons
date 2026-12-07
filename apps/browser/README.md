@@ -13,20 +13,25 @@ credential-policy is not a remote third plugin.
 
 Lifecycle cards default to **All tenants (A + B)**. The native Lifecycle tenants
 filter can show only the selected form tenant; tenant/session selection still owns
-the validation request. Cards show actual snapshots, including retained
-generations without a current-row claim. Expand details for identity/scope/revisions;
+the validation request. Cards show selections in each tenant's current plan.
+Removed generations no longer have cards. Expand details for identity/scope/revisions;
 missing applied revision says `not applied`. Contribution metadata supplies declared
 capability names, not a readiness boolean. Blocked is not always lazy: dependencies
 may block execution. Metadata discovery, executable loading and scoped activation
-are distinct. Refresh rereads metadata/configuration; restart the demo for fresh60s
-grants. Status remains live, but generation-card updates do not spam announcements.
+are distinct. Refresh rereads metadata/configuration in the host and applies
+only the current successful plan. During startup it also retries discovery for
+the selected tenant; validation stays unavailable until both tenants have
+successfully completed current discovery and startup. Restart the demo for a
+new 60-second metadata read window. A failed read does not withdraw an applied
+plan; the host still authorizes each call. Status remains live, but generation-card
+updates do not spam announcements.
 
 Discovery / source shows actual plan/catalog completion codes and timestamps for
 both scopes, even when discovery fails before any plugin exists. `invalid-plan`
-honestly means invalid **or** expired metadata, not proof of expiry alone. Fixed
-guidance explains restarting the fixture without renewing or bypassing grants.
-The timeline shows the last40 captured public state/provider events in observation
-order, not revision sort order; this display window does not remove host history.
+reports malformed metadata; `unavailable` can also mean the read grant has lapsed.
+The separate host timeline shows the last 40 captured public state/provider events,
+including stops and provider withdrawals, in observation order. The display window
+does not remove host history.
 No raw diagnostics/logging/configuration/document/error payload is rendered.
 Rebuild and run from this worktree: an older already-running demo does not pick up
 these source changes. Never replace another user's listener without permission.

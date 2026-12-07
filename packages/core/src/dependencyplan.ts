@@ -1,11 +1,10 @@
-export interface PlanNode {
+interface PlanNode {
   readonly id: string;
   readonly required: readonly string[];
   readonly missing: boolean;
 }
 
-export interface DependencyPlan {
-  readonly layers: readonly (readonly string[])[];
+interface DependencyIssues {
   readonly cycles: ReadonlySet<string>;
   readonly blocked: ReadonlySet<string>;
 }
@@ -39,25 +38,9 @@ function blockedNodes(nodes: ReadonlyMap<string, PlanNode>, cycles: ReadonlySet<
   return blocked;
 }
 
-function layersFor(nodes: ReadonlyMap<string, PlanNode>, excluded: ReadonlySet<string>): string[][] {
-  const pending = new Map([...nodes].filter(([id]) => !excluded.has(id)));
-  const done = new Set<string>();
-  const layers: string[][] = [];
-  while (pending.size > 0) {
-    const layer = [...pending.values()].filter((node) => node.required.every((id) => done.has(id))).map((node) => node.id);
-    if (layer.length === 0) break;
-    layers.push(layer);
-    for (const id of layer) {
-      done.add(id);
-      pending.delete(id);
-    }
-  }
-  return layers;
-}
-
-export function planDependencies(entries: readonly PlanNode[]): DependencyPlan {
+export function analyzeDependencies(entries: readonly PlanNode[]): DependencyIssues {
   const nodes = new Map(entries.map((node) => [node.id, node]));
   const cycles = new Set(entries.filter((node) => reaches(node.id, node.id, nodes)).map((node) => node.id));
   const blocked = blockedNodes(nodes, cycles);
-  return { cycles, blocked, layers: layersFor(nodes, new Set([...cycles, ...blocked])) };
+  return { cycles, blocked };
 }

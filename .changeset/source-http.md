@@ -2,4 +2,5 @@
 "@pylons/source-http": minor
 ---
 
-Add independently installable authorized bounded HTTP metadata source and catalog.
+Add an independently installable bounded HTTP plan reader and definition catalog
+with host-supplied metadata authorization.

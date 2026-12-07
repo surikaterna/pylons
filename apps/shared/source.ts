@@ -1,5 +1,5 @@
 import type { Host, VerifiedContext } from "@pylons/contracts";
-import { createHttpDefinitionCatalog, createHttpPlanSource, type HttpSourceOptions } from "@pylons/source-http";
+import { createHttpDefinitionCatalog, type HttpSourceOptions, type HttpTransport } from "@pylons/source-http";
 import { createFetchTransport } from "@pylons/source-http/fetch";
 import { type Artifact, artifactFor, binding, definition } from "./definitions.js";
 import { DemoError, object, plugins, type Tenant } from "./domain.js";
@@ -40,12 +40,13 @@ function artifact(value: unknown): value is Artifact {
     /^[a-f0-9]{64}$/.test(value.sha256)
   );
 }
-export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: HostClock) {
-  const context: VerifiedContext = { scope: { hostId: `${host}-demo`, tenantId: scope }, authorizationId: `demo-${scope}` };
+export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: HostClock, transport: HttpTransport = createFetchTransport()) {
+  const context: VerifiedContext = Object.freeze({ authorizationId: `demo-${scope}` });
   const token = `Bearer metadata-${host}-${scope}`;
   const grantUntil = clock.now() + 65000;
+  const freshness = 1000;
   const options: HttpSourceOptions = {
-    transport: createFetchTransport(),
+    transport,
     clock,
     timeoutMilliseconds: 1000,
     maxResponseBytes: 100000,
@@ -56,19 +57,23 @@ export function metadataPorts(origin: string, host: Host, scope: Tenant, clock: 
     authorization: {
       async authorize(request, endpoint) {
         const expected = new URL(`${request.kind === "plan" ? "metadata" : "catalog"}/${host}/${scope}`, origin).href;
-        if (
-          endpoint.url !== expected ||
-          endpoint.headers.authorization !== token ||
-          request.context.authorizationId !== context.authorizationId ||
-          request.context.scope.hostId !== context.scope.hostId ||
-          request.context.scope.tenantId !== scope
-        )
+        if (endpoint.url !== expected || endpoint.headers.authorization !== token || request.context.authorizationId !== context.authorizationId)
           return { success: false, error: { code: "unauthorized" } };
-        return { success: true, data: { sourceId: "loopback-fixture", authorizedUntil: grantUntil, maxFreshnessMilliseconds: 65000 } };
+        return { success: true, data: { sourceId: "loopback-fixture", authorizedUntil: grantUntil, maxFreshnessMilliseconds: freshness } };
       },
     },
   };
-  return { context, source: createHttpPlanSource(options), catalog: createHttpDefinitionCatalog(options, context) };
+  return {
+    context,
+    options,
+    catalog: createHttpDefinitionCatalog(options, context),
+    accepts(started: number) {
+      // The public read result carries no deadline. Keep a conservative host
+      // window from before read issuance through synchronous entry into Core.
+      const now = clock.now();
+      return now >= started && now < Math.min(grantUntil, started + freshness);
+    },
+  };
 }
 export function loaderOptions(origin: string, host: Host, artifacts: readonly Artifact[], diagnostics: import("@pylons/contracts").DiagnosticSink) {
   return {

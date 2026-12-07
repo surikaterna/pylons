@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
-import { coreRuntimeConsumer, coreTypeConsumer } from "./core-consumer-fixture.js";
+import { coreLocalRuntimeConsumer, coreLocalTypeConsumer, corePackedRuntimeConsumer, corePlanWorker, coreTypeConsumer } from "./core-consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateTarContents } from "./pack-check.js";
 import { validateContractsManifest, validateCoreManifest } from "./package-policy.js";
@@ -25,8 +25,12 @@ async function pack(root: string, temp: string, name: "contracts" | "core"): Pro
   return tarball;
 }
 
-async function declarations(root: string, cwd: string): Promise<void> {
-  await writeFile(join(cwd, "consumer.ts"), coreTypeConsumer);
+function includesLocalDebug(files: readonly string[]): boolean {
+  return files.some((path) => /\/@pylons\/core\/dist\/local-(debug|plan)\./.test(path));
+}
+
+async function declarations(root: string, cwd: string, local: boolean): Promise<void> {
+  await writeFile(join(cwd, "consumer.ts"), local ? coreLocalTypeConsumer : coreTypeConsumer);
   await writeFile(
     join(cwd, "tsconfig.json"),
     JSON.stringify({
@@ -47,8 +51,16 @@ async function declarations(root: string, cwd: string): Promise<void> {
   for (const command of [compiler, [...compiler, "--module", "ESNext", "--moduleResolution", "Bundler"]]) {
     const files = capture(command, cwd).trim().split("\n");
     validateDeclarationFiles(files, "core");
-    console.log(`Core strict declarations ${files.length} ${JSON.stringify(command)} ${JSON.stringify(files)}`);
+    if (includesLocalDebug(files) !== local) throw new FoundationError("Unexpected local debug declaration closure");
+    console.log(`Core strict declarations (local debug ${local}) ${files.length} ${JSON.stringify(command)} ${JSON.stringify(files)}`);
   }
+}
+
+async function installSeparateContracts(cwd: string, contracts: string): Promise<void> {
+  const separate = join(cwd, "separate");
+  await mkdir(separate);
+  await writeFile(join(separate, "package.json"), JSON.stringify({ private: true, dependencies: { "@pylons/contracts": contracts } }));
+  capture([process.execPath, "install", "--ignore-scripts"], separate);
 }
 
 async function consumer(root: string, temp: string): Promise<void> {
@@ -68,11 +80,19 @@ async function consumer(root: string, temp: string): Promise<void> {
   );
   console.log(capture([process.execPath, "install"], cwd));
   console.log(`Core installed graph ${JSON.stringify(await installedGraph(cwd, "core"))}`);
-  await writeFile(join(cwd, "consumer.mjs"), coreRuntimeConsumer);
+  await installSeparateContracts(cwd, contracts);
+  await writeFile(join(cwd, "worker.mjs"), corePlanWorker);
+  await writeFile(join(cwd, "consumer.mjs"), corePackedRuntimeConsumer);
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
-  await declarations(root, cwd);
+  await declarations(root, cwd, false);
   const graph = await javascriptClosure(join(cwd, "node_modules/@pylons/core/dist/index.js"), cwd, "core");
+  if (includesLocalDebug(graph)) throw new FoundationError("Ordinary Core JS must not select local debug modules");
   console.log(`Core selected JavaScript ${graph.length} ${JSON.stringify(graph)}`);
+  await writeFile(join(cwd, "local.mjs"), coreLocalRuntimeConsumer);
+  console.log(capture([process.execPath, "local.mjs"], cwd));
+  await declarations(root, cwd, true);
+  const localGraph = await javascriptClosure(join(cwd, "node_modules/@pylons/core/dist/local-debug.js"), cwd, "core");
+  console.log(`Core local debug JavaScript ${localGraph.length} ${JSON.stringify(localGraph)}`);
 }
 
 await main(async () => {

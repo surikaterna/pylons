@@ -11,10 +11,13 @@ export interface MetadataEndpoint {
 }
 export interface MetadataGrant {
   readonly sourceId: string;
+  // Absolute deadline in the source clock's time domain.
   readonly authorizedUntil: number;
+  // Maximum elapsed time from the start of this read, not a plan lifetime.
   readonly maxFreshnessMilliseconds: number;
 }
 // Policy checks metadata origin/credentials, not artifact trust or installation permission.
+// Its denial is metadata-only; it is not an authoritative runtime revocation signal.
 export interface SourceAuthorization {
   authorize(
     request: MetadataRequest,
@@ -35,6 +38,8 @@ export interface MetadataResponse {
 export interface HttpTransport {
   read(request: TransportRequest): Promise<Result<MetadataResponse, TransportFailure>>;
 }
+export type HttpPlanReadFailure = { readonly code: "cancelled" | "unavailable" | "invalid-plan" };
+
 export interface HttpSourceOptions {
   readonly transport: HttpTransport;
   readonly resolveEndpoint: (request: MetadataRequest) => MetadataEndpoint;

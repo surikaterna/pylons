@@ -4,16 +4,7 @@ import { type Event, LoggerFactory } from "slf";
 import slfDebug from "slf-debug";
 import { DemoError, object } from "./domain.js";
 
-const safeCodes = new Set([
-  "source-unavailable",
-  "plan-invalid",
-  "admission-denied",
-  "unsupported-kind",
-  "load-failed",
-  "activation-failed",
-  "cleanup-failed",
-  "restart-required",
-]);
+const safeCodes = new Set(["plan-invalid", "admission-denied", "unsupported-kind", "load-failed", "activation-failed", "cleanup-failed", "restart-required"]);
 let bound = false;
 const capture: { middleware: string[]; queued: string; backend: string[] } = { middleware: [], queued: "", backend: [] };
 function driver(value: unknown): value is (...events: Event[]) => void {

@@ -1,0 +1,25 @@
+{
+  "name": "@pylons-demo/title-tools",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "pylons": {
+    "schemaVersion": 1,
+    "displayName": "Title tools",
+    "contributions": [
+      {
+        "id": "title-actions",
+        "kind": "example:title-point",
+        "required": true,
+        "metadata": {
+          "label": "Title actions",
+          "owner": { "pluginId": "@pylons-demo/title-tools", "definitionVersion": "1.0.0" },
+          "pointId": "title-actions",
+          "pointVersion": "1"
+        }
+      }
+    ],
+    "dependencies": [],
+    "extensions": []
+  }
+}

@@ -1,10 +1,10 @@
 # Foundation provenance
 
-**Historical stage record:** stage-local pending-audit/no-PR/empty-remote wording
-below describes its original time, not today's integrated source or permissions.
-The [2026-10-05 agent handoff](agent-handoff.md) records current audited source,
-draft PRs, default/seed branches and retained canonical tracking. All original
-source SHAs, proposal transformations/restoration hashes and stage facts remain.
+**Historical stage record:** pending-audit, no-PR and bootstrap wording below
+describes the respective stages, not current status or permission. See the
+[agent handoff](agent-handoff.md) for the integrated source checkpoint and
+canonical tracking. These records retain the original source revisions, legal
+attribution and proposal transformations/restoration hashes.
 
 Canonical issue **armada-0wq76.1**; planning armada-9jpyz; epic armada-0wq76.
 This is the private foundation, not a runtime extraction/release or accepted architecture.
@@ -112,12 +112,14 @@ Documentation inputs retain the exact SHA and local plan/handoff distinction abo
 previous proposal restoration hashes/transforms remain intact.
 
 Owned Ghost-origin adaptations/new source retain MIT Copyright (c) Surikaterna,
-including package LICENSE. Zod is unmodified third-party MIT by Colin McDonnell;
+including package LICENSE. Historical .2 dependency Zod was unmodified
+third-party MIT by Colin McDonnell;
 dependency terms are retained independently, not relicensed as Surikaterna source.
 Builder schema decision `01a0f3ed-1422-71e1-9565-2ef0bb5276e2` expressly replaces the
 observed source Zod4.5.4 pin with exact Zod3.25.76 via zod/v3 for neutral declaration
 closure. No ambient/DOM shim or skipLibCheck weakening. Installed Zod includes other
-subpaths, but only the selected v3 runtime/declarations participate in the facade.
+subpaths, but only the selected v3 runtime/declarations participated in the
+historical facade. The current checked readers do not depend on Zod.
 Changesets CLI2.29.7 is exact-pinned development-only; the initial minor changeset
 targets the new public package, which remains unpublished0.0.0. No version/publish run.
 

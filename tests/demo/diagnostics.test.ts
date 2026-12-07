@@ -3,18 +3,17 @@ import type { RuntimeSnapshot } from "@pylons/contracts";
 import { eventLine, safeEvent, safeId, safeSnapshot } from "../../apps/shared/diagnostic-view.js";
 import { object } from "../../apps/shared/domain.js";
 import { DemoHost } from "../../apps/shared/host.js";
-import { HostClock, Signal } from "../../apps/shared/lifetime.js";
-import { observedPorts, type SourceOutcome, sourceGuidance } from "../../apps/shared/source-outcomes.js";
+import { HostClock } from "../../apps/shared/lifetime.js";
+import { type SourceOutcome, sourceGuidance, sourceOperation } from "../../apps/shared/source-outcomes.js";
 
 const snapshot: RuntimeSnapshot = {
   generation: {
-    scope: { hostId: "cli-demo", tenantId: "a" },
     definition: { pluginId: "evil\u001b[31m\nplugin", definitionVersion: "1" },
     generationId: "g2",
     desiredRevision: "r1",
   },
   state: "failed",
-  failureCode: "expired",
+  failureCode: "activation-failed",
 };
 
 test("safe projection strips terminal escapes, bounds IDs and omits extra payloads", () => {
@@ -23,11 +22,11 @@ test("safe projection strips terminal escapes, bounds IDs and omits extra payloa
   expect(JSON.stringify(projected)).not.toContain("SENTINEL");
   expect([...projected.generation.definition.pluginId].every((char) => char.charCodeAt(0) >= 32 && char.charCodeAt(0) !== 127)).toBe(true);
   expect(safeId("x".repeat(200))).toHaveLength(96);
-  expect(projected.failureCode).toBe("expired");
+  expect(projected.failureCode).toBe("activation-failed");
   expect(projected.generation.appliedRevision).toBeUndefined();
-  const entry = { at: 1000, event: safeEvent({ kind: "state-changed", snapshot: value }) };
+  const entry = { at: 1000, scope: "a", event: safeEvent({ kind: "state-changed", snapshot: value }) } satisfies Parameters<typeof eventLine>[0];
   expect(eventLine(entry)).toContain("1970-01-01T00:00:01.000Z");
-  expect(eventLine(entry)).toContain("failed / expired");
+  expect(eventLine(entry)).toContain("failed / activation-failed");
   expect(eventLine(entry)).not.toContain("SENTINEL");
 });
 
@@ -39,45 +38,24 @@ test("provider changes retain actual readiness and identity, not an inferred ins
     ready: false,
   });
   expect(event.kind).toBe("provider-changed");
-  expect(eventLine({ at: 0, event })).toContain("ready=false");
+  expect(eventLine({ at: 0, scope: "a", event })).toContain("ready=false");
 });
 
-test("source wrapper preserves typed operations, result identity and actual completion timestamps", async () => {
-  const outcomes: SourceOutcome[] = [];
-  const plan = { success: false, error: { code: "invalid-plan" } } satisfies Awaited<ReturnType<import("@pylons/contracts").PlanSource["read"]>>;
-  const catalog = { success: false, error: { code: "invalid-definition" } } satisfies Awaited<
-    ReturnType<import("@pylons/contracts").DefinitionCatalog["read"]>
-  >;
+test("host diagnostics retain typed operations and completion timestamps", () => {
   const clock = new HostClock();
-  const ports = observedPorts(
-    {
-      source: {
-        async read() {
-          return plan;
-        },
-      },
-      catalog: {
-        async read() {
-          return catalog;
-        },
-      },
-    },
-    "b",
-    clock,
-    (value) => outcomes.push(value),
-  );
+  const plan = sourceOperation("b", "plan", clock);
+  const catalog = sourceOperation("b", "catalog", clock);
   const before = clock.now();
-  expect(await ports.source.read({ scope: { hostId: "cli-demo", tenantId: "b" }, authorizationId: "demo-b" }, new Signal())).toBe(plan);
-  expect(await ports.catalog.read(snapshot.generation.definition, new Signal())).toBe(catalog);
+  const outcomes = [plan("invalid-plan"), catalog("invalid-definition")];
   expect(outcomes.map((entry) => [entry.operation, entry.code, entry.scope])).toEqual([
     ["plan", "invalid-plan", "b"],
     ["catalog", "invalid-definition", "b"],
   ]);
   expect(outcomes.every((entry) => entry.at >= before && entry.at <= clock.now())).toBe(true);
   expect(new Set(outcomes.map((entry) => entry.operationId)).size).toBe(2);
-  expect(sourceGuidance("invalid-plan")).toContain("Invalid or expired");
+  expect(sourceGuidance("invalid-plan")).toContain("Invalid metadata");
   expect(sourceGuidance("invalid-plan")).not.toContain("Metadata expired.");
-  for (const code of ["ok", "cancelled", "not-found", "unavailable", "unauthorized", "invalid-definition"] satisfies SourceOutcome["code"][])
+  for (const code of ["ok", "cancelled", "not-found", "unavailable", "invalid-definition"] satisfies SourceOutcome["code"][])
     expect(sourceGuidance(code)).not.toBe("");
 });
 
@@ -125,7 +103,7 @@ test("private observers are isolated, owned and never called after host closure"
   host.own(() => throwing.dispose());
   host.own(() => counting.dispose());
   expect(() => host.initializeSecurity(true)).not.toThrow();
-  expect(host.policy.ready).toBe(true);
+  expect(host.report().security).toBe(true);
   expect(called).toBe(1);
   await host.shutdown();
   expect(await host.command({ op: "diagnostics" })).toMatchObject({ closing: true, plugins: [] });

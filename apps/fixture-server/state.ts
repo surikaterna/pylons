@@ -5,17 +5,17 @@ import { type Plugin, plugins, type Tenant } from "../shared/domain.js";
 
 export interface ScopeState {
   revision: string;
-  until: number;
+  metadataUntil: number;
   enabled: boolean;
   authorized: boolean;
   outage: boolean;
   version: string;
   values: Record<Plugin, Record<string, JsonValue>>;
 }
-export function state(until: number): ScopeState {
+export function state(metadataUntil: number): ScopeState {
   return {
     revision: "r1",
-    until,
+    metadataUntil,
     enabled: true,
     authorized: true,
     outage: false,
@@ -25,7 +25,6 @@ export function state(until: number): ScopeState {
 }
 export function resolvedPlan(host: Host, tenant: Tenant, origin: string, artifacts: readonly Artifact[], current: ScopeState): ResolvedPlan {
   const selected = tenant === "a" ? plugins.slice(0, 1) : plugins;
-  const scope = { hostId: `${host}-demo`, tenantId: tenant };
   const definitions = selected.map((plugin) => definition(plugin, current.version));
   const installations = selected.map((plugin) => ({
     definition: definition(plugin, current.version).identity,
@@ -34,12 +33,10 @@ export function resolvedPlan(host: Host, tenant: Tenant, origin: string, artifac
     operatorBindings: [binding(artifactFor(artifacts, plugin, host), origin, current.version)],
   }));
   const value = {
-    schemaVersion: 1,
+    schemaVersion: 3,
     inventory: {
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 3,
       revision: current.revision,
-      validity: { freshUntil: current.until, authorizedUntil: current.until },
       installations: installations.map((entry) => ({
         ...entry,
         definition: { pluginId: entry.definition.pluginId, definitionVersion: entry.definition.definitionVersion },
@@ -47,11 +44,10 @@ export function resolvedPlan(host: Host, tenant: Tenant, origin: string, artifac
     },
     definitions,
     configs: selected.map((plugin) => ({
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 2,
       revision: current.revision,
       definition: { pluginId: plugin, definitionVersion: current.version },
-      values: { ...current.values[plugin], origin },
+      values: { ...current.values[plugin], origin, tenant },
     })),
     provenance: { sourceId: "loopback-fixture", authorizationId: `demo-${tenant}`, revision: current.revision },
   };

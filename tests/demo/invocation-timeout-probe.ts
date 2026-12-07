@@ -30,11 +30,9 @@ const clock: Clock = {
 };
 
 function emptyPlan() {
-  const scope = { hostId: "timeout-probe", tenantId: "a" };
-  const until = clock.now() + 10000;
   const parsed = parseResolvedPlan({
-    schemaVersion: 1,
-    inventory: { schemaVersion: 1, scope, revision: "r1", validity: { freshUntil: until, authorizedUntil: until }, installations: [] },
+    schemaVersion: 3,
+    inventory: { schemaVersion: 3, revision: "r1", installations: [] },
     definitions: [],
     configs: [],
     provenance: { sourceId: "private-probe", revision: "r1", authorizationId: "verified-probe" },
@@ -44,6 +42,7 @@ function emptyPlan() {
 }
 
 function cooperativeProvider() {
+  const entered = Promise.withResolvers<void>();
   let context: InvocationContext | undefined;
   let interval: ReturnType<typeof setInterval> | undefined;
   let finish: ((result: Result<JsonValue, InvocationFailure>) => void) | undefined;
@@ -63,11 +62,13 @@ function cooperativeProvider() {
           clearInterval(interval);
           resolve({ success: false, error: { code: "cancelled" } });
         });
+        entered.resolve();
       });
     },
   };
   return {
     provider,
+    entered: entered.promise,
     state: () => ({ cancellationObserved, providerCancelled: context?.cancellation.cancelled ?? false, active, fallbackCleanups }),
     dispose() {
       if (active) fallbackCleanups++;
@@ -78,7 +79,7 @@ function cooperativeProvider() {
   };
 }
 
-function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocation: number): RuntimeOptions {
+function options(provider: Provider, invocation: number): RuntimeOptions {
   const capability = { capabilityId: "validation", contractVersion: "1" };
   const security = { capabilityId: "credential-policy", contractVersion: "1" };
   const securityProvider: Provider = {
@@ -87,14 +88,9 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     },
   };
   return {
-    context: { scope: plan.inventory.scope, authorizationId: "verified-probe" },
+    context: { authorizationId: "verified-probe" },
     host: "cli",
     hostContractVersion: "1",
-    source: {
-      async read() {
-        return { success: true, data: plan };
-      },
-    },
     loader: {
       async load() {
         return { success: false, error: { code: "denied" } };
@@ -105,15 +101,10 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
         return { kind: "allow" };
       },
     },
-    authority: {
-      async authorize() {
-        return { kind: "allow" };
-      },
-    },
     clock,
     observer: { observe() {} },
     diagnostics: { write() {} },
-    bounds: { source: 1000, policy: 1000, load: 1000, activation: 1000, invocation, replacement: 1000, cleanup: 1000 },
+    bounds: { policy: 1000, load: 1000, activation: 1000, invocation, replacement: 1000, cleanup: 1000 },
     supportedContributionKinds: [],
     securityStartupCapabilities: [security],
     hostCapabilities: [
@@ -132,13 +123,10 @@ function released(state: ReturnType<ReturnType<typeof cooperativeProvider>["stat
 
 async function exercise(mode: Mode, runtime: Runtime, caller: Signal, cooperative: ReturnType<typeof cooperativeProvider>) {
   const invocation = runtime.invoke({ capabilityId: "validation", contractVersion: "1" }, null, {
-    principal: { subjectId: "probe-user" },
-    credential: { reference: "probe-reference" },
-    transaction: { id: "probe-transaction" },
     cancellation: caller,
   });
   if (mode === "shutdown") {
-    await Bun.sleep(5);
+    await Promise.race([cooperative.entered, invocation]);
     const beforeExternal = cooperative.state();
     const shutdown = await runtime.shutdown();
     const result = await invocation;
@@ -156,12 +144,12 @@ async function exercise(mode: Mode, runtime: Runtime, caller: Signal, cooperativ
 async function probe(mode: Mode) {
   const cooperative = cooperativeProvider();
   const caller = new Signal();
-  const runtime = createRuntime(options(emptyPlan(), cooperative.provider, mode === "shutdown" ? 1000 : 20));
+  const runtime = createRuntime(options(cooperative.provider, mode === "shutdown" ? 1000 : 20));
   let receipt: Awaited<ReturnType<typeof exercise>> | undefined;
   try {
-    const refreshed = await runtime.refresh();
+    if (!(await runtime.apply(emptyPlan())).success) throw new Error("probe-apply-failed");
     const startup = await runtime.startup();
-    if (!refreshed.success || !startup.success) throw new Error("probe-startup-failed");
+    if (!startup.success) throw new Error("probe-startup-failed");
     receipt = await exercise(mode, runtime, caller, cooperative);
   } finally {
     cooperative.dispose();

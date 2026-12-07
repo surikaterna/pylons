@@ -1,11 +1,118 @@
 import { expect, test } from "bun:test";
-import type { ActivatedInstance, ActivationContext, ActivationFailure, Result } from "@pylons/contracts";
+import type { ActivatedInstance, ActivationContext, ActivationFailure, Cancellation, Clock, Result } from "@pylons/contracts";
+import { bounded } from "../src/boundary.js";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
+
+for (const throwing of ["neither", "timer", "subscription"]) {
+  test(`inline cancellation releases each handle once and skips work (throwing handle: ${throwing})`, async () => {
+    const steps: string[] = [];
+    const clock: Clock = {
+      now: () => 0,
+      schedule: (_delay, callback) => ({
+        dispose() {
+          steps.push("timer");
+          callback();
+          if (throwing === "timer") throw new Error("host timer release failed");
+        },
+      }),
+    };
+    const cancellation: Cancellation = {
+      cancelled: false,
+      onCancel(callback) {
+        callback();
+        return {
+          dispose() {
+            steps.push("subscription");
+            if (throwing === "subscription") throw new Error("host subscription release failed");
+          },
+        };
+      },
+    };
+    const result = await bounded(
+      async () => steps.push("work"),
+      clock,
+      1,
+      cancellation,
+      () => steps.push("timeout"),
+    );
+    expect(result).toEqual({ kind: "cancelled" });
+    expect(steps).toEqual(["timer", "subscription"]);
+  });
+}
+
+test("asynchronous work keeps its value or failure when the timer release throws", async () => {
+  const steps: string[] = [];
+  const clock: Clock = {
+    now: () => 0,
+    schedule: () => ({
+      dispose() {
+        steps.push("timer");
+        throw new Error("host timer release failed");
+      },
+    }),
+  };
+  const cancellation: Cancellation = {
+    cancelled: false,
+    onCancel: () => ({ dispose: () => steps.push("subscription") }),
+  };
+  const result = () => Promise.resolve({ success: false, error: "provider-error" });
+  const failure = () => Promise.reject(new Error("provider-rejected"));
+  expect(await bounded(result, clock, 1, cancellation)).toEqual({ kind: "value", value: await result() });
+  expect(await bounded(failure, clock, 1, cancellation)).toEqual({ kind: "failed" });
+  expect(steps).toEqual(["timer", "subscription", "timer", "subscription"]);
+});
+
+const registrationFaults = [
+  { stage: "timer", inline: false, outcome: "failed", steps: [] },
+  { stage: "timer", inline: true, outcome: "timeout", steps: ["timeout"] },
+  { stage: "subscription", inline: false, outcome: "failed", steps: ["timer released"] },
+  { stage: "subscription", inline: true, outcome: "cancelled", steps: ["timer released"] },
+] satisfies { stage: "timer" | "subscription"; inline: boolean; outcome: "failed" | "timeout" | "cancelled"; steps: string[] }[];
+
+test.each(registrationFaults)("$stage registration throw (inline callback: $inline) keeps $outcome", async (fault) => {
+  const steps: string[] = [];
+  let lateTimer: (() => void) | undefined;
+  const clock: Clock = {
+    now: () => 0,
+    schedule(_delay, callback) {
+      lateTimer = callback;
+      if (fault.stage === "timer") {
+        if (fault.inline) callback();
+        throw new Error("timer registration failed");
+      }
+      return {
+        dispose() {
+          steps.push("timer released");
+          callback();
+        },
+      };
+    },
+  };
+  const cancellation: Cancellation = {
+    cancelled: false,
+    onCancel(callback) {
+      steps.push("subscribed");
+      if (fault.inline) callback();
+      throw new Error("subscription registration failed");
+    },
+  };
+  const result = await bounded(
+    async () => steps.push("work"),
+    clock,
+    1,
+    cancellation,
+    () => steps.push("timeout"),
+  );
+  lateTimer?.();
+  expect(result).toEqual({ kind: fault.outcome });
+  expect(steps).toEqual(fault.stage === "subscription" ? ["subscribed", ...fault.steps] : fault.steps);
+});
 
 test("startup ownership keeps a pending flight alive after the last demand cancels", async () => {
   const entered = deferred<ActivationContext>();
   const completion = deferred<Result<ActivatedInstance, ActivationFailure>>();
-  const h = harness(plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]), {
+  const initial = plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]);
+  const h = harness(initial, {
     async activate(context) {
       context.providers.register(capability, {
         async invoke() {
@@ -16,7 +123,7 @@ test("startup ownership keeps a pending flight alive after the last demand cance
       return completion.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(initial);
   const startup = h.runtime.startup();
   const context = await entered.promise;
   const caller = signal();
@@ -72,7 +179,7 @@ test("cleanup timeout does not skip other disposers and shutdown reports typed f
       };
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   const stop = h.runtime.shutdown();
   expect(calls).toEqual([1, 2, 3]);
@@ -105,11 +212,10 @@ test("successful configuration replacement actually changes provider behavior", 
       };
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: true, data: { minimum: 3 } });
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
-  await h.runtime.refresh();
+  await h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
   expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: true, data: { minimum: 8 } });
   expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("r2");
   await h.runtime.shutdown();
@@ -134,7 +240,7 @@ test("policy change during initialization closes the acquired instance without p
       return finish.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const pending = h.runtime.demand(capability, signal());
   await entered.promise;
   allowed = false;
@@ -170,15 +276,14 @@ test("observer and diagnostics throws cannot alter lifecycle or expose errors", 
       },
     },
   );
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
-  h.setPlan(plan(undefined, "rejected", "wrong"));
-  expect((await h.runtime.refresh()).success).toBe(false);
+  expect((await h.runtime.apply(plan(undefined, "rejected", "wrong"))).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   expect((await h.runtime.shutdown()).success).toBe(true);
 });
 
-test("expiry while initialization is pending prevents late readiness and cleans acquired resources", async () => {
+test("removal while initialization is pending prevents late readiness and cleans acquired resources", async () => {
   const entered = deferred<ActivationContext>();
   const finish = deferred<Result<ActivatedInstance, ActivationFailure>>();
   let cleaned = 0;
@@ -188,10 +293,10 @@ test("expiry while initialization is pending prevents late readiness and cleans 
       return finish.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const demand = h.runtime.demand(capability, signal());
   const context = await entered.promise;
-  h.clock.advance(1000);
+  expect((await h.runtime.apply(plan([], "remove"))).success).toBe(true);
   context.resources.own({
     async cleanup() {
       cleaned++;

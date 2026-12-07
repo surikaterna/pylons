@@ -1,4 +1,5 @@
 import type { Host } from "@pylons/contracts";
+import { admissionFixture } from "./loader-admission-fixture.js";
 import { fixture } from "./loader-fixture.js";
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -28,5 +29,6 @@ export async function settings(origin: string, host: Host) {
     };
   }
   if (scenario === "size") data.options = { ...data.options, limits: { ...data.options.limits, maximumBytes: 16 } };
+  admissionFixture(data, scenario);
   return { ...data, scenario };
 }

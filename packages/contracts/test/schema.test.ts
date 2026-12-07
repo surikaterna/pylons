@@ -155,8 +155,7 @@ test("rejects duplicate installs, selected extensions and bindings", () => {
 });
 
 test.each([
-  { configs: [config("other")] },
-  { configs: [config("tenant-a", "mixed")] },
+  { configs: [config("mixed")] },
   { configs: [] },
   { configs: [config(), config()] },
   { configs: [{ ...config(), definition: { pluginId: "unknown", definitionVersion: "1" } }] },
@@ -180,8 +179,7 @@ test("rejects unresolved selected extensions and missing, extra or mismatched bi
   expect(parseResolvedPlan({ ...plan(true), definitions: [definition()] }).success).toBe(false);
 });
 
-test("finite validity and SHA256 syntax are checked, not expiry, trust, compatibility or dependency cycles", () => {
-  expect(parseInstallationInventory({ ...inventory(), validity: { freshUntil: Infinity, authorizedUntil: 100 } }).success).toBe(false);
+test("SHA256 syntax is checked, not trust, compatibility or dependency cycles", () => {
   expect(
     parseInstallationInventory({
       ...inventory(true),
@@ -195,7 +193,6 @@ test("finite validity and SHA256 syntax are checked, not expiry, trust, compatib
       ],
     }).success,
   ).toBe(false);
-  expect(parseResolvedPlan({ ...plan(), inventory: { ...inventory(), validity: { freshUntil: 0, authorizedUntil: 0 } } }).success).toBe(true);
   expect(parsePluginDefinition({ ...definition(), dependencies: [{ kind: "plugin", definition: config().definition, required: true }] }).success).toBe(true);
 });
 
@@ -203,7 +200,7 @@ test("strict installation/config/binding envelopes reject unknown fields and abs
   expect(parseConfigSideband({ ...config(), extra: "private" }).success).toBe(false);
   const { values: _values, ...missingValues } = config();
   expect(parseConfigSideband(missingValues).success).toBe(false);
-  expect(parseInstallationInventory({ ...inventory(), scope: { ...inventory().scope, userId: "extra" } }).success).toBe(false);
+  expect(parseInstallationInventory({ ...inventory(), userId: "extra" }).success).toBe(false);
   const selected = inventory(true).installations[0];
   if (!selected) throw new Error("fixture");
   expect(parseInstallationInventory({ ...inventory(true), installations: [{ ...selected, operatorBindings: [{ ...binding, host: "extra" }] }] }).success).toBe(

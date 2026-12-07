@@ -1,11 +1,10 @@
 import { expect, test } from "bun:test";
 import { capabilityKey, compatible } from "../src/compatibility.js";
-import type { PlanNode } from "../src/dependencyplan.js";
-import { planDependencies } from "../src/dependencyplan.js";
+import { analyzeDependencies } from "../src/dependencyplan.js";
 import { createEventEmitter } from "../src/eventemitter.js";
 
-function node(id: string, required: readonly string[] = []): PlanNode {
-  return { id, required, missing: false };
+function node(id: string, required: readonly string[] = [], missing = false) {
+  return { id, required, missing };
 }
 
 test("emitter subscriptions, removal, fanout and terminal disposal", () => {
@@ -33,15 +32,13 @@ test("opaque versions are exact, not inferred ranges or normalized strings", () 
 });
 
 test("self edges are cycles; missing edges block dependents without poisoning unrelated graphs", () => {
-  const plan = planDependencies([node("self", ["self"]), node("missing", ["absent"]), node("down", ["missing"]), node("ok")]);
+  const plan = analyzeDependencies([node("self", ["self"]), node("down", ["missing"]), node("missing", ["absent"]), node("unresolved", [], true), node("ok")]);
   expect(plan.cycles).toEqual(new Set(["self"]));
-  expect(plan.blocked).toEqual(new Set(["missing", "down"]));
-  expect(plan.layers).toEqual([["ok"]]);
+  expect(plan.blocked).toEqual(new Set(["missing", "down", "unresolved"]));
 });
 
 test("multiple cycles distinguish actual members from downstream nodes", () => {
-  const plan = planDependencies([node("a", ["b"]), node("b", ["a"]), node("c", ["c"]), node("d", ["b"]), node("p"), node("q", ["p"])]);
+  const plan = analyzeDependencies([node("a", ["b"]), node("b", ["a"]), node("c", ["c"]), node("d", ["b"]), node("p"), node("q", ["p"])]);
   expect(plan.cycles).toEqual(new Set(["a", "b", "c"]));
   expect(plan.blocked).toEqual(new Set(["d"]));
-  expect(plan.layers).toEqual([["p"], ["q"]]);
 });

@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { cleanDemo } from "../../scripts/demo-graph.js";
 import { loaderPrinciples } from "../../scripts/loader-principles.js";
@@ -14,7 +15,7 @@ test("all private demo production and runner files enforce structural TypeScript
     }
 });
 test("owned demo cleanup refuses symlinks and cannot delete another build tree", async () => {
-  const root = await mkdtemp("/tmp/opencode/pylons-demo-clean-");
+  const root = await mkdtemp(join(tmpdir(), "pylons-demo-clean-"));
   const victim = join(root, "victim");
   try {
     await mkdir(victim);
