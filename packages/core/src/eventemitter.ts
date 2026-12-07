@@ -13,9 +13,10 @@ export function createEventEmitter<T>() {
   };
   return {
     event,
-    fire(value: T): void {
+    fire(value: T, current?: () => boolean): void {
       if (closed) return;
       for (const listener of [...listeners]) {
+        if (current?.() === false) break;
         try {
           listener(value);
         } catch {

@@ -1,5 +1,6 @@
-import type { ActivationContext, ScopedGeneration } from "@pylons/contracts";
+import type { ActivationContext, InvocationContext } from "@pylons/contracts";
 import { LoggerFactory } from "slf";
+import { object, tenant } from "./domain.js";
 
 export type TraceKind = "evaluation" | "activation" | "invocation" | "acquired" | "cleanup" | "replacement";
 export interface RemoteEvent {
@@ -10,15 +11,29 @@ export interface RemoteEvent {
   readonly desired: string;
   readonly applied: string;
   readonly resource?: string;
-  readonly subject?: string;
-  readonly transaction?: string;
-  readonly requestMatches?: boolean;
+  readonly traceId?: string;
+  readonly minimalContext?: boolean;
 }
-export function remoteEvent(kind: TraceKind, plugin: string, generation?: ScopedGeneration, extra: Partial<RemoteEvent> = {}): void {
+
+export function traceContext(cancellation: InvocationContext["cancellation"]): InvocationContext {
+  return { cancellation, hostContext: Object.freeze({ traceId: crypto.randomUUID() }) };
+}
+
+export function invocationTrace({ cancellation, hostContext, ...extra }: InvocationContext): Pick<RemoteEvent, "traceId" | "minimalContext"> {
+  const traceId = object(hostContext) && typeof hostContext.traceId === "string" ? hostContext.traceId : undefined;
+  return { ...(traceId === undefined ? {} : { traceId }), minimalContext: !!cancellation && Reflect.ownKeys(extra).length === 0 };
+}
+export function configTenant(context: ActivationContext) {
+  const values = context.configuration.values;
+  return object(values) && tenant(values.tenant) ? values.tenant : undefined;
+}
+
+export function remoteEvent(kind: TraceKind, plugin: string, context?: ActivationContext, extra: Partial<RemoteEvent> = {}): void {
+  const generation = context?.generation;
   const event: RemoteEvent = {
     kind,
     plugin,
-    tenant: generation?.scope.tenantId ?? "shared",
+    tenant: (context && configTenant(context)) ?? "shared",
     generation: generation?.generationId ?? "module",
     desired: generation?.desiredRevision ?? "none",
     applied: generation?.appliedRevision ?? "none",
@@ -29,11 +44,11 @@ export function remoteEvent(kind: TraceKind, plugin: string, generation?: Scoped
   LoggerFactory.getLogger(plugin === "basic-validation" ? "pylons:demo-basic" : "pylons:demo-reference").debug(`demo ${kind}`);
 }
 export function acquired(context: ActivationContext, plugin: string, resource: string, cleanup: () => void, throws = false): void {
-  remoteEvent("acquired", plugin, context.generation, { resource });
+  remoteEvent("acquired", plugin, context, { resource });
   context.resources.own({
     async cleanup() {
       cleanup();
-      remoteEvent("cleanup", plugin, context.generation, { resource });
+      remoteEvent("cleanup", plugin, context, { resource });
       if (throws) throw new Error("SECRET_ERROR_SENTINEL");
       return { success: true, data: undefined };
     },

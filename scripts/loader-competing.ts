@@ -9,6 +9,13 @@ export async function competing(
   scenario: string,
   create: (options: LoaderOptions) => ArtifactLoader,
 ) {
+  if (scenario === "mutated-mapping") {
+    const mapping = options.mappings[0];
+    if (!mapping) throw new Error("missing-mapping");
+    const binding = { ...mapping.binding, locator: new URL("unchecked-target", mapping.binding.locator).href };
+    if (!Reflect.set(mapping, "binding", binding) || !Reflect.set(mapping, "executableFiles", [binding.locator])) throw new Error("mutation-failed");
+    return exercise(actual, { ...request, binding }, scenario);
+  }
   if (scenario !== "version-race" && scenario !== "alias") return exercise(actual, request, scenario);
   const mapping = options.mappings[0];
   if (!mapping) throw new Error("missing-mapping");

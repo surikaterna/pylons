@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
 import { runtimeConsumer, typeConsumer } from "./consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
-import { capture, validateTarContents } from "./pack-check.js";
+import { capture, validateContractsOutput, validateTarContents } from "./pack-check.js";
 import { validateContractsManifest } from "./package-policy.js";
 import { FoundationError } from "./policy.js";
 import { main } from "./process.js";
@@ -17,6 +17,9 @@ async function pack(root: string, temp: string): Promise<string> {
   const contents = capture(["tar", "-tzf", tarball], temp).trim().split("\n");
   validateTarContents(contents);
   validateContractsManifest(JSON.parse(capture(["tar", "-xOf", tarball, "package/package.json"], temp)));
+  const outputs = contents.filter((file) => file.startsWith("package/dist/"));
+  for (const file of outputs) validateContractsOutput(capture(["tar", "-xOf", tarball, file], temp));
+  console.log(`All ${outputs.length} emitted Contracts JS/declaration files are Zod-free`);
   console.log(
     `Tarball SHA256 ${createHash("sha256")
       .update(await readFile(tarball))
@@ -32,7 +35,7 @@ async function consumer(root: string, temp: string, tarball: string): Promise<vo
     join(cwd, "package.json"),
     JSON.stringify({ name: "pylons-clean-consumer", private: true, type: "module", dependencies: { "@pylons/contracts": tarball } }),
   );
-  console.log(capture([process.execPath, "install"], cwd));
+  console.log(capture([process.execPath, "install", "--production"], cwd));
   console.log(`Installed runtime graph ${JSON.stringify(await installedGraph(cwd))}`);
   await writeFile(join(cwd, "consumer.mjs"), runtimeConsumer("@pylons/contracts"));
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
@@ -56,9 +59,7 @@ async function consumer(root: string, temp: string, tarball: string): Promise<vo
   const compiler = [process.execPath, join(root, "node_modules/typescript/bin/tsc"), "--project", "tsconfig.json", "--listFiles"];
   const files = capture(compiler, cwd).trim().split("\n");
   validateDeclarationFiles(files);
-  console.log(
-    `Declaration closure: ${files.length} files; ${files.filter((file) => /\/zod\/v3\//.test(file)).length} selected Zod v3 declarations; zero forbidden files.`,
-  );
+  console.log(`Declaration closure: ${files.length} files; zero Zod or other forbidden files.`);
   console.log(`Consumer command ${JSON.stringify(compiler)}; declaration closure ${JSON.stringify(files)}`);
   const bundler = [...compiler, "--module", "ESNext", "--moduleResolution", "Bundler"];
   validateDeclarationFiles(capture(bundler, cwd).trim().split("\n"));

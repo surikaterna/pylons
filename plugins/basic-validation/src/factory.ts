@@ -1,6 +1,6 @@
 import type { ConfigSideband, PluginFactory } from "@pylons/contracts";
 import { object, validation } from "../../../apps/shared/domain.js";
-import { acquired, remoteEvent } from "../../../apps/shared/trace-contract.js";
+import { acquired, invocationTrace, remoteEvent } from "../../../apps/shared/trace-contract.js";
 import { initialize, resources } from "../../shared/resources.js";
 
 const plugin = "basic-validation";
@@ -12,7 +12,7 @@ function minimum(configuration: ConfigSideband): number | undefined {
 
 export const factory: PluginFactory = {
   async activate(context) {
-    remoteEvent("activation", plugin, context.generation);
+    remoteEvent("activation", plugin, context);
     let appliedMinimum = minimum(context.configuration);
     let appliedRevision = context.configuration.revision;
     if (appliedMinimum === undefined) return { success: false, error: { code: "unsupported-contract" } };
@@ -21,11 +21,9 @@ export const factory: PluginFactory = {
     const registration = context.providers.register(validation, {
       async invoke(input, request) {
         if (request.cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-        remoteEvent("invocation", plugin, context.generation, {
+        remoteEvent("invocation", plugin, context, {
           applied: appliedRevision,
-          subject: request.principal.subjectId,
-          transaction: request.transaction.id,
-          requestMatches: request.credential.reference === `credential:${request.principal.subjectId}`,
+          ...invocationTrace(request),
         });
         const title = object(input) ? input.title : undefined;
         return { success: true, data: { valid: typeof title === "string" && title.length >= (appliedMinimum ?? 1) } };
@@ -47,7 +45,7 @@ export const factory: PluginFactory = {
           if (object(values) && values.replace === "mismatch") return { kind: "applied", appliedRevision: "mismatched" };
           appliedMinimum = next;
           appliedRevision = configuration.revision;
-          remoteEvent("replacement", plugin, context.generation, { applied: appliedRevision, desired: appliedRevision });
+          remoteEvent("replacement", plugin, context, { applied: appliedRevision, desired: appliedRevision });
           return { kind: "applied", appliedRevision };
         },
       },

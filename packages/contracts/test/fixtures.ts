@@ -1,6 +1,5 @@
-import type { ArtifactBinding, ConfigSideband, Extension, InstallationInventory, PluginDefinition, ResolvedPlan, Scope } from "../src/index.js";
+import type { ArtifactBinding, ConfigSideband, Extension, InstallationInventory, PluginDefinition, ResolvedPlan } from "../src/index.js";
 
-export const scope: Scope = { hostId: "host", tenantId: "tenant-a" };
 export const extension: Extension = {
   id: "validation",
   artifactKey: "validation-code",
@@ -38,10 +37,8 @@ export function definition(executable = false): PluginDefinition {
 }
 export function inventory(executable = false): InstallationInventory {
   return {
-    schemaVersion: 1,
-    scope,
+    schemaVersion: 3,
     revision: "revision-a",
-    validity: { freshUntil: 1000, authorizedUntil: 2000 },
     installations: [
       {
         definition: { pluginId: "example.validation", definitionVersion: "definition-2" },
@@ -52,10 +49,9 @@ export function inventory(executable = false): InstallationInventory {
     ],
   };
 }
-export function config(tenantId = "tenant-a", revision = "revision-a"): ConfigSideband {
+export function config(revision = "revision-a"): ConfigSideband {
   return {
-    schemaVersion: 1,
-    scope: { hostId: "host", tenantId },
+    schemaVersion: 2,
     revision,
     definition: { pluginId: "example.validation", definitionVersion: "definition-2" },
     values: { minimum: 3 },
@@ -63,7 +59,7 @@ export function config(tenantId = "tenant-a", revision = "revision-a"): ConfigSi
 }
 export function plan(executable = false): ResolvedPlan {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     inventory: inventory(executable),
     definitions: [definition(executable)],
     configs: [config()],

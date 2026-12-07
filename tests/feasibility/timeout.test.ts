@@ -7,13 +7,10 @@ test("private boundary timeouts are bounded and successful work clears the timer
   await expect(bounded(new Promise<never>(() => {}), 1)).rejects.toBeInstanceOf(FeasibilityTimeout);
 });
 
-test("each invocation has request-local principal, credential reference, transaction and cancellation", () => {
-  const first = requestContext("first");
-  const second = requestContext("second");
+test("feasibility invokes with minimal, request-local context", () => {
+  const first = requestContext();
+  const second = requestContext();
   expect(first).not.toBe(second);
-  expect(first.principal).not.toBe(second.principal);
-  expect(first.credential).not.toBe(second.credential);
-  expect(first.transaction.id).not.toBe(second.transaction.id);
   expect(first.cancellation.cancelled).toBe(false);
-  expect(Object.keys(first.credential)).toEqual(["reference"]);
+  expect(Object.keys(first)).toEqual(["cancellation"]);
 });

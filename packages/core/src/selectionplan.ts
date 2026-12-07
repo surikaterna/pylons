@@ -1,6 +1,6 @@
-import type { Capability, Dependency } from "@pylons/contracts";
+import type { Cancellation, Capability, Dependency } from "@pylons/contracts";
 import { capabilityKey, definitionKey } from "./compatibility.js";
-import { planDependencies } from "./dependencyplan.js";
+import { analyzeDependencies } from "./dependencyplan.js";
 import type { Selection } from "./selection.js";
 import type { HostCapability } from "./types.js";
 
@@ -17,23 +17,30 @@ export function capabilitySelections(capability: Capability, selections: readonl
   );
 }
 
-function targets(dependency: Dependency, selections: readonly Selection[], hosts: readonly HostCapability[]): readonly string[] | undefined {
+function targets(
+  dependency: Dependency,
+  selections: readonly Selection[],
+  hosts: readonly HostCapability[],
+  cancellation?: Cancellation,
+): readonly string[] | undefined {
   if (dependency.kind === "plugin") {
     const matches = selections.filter((selection) => definitionKey(selection.definition.identity) === definitionKey(dependency.definition));
     return matches.length > 0 && matches.every((selection) => selection.eligible) ? matches.map((selection) => selection.id) : undefined;
   }
-  const external = hosts.filter((entry) => capabilityKey(entry.capability) === capabilityKey(dependency.capability) && entry.isReady());
+  const external = hosts.filter(
+    (entry) => !cancellation?.cancelled && capabilityKey(entry.capability) === capabilityKey(dependency.capability) && entry.isReady(),
+  );
   const matches = capabilitySelections(dependency.capability, selections);
   if (external.length + matches.length !== 1) return undefined;
   return external.length === 1 ? [] : matches.map((selection) => selection.id);
 }
 
-function edges(selection: Selection, selections: readonly Selection[], hosts: readonly HostCapability[]) {
+function edges(selection: Selection, selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation) {
   const required = new Set<string>();
   let missing = false;
   let optionalMissing = false;
   for (const dependency of [...selection.definition.dependencies, ...(selection.extension?.dependencies ?? [])]) {
-    const resolved = targets(dependency, selections, hosts);
+    const resolved = targets(dependency, selections, hosts, cancellation);
     if (!dependency.required) {
       optionalMissing ||= resolved === undefined;
       continue;
@@ -44,13 +51,15 @@ function edges(selection: Selection, selections: readonly Selection[], hosts: re
   return { id: selection.id, required: [...required], missing, optionalMissing };
 }
 
-export function buildSelectedPlan(selections: readonly Selection[], hosts: readonly HostCapability[]): SelectedPlan {
-  const nodes = selections.filter((selection) => selection.eligible).map((selection) => edges(selection, selections, hosts));
-  const plan = planDependencies(nodes);
+export function buildSelectedPlan(selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation): SelectedPlan {
+  const entries = selections.filter((selection) => selection.eligible).map((selection) => edges(selection, selections, hosts, cancellation));
+  const { cycles, blocked } = analyzeDependencies(entries);
+  const dependencies = new Map<string, readonly string[]>();
+  for (const { id, required } of entries) dependencies.set(id, required);
   return {
-    dependencies: new Map(nodes.map((node) => [node.id, node.required])),
-    cycles: plan.cycles,
-    blocked: plan.blocked,
-    optionalMissing: new Set(nodes.filter((node) => node.optionalMissing).map((node) => node.id)),
+    dependencies,
+    cycles,
+    blocked,
+    optionalMissing: new Set(entries.filter((node) => node.optionalMissing).map((node) => node.id)),
   };
 }

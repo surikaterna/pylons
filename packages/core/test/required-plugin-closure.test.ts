@@ -5,12 +5,13 @@ import { capability, extension, harness, plan, pluginDependency, request, signal
 test.each(["unsupported", "denied"])("required plugin blocks before load when a selected sibling is %s", async (rejection) => {
   const unrelated = { capabilityId: "unrelated", contractVersion: "opaque" };
   const bad: Extension = { ...extension("bad", [], []), hosts: rejection === "unsupported" ? ["browser"] : ["server"] };
+  const initial = plan([
+    { id: "consumer", entries: [{ ...extension(), activation: { kind: "startup" } }], dependencies: [pluginDependency("provider")] },
+    { id: "provider", entries: [extension("good", [], []), bad] },
+    { id: "unrelated", entries: [extension("unrelated", [], [unrelated])] },
+  ]);
   const h = harness(
-    plan([
-      { id: "consumer", entries: [{ ...extension(), activation: { kind: "startup" } }], dependencies: [pluginDependency("provider")] },
-      { id: "provider", entries: [extension("good", [], []), bad] },
-      { id: "unrelated", entries: [extension("unrelated", [], [unrelated])] },
-    ]),
+    initial,
     {},
     {
       policy: {
@@ -20,7 +21,7 @@ test.each(["unsupported", "denied"])("required plugin blocks before load when a 
       },
     },
   );
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(initial)).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect((await h.runtime.startup()).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
@@ -37,11 +38,12 @@ test.each(["unsupported", "denied"])("required plugin blocks before load when a 
 
 test.each(["unsupported", "denied"])("optional plugin with a %s sibling does not force activation or block consumer", async (rejection) => {
   const bad: Extension = { ...extension("bad", [], []), hosts: rejection === "unsupported" ? ["browser"] : ["server"] };
+  const initial = plan([
+    { id: "consumer", entries: [extension()], dependencies: [pluginDependency("provider", false)] },
+    { id: "provider", entries: [extension("good", [], []), bad] },
+  ]);
   const h = harness(
-    plan([
-      { id: "consumer", entries: [extension()], dependencies: [pluginDependency("provider", false)] },
-      { id: "provider", entries: [extension("good", [], []), bad] },
-    ]),
+    initial,
     {},
     {
       policy: {
@@ -51,7 +53,7 @@ test.each(["unsupported", "denied"])("optional plugin with a %s sibling does not
       },
     },
   );
-  await h.runtime.refresh();
+  await h.runtime.apply(initial);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   expect(h.counts().loads).toBe(1);

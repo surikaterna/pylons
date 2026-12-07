@@ -5,7 +5,7 @@ Use `createBrowserLoader` from `@pylons/loader-mf/browser`, or
 `createServerLoader` from `@pylons/loader-mf/server` under **Bun 1.4.2** for
 server/CLI. There is deliberately no ambiguous root entrypoint. Both return the
 actual contracts `ArtifactLoader`: successful loads return reusable **factories**,
-never tenant activation instances. No core, UI, Ghost, Weaver or React dependency.
+never runtime activation instances. No core, UI, Ghost, Weaver or React dependency.
 
 ## Required options and admission
 
@@ -13,20 +13,35 @@ never tenant activation instances. No core, UI, Ghost, Weaver or React dependenc
 origin allowlists, bounded mappings, five positive integer limits and a diagnostic
 sink. No permissive default, ambient authentication credential or automatic trust.
 Limits are `timeoutMilliseconds`, `maximumBytes`, `maximumMappings`,
-`maximumMetadataCharacters`, and `maximumReservations`. Metadata limits cover
-the entire adapter configuration; activation configuration is not a loader input.
-The host/core separately bounds and authorizes tenant configuration and invocation.
+`maximumMetadataCharacters`, and `maximumReservations`. The character limit covers
+serialized adapter configuration excluding the diagnostic port; activation
+configuration is not a loader input.
+The host/Core separately bounds and authorizes configuration and invocation.
 
 Each `ArtifactMapping` pins the full canonical definition, exact binding, host,
 publisher ID, MF container, expose (such as `./factory`), named export (such as
 `factory`), `profile: "single-script"`, and `executableFiles: [binding.locator]`.
-The definition and binding are detached at construction. The request must match
-the parsed definition and its exact selected extension, supported host, binding
-including independent artifact version, loader ID, locator and SHA256. The
-operator's allowlisted publisher attests the exact bytes and supported build
+Construction checks the operator configuration once, validates each definition and
+binding with the compact Contracts readers, and owns detached, immutable mappings.
+Invalid options, including unknown fields in the policy/mapping data or malformed
+bindings even in an unused row, deny the entire loader. Versions are opaque strings,
+not semver ranges. The diagnostic sink remains a live port.
+
+A load snapshots only its definition, selected extension and binding, then looks
+up their exact match for the supported host. It does not reparse any contract or
+trust an identity string alone. Object key order is irrelevant at every level
+(including reordered arbitrary JSON metadata, which older serialization comparisons
+could reject); array order remains significant. Extra or missing selector fields
+and non-JSON values cannot match. A duplicate complete selector denies that
+request, even if the rows differ in the container or named export. Other unique
+selectors remain usable. Unrelated request envelope fields are not evidence;
+cancellation remains live. These checks are not a sandbox against same-realm
+code, and do not detect duplicate members already collapsed by JSON decoding.
+
+The exact binding includes independent artifact version, loader ID, locator and
+SHA256. The operator's allowlisted publisher attests the exact bytes and supported build
 profile; publisher identity is **operator authority**, not a field invented in
 the neutral contracts or a signature claimed to be present in downloaded code.
-Duplicate matching maps and malformed configuration fail closed.
 
 `single-script` is a mandatory publisher/operator build attestation: all exposed
 code, runtime and dependencies must be embedded in one generated container, with
@@ -77,10 +92,11 @@ cancellation leases. One cancelled caller cannot abort surviving callers. The
 last abandoned lease aborts owned transport/script work; late noncooperative
 completion cannot publish to that caller or cache a success. All acquired loader
 resources are cleaned. Already executed MF/plugin code is not undone or unloaded.
-Activations, mutable provider instances and their resources belong to the host's
-tenant **scope/generation**, not this module cache. Activate separately per tenant
-and pass principal/credential-reference/transaction per invocation. No tenant
-namespace or logger singleton switch is used.
+Activations, mutable provider instances and their resources belong to a runtime's
+local generation, not this module cache. An application routing different plans
+uses separate runtimes and owns caller permissions. By default, the host passes
+no caller principal, credential or transaction to Core. The adapter has no
+tenant namespace or logger singleton switch.
 
 Named export shape is checked **after evaluation**. Wrong exports return
 `invalid-factory`, not a false claim of zero execution. Admission/version conflict
@@ -94,7 +110,7 @@ plugin code bypassing the diagnostic sink.
 
 ## Packaging and verification
 
-Exact runtime graph: this package, contracts0.0.0/Zod3.25.76, and MF
+Exact runtime graph: this package, dependency-free contracts0.0.0, and MF
 runtime/runtime-core/sdk/error-codes2.9.0. The vendors are universal packages;
 their installed physical Node helpers are not an unchosen Pylons server adapter.
 Only the chosen target's Pylons JS participates. Public declarations reference

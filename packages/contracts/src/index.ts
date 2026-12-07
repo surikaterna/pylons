@@ -1,12 +1,15 @@
 export type { Cancellation } from "./cancellation.js";
+export { parsePluginDefinition } from "./declaration-reader.js";
 export type { Capability, Contribution, DefinitionRef, Dependency, Extension, Host, PluginDefinition } from "./definition.js";
 export type { Disposable } from "./disposable.js";
 export type { Event } from "./event.js";
-export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory, Scope, Validity } from "./installation.js";
+export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory } from "./installation.js";
+export { parseArtifactBinding } from "./installation-reader.js";
 export type { JsonValue } from "./json.js";
-export type { ParseFailure, Result, ValidationIssue } from "./parsing.js";
-export { parseConfigSideband, parseInstallationInventory, parsePluginDefinition, parseResolvedPlan } from "./parsing.js";
+export type { ParsedResolvedPlan, ParseFailure, Result, ValidationIssue } from "./parsing.js";
+export { isParsedResolvedPlan, parseConfigSideband, parseInstallationInventory, parseResolvedPlan } from "./parsing.js";
 export type { ResolvedPlan } from "./plan.js";
+export { parsePluginPackage } from "./plugin-package.js";
 export type {
   AdmissionDecision,
   AdmissionPolicy,
@@ -19,9 +22,7 @@ export type {
   DiagnosticSink,
   LoadFailure,
   LoadRequest,
-  PlanSource,
   RuntimeObserver,
-  SourceFailure,
   VerifiedContext,
 } from "./ports.js";
 export type {
@@ -30,6 +31,7 @@ export type {
   ActivationFailure,
   CleanupFailure,
   ConfigReplacement,
+  Generation,
   InvocationContext,
   InvocationFailure,
   LifecycleEvent,
@@ -41,5 +43,5 @@ export type {
   ResourceOwnership,
   RuntimeSnapshot,
   RuntimeState,
-  ScopedGeneration,
 } from "./runtime.js";
+export { snapshotJson } from "./snapshot.js";

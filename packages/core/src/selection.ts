@@ -1,18 +1,18 @@
 import type {
-  AdmissionRequest,
+  AdmissionDecision,
   ArtifactBinding,
   Cancellation,
   ConfigSideband,
   Extension,
   Installation,
   PluginDefinition,
-  ResolvedPlan,
   RuntimeState,
 } from "@pylons/contracts";
-import { bounded } from "./boundary.js";
+import { type Boundary, bounded } from "./boundary.js";
+import type { Candidate, EvaluateSelection, PlanData, SelectionRequest } from "./candidate.js";
 import { compatible, definitionKey } from "./compatibility.js";
 import type { Observation } from "./observation.js";
-import type { RuntimeOptions } from "./types.js";
+import type { RuntimeServices } from "./types.js";
 
 export interface Selection {
   readonly id: string;
@@ -29,7 +29,7 @@ function initialState(
   installation: Installation,
   definition: PluginDefinition,
   extension: Extension | undefined,
-  options: RuntimeOptions,
+  options: RuntimeServices,
 ): RuntimeState | undefined {
   if (!installation.enabled) return "disabled";
   const unsupported = definition.contributions.some((entry) => entry.required && !options.supportedContributionKinds.includes(entry.kind));
@@ -38,31 +38,41 @@ function initialState(
   return undefined;
 }
 
-async function admit(
+export function evaluateSelection(
   selection: Omit<Selection, "state" | "eligible">,
-  plan: ResolvedPlan,
-  options: RuntimeOptions,
-  observation: Observation,
+  evaluate: EvaluateSelection,
+  options: RuntimeServices,
   cancellation: Cancellation,
-): Promise<Selection> {
-  const initial = initialState(selection.installation, selection.definition, selection.extension, options);
-  if (initial) return { ...selection, state: initial, eligible: false };
-  const request: AdmissionRequest = {
+): Promise<Boundary<AdmissionDecision["kind"]>> {
+  const request: SelectionRequest = {
     context: options.context,
     selection: selection.installation,
     definition: selection.definition,
     host: options.host,
-    validity: plan.inventory.validity,
     ...(selection.extension ? { extension: selection.extension } : {}),
     ...(selection.binding ? { binding: selection.binding } : {}),
   };
-  const decision = await bounded(() => options.policy.evaluate(request), options.clock, options.bounds.policy, cancellation);
-  const eligible = decision.kind === "value" && decision.value.kind === "allow";
-  if (!eligible) observation.diagnose("admission-denied");
-  return { ...selection, eligible, state: eligible ? (selection.extension ? "blocked" : "declaration-only") : "denied" };
+  return bounded(async () => (await evaluate(request)).kind, options.clock, options.bounds.policy, cancellation);
 }
 
-function candidates(plan: ResolvedPlan): Omit<Selection, "state" | "eligible">[] {
+async function admit(
+  selection: Omit<Selection, "state" | "eligible">,
+  plan: Candidate,
+  options: RuntimeServices,
+  observation: Observation,
+  cancellation: Cancellation,
+): Promise<Boundary<Selection>> {
+  const initial = initialState(selection.installation, selection.definition, selection.extension, options);
+  if (initial) return { kind: "value", value: { ...selection, state: initial, eligible: false } };
+  const decision = await evaluateSelection(selection, plan.evaluate, options, cancellation);
+  if (cancellation.cancelled) return { kind: "cancelled" };
+  if (decision.kind !== "value") return decision;
+  const eligible = decision.value === "allow";
+  if (!eligible) observation.diagnose("admission-denied");
+  return { kind: "value", value: { ...selection, eligible, state: eligible ? (selection.extension ? "blocked" : "declaration-only") : "denied" } };
+}
+
+function candidates(plan: PlanData): Omit<Selection, "state" | "eligible">[] {
   const result: Omit<Selection, "state" | "eligible">[] = [];
   for (const installation of plan.inventory.installations) {
     const key = definitionKey(installation.definition);
@@ -81,14 +91,21 @@ function candidates(plan: ResolvedPlan): Omit<Selection, "state" | "eligible">[]
 }
 
 export async function selectPlan(
-  plan: ResolvedPlan,
-  options: RuntimeOptions,
+  plan: Candidate,
+  options: RuntimeServices,
   observation: Observation,
   cancellation: Cancellation,
-): Promise<readonly Selection[]> {
-  for (const definition of plan.definitions) {
+): Promise<Boundary<readonly Selection[]>> {
+  for (const definition of plan.data.definitions) {
+    if (cancellation.cancelled) return { kind: "cancelled" };
     if (definition.contributions.some((entry) => !entry.required && !options.supportedContributionKinds.includes(entry.kind)))
       observation.diagnose("unsupported-kind");
   }
-  return Promise.all(candidates(plan).map((selection) => admit(selection, plan, options, observation, cancellation)));
+  const results = await Promise.all(candidates(plan.data).map((selection) => admit(selection, plan, options, observation, cancellation)));
+  const selections: Selection[] = [];
+  for (const result of results) {
+    if (result.kind !== "value") return result;
+    selections.push(result.value);
+  }
+  return { kind: "value", value: selections };
 }

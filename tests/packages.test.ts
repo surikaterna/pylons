@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "../scripts/closure.js";
 import { buildContracts } from "../scripts/contracts-build.js";
 import { verifyPackages } from "../scripts/inventory.js";
-import { capture, validateTarContents } from "../scripts/pack-check.js";
+import { capture, validateContractsOutput, validateTarContents } from "../scripts/pack-check.js";
 import { contractsManifest, validateContractsManifest, validateInstalledManifest } from "../scripts/package-policy.js";
 import { FoundationError, foundationManifest } from "../scripts/policy.js";
 
@@ -44,6 +44,7 @@ test.each([
   { name: "react", version: "1" },
   { name: "@pylons/core", version: "0.0.0" },
   { name: "zod", version: "4.5.4" },
+  { name: "zod", version: "3.25.76" },
   { name: "zod", version: "3.25.76", dependencies: { leak: "link:../leak" } },
   { name: "zod", version: "3.25.76", optionalDependencies: { leak: "1.0.0" } },
 ])("installed graph policy rejects unselected/transitive runtime %p", (value) => {
@@ -52,17 +53,21 @@ test.each([
 
 test("installed graph traverses actual manifests and rejects missing, extra and linked packages", async () => {
   await fixture(async (root) => {
-    await mkdir(join(root, "node_modules/@pylons/contracts"), { recursive: true });
-    await mkdir(join(root, "node_modules/zod"));
+    await mkdir(join(root, "node_modules/@pylons"), { recursive: true });
+    await expect(installedGraph(root)).rejects.toThrow(FoundationError);
+    await mkdir(join(root, "node_modules/@pylons/contracts"));
     await writeFile(join(root, "node_modules/@pylons/contracts/package.json"), JSON.stringify(contractsManifest));
+    expect((await installedGraph(root)).length).toBe(1);
+    await mkdir(join(root, "node_modules/zod"));
     await writeFile(join(root, "node_modules/zod/package.json"), JSON.stringify({ name: "zod", version: "3.25.76" }));
-    expect((await installedGraph(root)).length).toBe(2);
+    await expect(installedGraph(root)).rejects.toThrow(FoundationError);
+    await rm(join(root, "node_modules/zod"), { recursive: true });
     await mkdir(join(root, "node_modules/react"));
     await writeFile(join(root, "node_modules/react/package.json"), JSON.stringify({ name: "react", version: "1" }));
     await expect(installedGraph(root)).rejects.toThrow(FoundationError);
     await rm(join(root, "node_modules/react"), { recursive: true });
-    await rm(join(root, "node_modules/zod"), { recursive: true });
-    await symlink("/tmp/opencode", join(root, "node_modules/zod"));
+    await rm(join(root, "node_modules/@pylons/contracts"), { recursive: true });
+    await symlink("/tmp/opencode", join(root, "node_modules/@pylons/contracts"));
     await expect(installedGraph(root)).rejects.toThrow("symlink");
   });
 });
@@ -70,16 +75,32 @@ test("installed graph traverses actual manifests and rejects missing, extra and 
 test("tar verifier rejects missing outputs, source/tests and escapes", () => {
   const good = ["package/package.json", "package/LICENSE", "package/README.md", "package/dist/index.js", "package/dist/index.d.ts"];
   expect(() => validateTarContents(good)).not.toThrow();
-  for (const contents of [good.slice(1), [...good, "package/src/index.ts"], [...good, "../escape"], [...good, "package/test/runtime.js"]]) {
+  for (const contents of [
+    good.slice(1),
+    [...good, "package/src/index.ts"],
+    [...good, "../escape"],
+    [...good, "package/test/runtime.js"],
+    [...good, "package/dist/legacy-definition.d.ts"],
+  ]) {
     expect(() => validateTarContents(contents)).toThrow(FoundationError);
+  }
+  expect(() => validateContractsOutput("export const value = 1;")).not.toThrow();
+  for (const source of ['import "zod/v3";', 'type Leak = import("zod").ZodType;']) {
+    expect(() => validateContractsOutput(source)).toThrow(FoundationError);
   }
 });
 
-test("declaration verifier rejects missing v3, ambient DOM/vendor and v4 closure", () => {
-  const good = ["/clean/node_modules/zod/v3/index.d.cts", "/clean/node_modules/@pylons/contracts/dist/index.d.ts"];
+test("declaration verifier requires Contracts and rejects ambient DOM/vendor and all Zod closures", () => {
+  const good = ["/clean/node_modules/@pylons/contracts/dist/index.d.ts"];
   expect(() => validateDeclarationFiles(good)).not.toThrow();
   expect(() => validateDeclarationFiles([])).toThrow(FoundationError);
-  for (const file of ["/lib.dom.d.ts", "/node_modules/@types/bun/index.d.ts", "/node_modules/zod/v4/core.d.ts", "/node_modules/react/index.d.ts"]) {
+  for (const file of [
+    "/lib.dom.d.ts",
+    "/node_modules/@types/bun/index.d.ts",
+    "/node_modules/zod/v4/core.d.ts",
+    "/node_modules/zod/v3/index.d.cts",
+    "/node_modules/react/index.d.ts",
+  ]) {
     expect(() => validateDeclarationFiles([...good, file])).toThrow(FoundationError);
   }
 });
@@ -94,6 +115,8 @@ test("selected JS closure traverses real relative imports, rejects backedges and
     expect((await javascriptClosure(entry, root)).length).toBe(2);
     await writeFile(entry, 'export { value } from "react";');
     await expect(javascriptClosure(entry, root)).rejects.toThrow(FoundationError);
+    await writeFile(entry, 'export { value } from "zod/v3";');
+    await expect(javascriptClosure(entry, root)).rejects.toThrow("Unexpected JavaScript runtime import");
     await writeFile(entry, 'const vendor = await import("react");');
     await expect(javascriptClosure(entry, root)).rejects.toThrow(FoundationError);
     await writeFile(entry, "const vendor = await import(process.env.VENDOR);");

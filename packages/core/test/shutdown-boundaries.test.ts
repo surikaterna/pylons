@@ -1,29 +1,8 @@
 import { expect, test } from "bun:test";
-import type { AdmissionDecision, ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
+import type { AdmissionDecision, Result } from "@pylons/contracts";
 import { capability, deferred, flush, harness, plan, request, signal } from "./fixtures.js";
 
-test("shutdown during source and selection-policy awaits releases timers and prevents publication", async () => {
-  const sourceStarted = deferred<undefined>();
-  const sourceResult = deferred<Result<ResolvedPlan, SourceFailure>>();
-  const h = harness(
-    undefined,
-    {},
-    {
-      source: {
-        async read() {
-          sourceStarted.resolve(undefined);
-          return sourceResult.promise;
-        },
-      },
-    },
-  );
-  const read = h.runtime.refresh();
-  await sourceStarted.promise;
-  await h.runtime.shutdown();
-  expect(h.clock.pending).toBe(0);
-  sourceResult.resolve({ success: true, data: plan() });
-  expect((await read).success).toBe(false);
-  expect(h.runtime.snapshots()).toHaveLength(0);
+test("shutdown during held selection policy releases timers and prevents late publication", async () => {
   const policyStarted = deferred<undefined>();
   const policyResult = deferred<AdmissionDecision>();
   const policy = harness(undefined, {
@@ -32,37 +11,35 @@ test("shutdown during source and selection-policy awaits releases timers and pre
       return policyResult.promise;
     },
   });
-  const reading = policy.runtime.refresh();
+  const applying = policy.runtime.apply(plan());
   await policyStarted.promise;
   await policy.runtime.shutdown();
   expect(policy.clock.pending).toBe(0);
   policyResult.resolve({ kind: "allow" });
-  expect((await reading).success).toBe(false);
+  expect(await applying).toEqual({ success: false, error: { code: "closed" } });
+  await flush();
   expect(policy.runtime.snapshots()).toHaveLength(0);
 });
 
-test("shutdown during authoritative authorization does not reach provider or retain invocation timer", async () => {
-  const authorized = deferred<{ readonly kind: "allow" }>();
+test("shutdown during artifact admission does not reach provider or retain timers", async () => {
+  const decision = deferred<AdmissionDecision>();
   const started = deferred<undefined>();
-  const h = harness(
-    undefined,
-    {},
-    {
-      authority: {
-        async authorize() {
-          started.resolve(undefined);
-          return authorized.promise;
-        },
-      },
+  let hold = false;
+  const h = harness(undefined, {
+    async policy() {
+      if (!hold) return { kind: "allow" };
+      started.resolve(undefined);
+      return decision.promise;
     },
-  );
-  await h.runtime.refresh();
+  });
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
+  hold = true;
   const invoke = h.runtime.invoke(capability, null, request());
   await started.promise;
   await h.runtime.shutdown();
   expect(h.clock.pending).toBe(0);
-  authorized.resolve({ kind: "allow" });
+  decision.resolve({ kind: "allow" });
   expect((await invoke).success).toBe(false);
   expect(h.counts().calls).toBe(0);
 });
@@ -96,7 +73,7 @@ test("shutdown during provider invocation cancels request-local context and reje
       };
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   const invoke = h.runtime.invoke(capability, null, request());
   await started.promise;

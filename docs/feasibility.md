@@ -5,6 +5,10 @@ This is the early gate, **not** the full two-tenant demonstration (.7), public c
 merge, PR, Ghost adoption, sandbox, full unload, version coexistence, production
 trust, or reconciliation guarantee is established.
 
+The wire, deadlines, measurements and results below describe the historical
+.3 proof, not the current fixture or lifetime candidate. See the
+[v3 plan migration](explicit-plan-lifetime.md) for the current wire.
+
 ## Reproduce
 
 Use `/home/sprawl/projects/pylons/worktrees/feasibility`, branch
@@ -79,10 +83,9 @@ downloads; the validation HTTP route joins one private session promise.
 CLI exits 0 for valid `four`, 1 for invalid empty title, and 2 for infrastructure
 rejection. Server/browser independently produce valid/invalid JSON results; neither
 proxies plugin execution. Activation receives scoped generation/configuration,
-registrar and owned resources. Each invocation receives its own local principal,
-credential **reference**, transaction and neutral cancellation; no credentials are
-captured in configuration or activation. This local fixture authority is not a
-production authentication/authorization provider.
+registrar and owned resources. Each invocation receives neutral cancellation;
+the host's local execution grant does not travel through provider context.
+This fixture is not a production authentication/authorization provider.
 
 Negative Bun hash and disabled cases exit2 with no remote evaluation/activation;
 disabled has only metadata transport. Fresh browser wrong-hash SRI also produces

@@ -1,4 +1,3 @@
-import type { Host } from "@pylons/contracts";
 import type { Artifact } from "./artifact-index.js";
 import { capability } from "./metadata.js";
 
@@ -32,19 +31,16 @@ function binding(origin: string, artifact: Artifact) {
   };
 }
 
-export function fixturePlan(host: Host, origin: string, artifact: Artifact) {
-  const scope = { hostId: host, tenantId: "opaque-a" };
+export function fixturePlan(origin: string, artifact: Artifact) {
   return {
-    schemaVersion: 1,
+    schemaVersion: 3,
     definitions: [structuredClone(definition)],
     inventory: {
-      schemaVersion: 1,
-      scope,
+      schemaVersion: 3,
       revision: "r1",
-      validity: { freshUntil: Date.now() + 60_000, authorizedUntil: Date.now() + 60_000 },
       installations: [{ definition: identity, enabled: true, selectedExtensions: ["validation"], operatorBindings: [binding(origin, artifact)] }],
     },
-    configs: [{ schemaVersion: 1, scope, revision: "r1", definition: identity, values: { minLength: 3 } }],
+    configs: [{ schemaVersion: 2, revision: "r1", definition: identity, values: { minLength: 3 } }],
     provenance: { sourceId: "fixture", revision: "r1", authorizationId: "local-authority" },
   };
 }
