@@ -8,7 +8,6 @@ import type {
   Contribution,
   InstallationInventory,
   JsonValue,
-  PlanSource,
   PluginDefinition,
   PluginFactory,
   ResolvedPlan,
@@ -67,19 +66,14 @@ export function readonlyConfig(value: ConfigSideband): void {
   value.revision = "other";
 }
 
-export async function readonlySourceSnapshot(source: PlanSource, cancellation: Cancellation): Promise<ResolvedPlan | undefined> {
-  const result = await source.read({ authorizationId: "verified" }, cancellation);
-  if (!result.success) return undefined;
-  // @ts-expect-error no embedded validity on the plan or inventory
-  result.data.inventory.validity;
-  // @ts-expect-error source success exposes deeply readonly plan records
-  result.data.provenance.revision = "other";
-  // @ts-expect-error source success exposes readonly installation arrays
-  result.data.inventory.installations.pop();
-  return result.data;
+export function readonlyPlanSnapshot(value: ResolvedPlan): void {
+  // @ts-expect-error no embedded validity on the inventory
+  value.inventory.validity;
+  // @ts-expect-error provenance is immutable
+  value.provenance.revision = "other";
+  // @ts-expect-error installations are a readonly array
+  value.inventory.installations.pop();
 }
 
-// @ts-expect-error source success cannot return arbitrary untyped content
-export const badSource: PlanSource = { read: async () => ({ success: true, data: {} }) };
 // @ts-expect-error admission receives no wire validity metadata
 export const admissionValidity = (request: AdmissionRequest) => request.validity;

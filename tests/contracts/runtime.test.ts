@@ -9,10 +9,9 @@ import type {
   PluginFactory,
   Result,
 } from "../../packages/contracts/src/index.js";
-import { parseConfigSideband } from "../../packages/contracts/src/index.js";
+import { parseConfigSideband, parseResolvedPlan } from "../../packages/contracts/src/index.js";
 import {
   cancellationFake,
-  catalogFake,
   clockFake,
   eventFake,
   factoryFake,
@@ -21,38 +20,18 @@ import {
   observationFake,
   ownershipFake,
   registrarFake,
-  sourceFake,
 } from "../../packages/contracts/test/fakes.js";
-import { binding, config, definition, extension, inventory } from "../../packages/contracts/test/fixtures.js";
+import { binding, config, definition, extension, inventory, plan } from "../../packages/contracts/test/fixtures.js";
 
-test("metadata catalog/source and declaration-only admission execute neither loader nor factory", async () => {
-  const contexts: ActivationContext[] = [];
-  const loads: string[] = [];
-  const factory = factoryFake(contexts);
-  const loader = loaderFake(factory, loads);
-  const catalog = await catalogFake().read(definition().identity, neverCancelled);
-  const source = await sourceFake().read({ authorizationId: "verified" }, neverCancelled);
-  const policy: AdmissionPolicy = {
-    async evaluate() {
-      return { kind: "allow" };
-    },
-  };
-  const selection = inventory().installations[0];
-  if (!selection || !catalog.success || !source.success) throw new Error("fixture failure");
-  expect(
-    await policy.evaluate({
-      context: { authorizationId: "verified" },
-      selection,
-      definition: catalog.data,
-      host: "server",
-    }),
-  ).toEqual({ kind: "allow" });
-  expect(catalog.data.extensions.length).toBe(0);
-  expect(source.data.definitions[0]?.contributions[0]?.kind).toBe("example:validation");
-  expect(loads).toEqual([]);
-  expect(contexts).toEqual([]);
-  expect(typeof loader.load).toBe("function");
-});
+function parsedLoadFields() {
+  const parsed = parseResolvedPlan(plan(true));
+  if (!parsed.success) throw new Error("invalid plan fixture");
+  const [definition] = parsed.data.definitions;
+  const extension = definition?.extensions[0];
+  const binding = parsed.data.inventory.installations[0]?.operatorBindings[0];
+  if (!definition || !extension || !binding) throw new Error("missing artifact fixture");
+  return { definition, extension, binding };
+}
 
 function activation(generationId: string, minimum: number, host: Host = "server") {
   const configuration = parseConfigSideband({ ...config(), values: { minimum } });
@@ -91,10 +70,8 @@ test.each<Host>([
   const contexts: ActivationContext[] = [];
   const loads: string[] = [];
   const loaded = await loaderFake(factoryFake(contexts), loads).load({
-    definition: definition(true),
-    extension,
+    ...parsedLoadFields(),
     host,
-    binding,
     cancellation: neverCancelled,
   });
   if (!loaded.success) throw new Error("fixture load");
@@ -115,7 +92,7 @@ test.each<Host>([
     expectedInvocation("bob", "generation-b", 8),
     expectedInvocation("carol", "generation-a", 3),
   ]);
-  expect(loads.length).toBe(1);
+  expect(loads).toEqual([binding.artifactKey]);
   expect(contexts.length).toBe(2);
   expect(Object.isFrozen(left.context.configuration.values)).toBe(true);
   if (a.success) expect(await a.data.cleanup()).toEqual({ success: true, data: undefined });
@@ -145,11 +122,9 @@ test("partial initialization hands async cleanup ownership to host without imple
   expect(cleaned).toBe(true);
 });
 
-test("source/catalog/load/cancel/registration/policy seams carry operation-specific outcomes", async () => {
+test("load/cancel/registration/policy seams carry operation-specific outcomes", async () => {
   const cancellation = cancellationFake();
   cancellation.cancel();
-  expect(await sourceFake().read({ authorizationId: "verified" }, cancellation.cancellation)).toEqual({ success: false, error: { code: "cancelled" } });
-  expect(await catalogFake().read({ pluginId: "missing", definitionVersion: "1" }, neverCancelled)).toEqual({ success: false, error: { code: "not-found" } });
   expect(
     await loaderFake(factoryFake([]), []).load({ definition: definition(true), extension, host: "cli", binding, cancellation: cancellation.cancellation }),
   ).toEqual({ success: false, error: { code: "cancelled" } });
@@ -163,7 +138,7 @@ test("source/catalog/load/cancel/registration/policy seams carry operation-speci
   expect(registrar.port.register({ capabilityId: "c", contractVersion: "1" }, provider)).toEqual({ success: false, error: { code: "duplicate-provider" } });
   const denied: AdmissionPolicy = {
     async evaluate() {
-      return { kind: "deny", code: "untrusted" };
+      return { kind: "deny", code: "expired" };
     },
   };
   const selection = inventory(true).installations[0];
@@ -177,7 +152,7 @@ test("source/catalog/load/cancel/registration/policy seams carry operation-speci
       extension,
       binding,
     }),
-  ).toEqual({ kind: "deny", code: "untrusted" });
+  ).toEqual({ kind: "deny", code: "expired" });
 });
 
 test("neutral cancellation subscription/disposable, controlled clock and typed observation seams", () => {

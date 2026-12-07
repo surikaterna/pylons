@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { ActivatedInstance, Cancellation, LifecycleEvent, PluginFactory, RuntimeState } from "@pylons/contracts";
-import { capability, deferred, flush, harness, request, signal } from "./fixtures.js";
+import { capability, deferred, flush, harness, plan, request, signal } from "./fixtures.js";
 
 const boundaries: RuntimeState[] = ["loading", "activating", "ready"];
 const origins: readonly ("observer" | "subscriber")[] = ["observer", "subscriber"];
@@ -33,7 +33,7 @@ for (const origin of origins) {
       if (origin === "subscriber" && state === boundary) fence();
     });
     runtime.onState(({ state }) => later.push(state));
-    expect((await runtime.refresh()).success).toBe(true);
+    expect((await runtime.apply(plan())).success).toBe(true);
     expect((await runtime.demand(capability, signal())).success).toBe(false);
     expect(during).toEqual(["denied", []]);
     expect(revoking).toBe(runtime.revoke());
@@ -49,7 +49,7 @@ for (const origin of origins) {
 
 test("clock advancement does not withdraw readiness, but revoke requires fresh activation", async () => {
   const { runtime, clock, counts } = harness();
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan())).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   const first = runtime.snapshots()[0]?.generation.generationId;
   expect(clock.pending).toBe(0);
@@ -58,7 +58,7 @@ test("clock advancement does not withdraw readiness, but revoke requires fresh a
   expect(runtime.snapshots()[0]?.generation.generationId).toBe(first);
   expect((await runtime.revoke()).success).toBe(true);
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan(undefined, "recovered"))).success).toBe(true);
   expect(runtime.snapshots()[0]?.generation.generationId).not.toBe(first);
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
@@ -92,7 +92,7 @@ test.each(["load", "activate"])("revoke cancels an entered %s and disposes any l
       },
     },
   );
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan())).success).toBe(true);
   const demand = runtime.demand(capability, signal());
   const cancellation = await entered.promise;
   const revoking = runtime.revoke();

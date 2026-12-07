@@ -2,7 +2,18 @@
 "@pylons/contracts": major
 ---
 
-Require v3 resolved plans and installation inventories without `validity` or plan deadlines. Remove `Validity` and `AdmissionRequest.validity`. Config sidebands stay v2 and normalized definitions and npm author metadata stay v1. Sources and hosts may still enforce their own freshness and authorization policies.
+Remove `PlanSource`, its invalidation hook and `SourceFailure`; plan
+acquisition and its failure handling belong to the host. Remove
+`source-unavailable` from `Diagnostic.code` and `expired` from
+`RuntimeSnapshot.failureCode`; artifact policy can still deny with `expired`.
+Keep the existing wire versions: resolved plans
+and inventories are v3 without plan deadlines, config sidebands are v2, and
+normalized definitions and npm author metadata are v1.
+Hosts can enforce freshness and authorization separately.
+
+`parseResolvedPlan` now returns `ParsedResolvedPlan`, distinct from the v3
+`ResolvedPlan` wire type. The read-only `isParsedResolvedPlan` predicate checks
+exact parser-issued object identity within one Contracts module instance.
 
 Reduce `InvocationContext` to cancellation and optional opaque `hostContext`;
 remove caller principal, credential and transaction fields.

@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
-import type { ResolvedPlan, SourceFailure } from "@pylons/contracts";
-import { createHttpDefinitionCatalog, createHttpPlanSource } from "../src/index.js";
-import { Cancel, context, definition, options, plan, TestClock } from "./fixtures.js";
+import { isParsedResolvedPlan, type ResolvedPlan } from "@pylons/contracts";
+import { createHttpDefinitionCatalog, type HttpPlanReadFailure, readHttpPlan } from "../src/index.js";
+import { Cancel, context, definition, options, parsedPlan, plan, TestClock } from "./fixtures.js";
 
 let server: ReturnType<typeof Bun.serve>;
 let origin = "";
@@ -84,9 +84,10 @@ test("real HTTP plan and catalog parse canonical metadata without code requests"
     }),
   };
   const before = requests.length;
-  const result = await createHttpPlanSource(settings).read(context, cancel);
-  expect(result).toEqual({ success: true, data: plan() });
+  const result = await readHttpPlan(settings, context, cancel);
   if (!result.success || !result.data.configs[0]) throw new Error("Missing parsed plan");
+  expect<ResolvedPlan>(result.data).toEqual(plan());
+  expect(isParsedResolvedPlan(result.data)).toBe(true);
   expect(Object.isFrozen(result.data.configs[0].values)).toBe(true);
   expect(Object.isFrozen(result.data.inventory)).toBe(true);
   expect(result.data.inventory).not.toHaveProperty("validity");
@@ -97,7 +98,7 @@ test("real HTTP plan and catalog parse canonical metadata without code requests"
   expect(cancel.subscriptions).toBe(0);
   expect(requests.slice(before)).toEqual(["plan", "definition"]);
 });
-const statusCases: readonly (readonly [number, SourceFailure["code"]])[] = [
+const statusCases: readonly (readonly [number, HttpPlanReadFailure["code"]])[] = [
   [401, "unavailable"],
   [403, "unavailable"],
   [404, "unavailable"],
@@ -106,7 +107,7 @@ const statusCases: readonly (readonly [number, SourceFailure["code"]])[] = [
 ];
 for (const [status, code] of statusCases) {
   test(`real HTTP status ${status} is safe ${code}`, async () => {
-    expect(await createHttpPlanSource(options(`${origin}/status-${status}`)).read(context, new Cancel())).toEqual({ success: false, error: { code } });
+    expect(await readHttpPlan(options(`${origin}/status-${status}`), context, new Cancel())).toEqual({ success: false, error: { code } });
     expect(await createHttpDefinitionCatalog(options(`${origin}/status-${status}`), context).read(definition, new Cancel())).toEqual({
       success: false,
       error: { code: status === 404 ? "not-found" : "unavailable" },
@@ -117,7 +118,7 @@ for (const path of Object.keys(mutations)) {
   test(`real HTTP rejects incoherent ${path}`, async () => {
     const settings = options(`${origin}/${path}`);
     const unrelated = path === "auth" || path === "source";
-    expect(await createHttpPlanSource(settings).read(context, new Cancel())).toEqual({
+    expect(await readHttpPlan(settings, context, new Cancel())).toEqual({
       success: false,
       error: { code: unrelated ? "unavailable" : "invalid-plan" },
     });
@@ -138,7 +139,7 @@ for (const routingCase of Object.keys(routingCases)) {
       }),
     };
     const before = requests.length;
-    expect(await createHttpPlanSource(settings).read(context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
+    expect(await readHttpPlan(settings, context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
     expect(await createHttpDefinitionCatalog(settings, context).read(definition, new Cancel())).toEqual({
       success: false,
       error: { code: "invalid-definition" },
@@ -148,7 +149,7 @@ for (const routingCase of Object.keys(routingCases)) {
 }
 for (const path of ["bad-json", "declared", "oversize", "utf8", "redirect"]) {
   test(`real HTTP rejects ${path} without following redirects`, async () => {
-    const result = await createHttpPlanSource(options(`${origin}/${path}`)).read(context, new Cancel());
+    const result = await readHttpPlan(options(`${origin}/${path}`), context, new Cancel());
     expect(result).toEqual({ success: false, error: { code: ["redirect", "utf8"].includes(path) ? "unavailable" : "invalid-plan" } });
     expect(redirected).toBe(0);
   });
@@ -157,23 +158,23 @@ test("catalog requires the exact requested ref", async () => {
   const catalog = createHttpDefinitionCatalog(options(`${origin}/plan`), context);
   expect(await catalog.read({ ...definition, definitionVersion: "2.0.0" }, new Cancel())).toEqual({ success: false, error: { code: "invalid-definition" } });
 });
-test("concurrent bound HTTP adapters with the same grant and distinct grants within an adapter do not supersede each other", async () => {
-  const source = createHttpPlanSource(options(`${origin}/plan`));
-  const other = createHttpPlanSource(options(`${origin}/bound-other-route`));
+test("concurrent plan reads with distinct options or grants do not supersede each other", async () => {
+  const settings = options(`${origin}/plan`);
+  const other = options(`${origin}/bound-other-route`);
   const contexts = [context, { authorizationId: "grant-b" }, context];
-  const results = await Promise.all(contexts.map((entry, index) => (index === 2 ? other : source).read(entry, new Cancel())));
-  expect(results).toEqual(contexts.map((entry) => ({ success: true, data: plan(entry) })));
+  const results = await Promise.all(contexts.map((entry, index) => readHttpPlan(index === 2 ? other : settings, entry, new Cancel())));
+  expect(results).toEqual(contexts.map((entry) => ({ success: true, data: parsedPlan(entry) })));
   const before = requests.length;
-  await source.read(context, new Cancel());
-  await source.read(context, new Cancel());
+  await readHttpPlan(settings, context, new Cancel());
+  await readHttpPlan(settings, context, new Cancel());
   expect(requests.length - before).toBe(2);
 });
 test("mandatory origin trust and metadata denial fail closed before HTTP", async () => {
   const base = options(`${origin}/plan`);
   const before = requests.length;
-  const source = createHttpPlanSource({ ...base, resolveEndpoint: () => ({ url: "https://untrusted.invalid/private?secret=credential", headers: {} }) });
-  expect(await source.read(context, new Cancel())).toEqual({ success: false, error: { code: "unavailable" } });
-  expect(await createHttpPlanSource(base).read({ ...context, authorizationId: "metadata-denied" }, new Cancel())).toEqual({
+  const settings = { ...base, resolveEndpoint: () => ({ url: "https://untrusted.invalid/private?secret=credential", headers: {} }) };
+  expect(await readHttpPlan(settings, context, new Cancel())).toEqual({ success: false, error: { code: "unavailable" } });
+  expect(await readHttpPlan(base, { ...context, authorizationId: "metadata-denied" }, new Cancel())).toEqual({
     success: false,
     error: { code: "unavailable" },
   });

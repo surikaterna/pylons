@@ -4,7 +4,7 @@ import titleTools from "../../examples/host-plugin-quickstart/author/title-tools
 import { localContext } from "../../examples/host-plugin-quickstart/fixture-context.js";
 import { openTitleHost } from "../../examples/host-plugin-quickstart/host.js";
 import operator from "../../examples/host-plugin-quickstart/install/operator.json" with { type: "json" };
-import { localPlan, localSource, parseCatalog } from "../../examples/host-plugin-quickstart/local-plan.js";
+import { localPlan, parseCatalog } from "../../examples/host-plugin-quickstart/local-plan.js";
 import { type Approval, composeCatalog } from "../../examples/host-plugin-quickstart/operator-catalog.js";
 import { isTitleInput, isTitleOutput } from "../../examples/host-plugin-quickstart/title-contract.js";
 
@@ -64,17 +64,14 @@ test("a separately named fixture and capability need no change to the host match
   expect(discovery.loadAttempts).toBe(0);
 });
 
-test("the local source checks authorization without a routing identity", async () => {
-  const source = localSource(() => localPlan(parseCatalog(packages), approvals, localContext, "opaque-revision"), localContext);
-  const cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
-  expect(await source.read({ authorizationId: "other" }, cancellation)).toEqual({ success: false, error: { code: "unauthorized" } });
-  const result = await source.read(localContext, cancellation);
-  if (!result.success) throw new Error("Expected local plan");
-  expect(result.data.schemaVersion).toBe(3);
-  expect(result.data.inventory.schemaVersion).toBe(3);
-  expect(result.data.inventory).not.toHaveProperty("validity");
-  expect(result.data.configs.every(({ schemaVersion, revision }) => schemaVersion === 2 && revision === "opaque-revision")).toBe(true);
-  expect(Object.isFrozen(result.data.inventory.installations.flatMap((entry) => entry.operatorBindings)[0]?.integrity)).toBe(true);
+test("the local projection produces an immutable v3 plan bound to the verified context", () => {
+  const plan = localPlan(parseCatalog(packages), approvals, localContext, "opaque-revision");
+  expect(plan.schemaVersion).toBe(3);
+  expect(plan.inventory.schemaVersion).toBe(3);
+  expect(plan.inventory).not.toHaveProperty("validity");
+  expect(plan.provenance.authorizationId).toBe(localContext.authorizationId);
+  expect(plan.configs.every(({ schemaVersion, revision }) => schemaVersion === 2 && revision === "opaque-revision")).toBe(true);
+  expect(Object.isFrozen(plan.inventory.installations.flatMap((entry) => entry.operatorBindings)[0]?.integrity)).toBe(true);
 });
 
 test("an unapproved exact release is identified even with otherwise valid metadata", async () => {

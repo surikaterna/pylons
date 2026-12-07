@@ -18,7 +18,10 @@ Removed generations no longer have cards. Expand details for identity/scope/revi
 missing applied revision says `not applied`. Contribution metadata supplies declared
 capability names, not a readiness boolean. Blocked is not always lazy: dependencies
 may block execution. Metadata discovery, executable loading and scoped activation
-are distinct. Refresh rereads metadata/configuration; restart the demo for a
+are distinct. Refresh rereads metadata/configuration in the host and applies
+only the current successful plan. During startup it also retries discovery for
+the selected tenant; validation stays unavailable until both tenants have
+successfully completed current discovery and startup. Restart the demo for a
 new 60-second metadata read window. A failed read does not withdraw an applied
 plan; the host still authorizes each call. Status remains live, but generation-card
 updates do not spam announcements.

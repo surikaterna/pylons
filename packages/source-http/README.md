@@ -6,11 +6,21 @@ is claimed. Owned source is MIT Copyright (c) Surikaterna.
 
 ## Composition and wire contract
 
-`createHttpPlanSource(options)` implements the existing `PlanSource` port.
-`createHttpDefinitionCatalog(options, verifiedContext)` implements the existing
-`DefinitionCatalog` port, bound to an externally verified grant identity. Bind the
-route and credentials in each adapter's host-supplied options. Catalog reads discover metadata only, never install,
-import, load, or execute artifacts. There is no core, Weaver, MF, logger or UI edge.
+Use `await readHttpPlan(options, verifiedContext, cancellation)` for optional
+HTTP acquisition. It returns `Result<ParsedResolvedPlan, HttpPlanReadFailure>`.
+For independent exact-definition lookup, call
+`createHttpDefinitionCatalog(options, verifiedContext)` and then
+`await catalog.read(definitionRef, cancellation)`. Bind routes and credentials
+in the host's `HttpSourceOptions`. Neither read installs, loads or executes
+artifacts. There is no Core, Weaver, MF, logger or UI edge.
+
+The host owns the issuance/session fence. On a successful read, recheck current
+authority and request identity before passing `result.data` unchanged to
+`runtime.apply(result.data)`. No failed or stale read should call Core. If the
+host revokes or closes the runtime, fence pending acquisitions too.
+Use the same Contracts module instance for the adapter and Core. If data crosses
+a process, worker or separate-module boundary, re-parse with receiving-side
+Contracts before building identity-keyed policy or loader tables.
 
 Both endpoints return **the canonical v3 `ResolvedPlan` JSON object** on
 HTTP 200: `schemaVersion`, `inventory`, `definitions`, `configs`, `provenance`.
@@ -55,7 +65,7 @@ installation permission and does not determine the lifetime of an applied plan.
 Endpoint resolution does not itself confer permission. The library snapshots
 request context, endpoint headers and grants across asynchronous boundaries.
 Do not place endpoint URLs, credentials, config or raw errors in host diagnostics.
-Factories expect valid typed collaborators; foreign callback failures during
+Supply valid typed collaborators; foreign callback failures during
 reads are caught and reduced to safe categories, never error messages/stacks.
 
 `HttpTransport` is a neutral injected bounded transport port; custom adapters
@@ -81,15 +91,16 @@ check that in per-call host policy. When the host has an authoritative
 withdrawal decision, explicitly revoke the applied plan separately; this
 adapter and the metadata authorizer do not signal runtime-wide revocation.
 
-Within one bound adapter, the newest read for the same authorization/kind/
-definition lane cancels the previous local request token. Opaque revision
+For plan reads, a new eligible read with the same options object and
+authorization ID cancels the previous local request token. Use a separate,
+stable options object for each independent route. Catalog lanes are per
+catalog instance and exact definition reference. Opaque revision
 strings are never ordered. Late transport or policy completion cannot be
 accepted after cancellation, timeout or supersession, even if a collaborator
-ignores cancellation. Distinct authorization identities have distinct lanes;
-terminal paths remove owned subscriptions, timers and lane entries. Use separate
-adapter instances for distinct routes, even if they share an authorization identity.
+ignores cancellation. Terminal paths remove owned subscriptions, timers and
+lane entries. Adapter lanes do not replace the host's session/authority fence.
 
-Plan failures use existing `SourceFailure` codes. Caller cancellation, timeout
+`HttpPlanReadFailure` is specific to the HTTP adapter. Caller cancellation, timeout
 and supersession use `cancelled`; malformed, oversized or incoherent plan wire
 uses `invalid-plan`. Metadata policy denial, invalid or expired grant, invalid
 clock, mismatched source or authorization provenance, HTTP 401/403, other

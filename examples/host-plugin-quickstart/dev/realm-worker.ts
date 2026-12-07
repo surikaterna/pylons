@@ -73,10 +73,12 @@ class FrameBridge {
       failure = "load-failed";
     });
     this.host = host;
-    const refresh = await host.runtime.refresh();
+    const prepared = await host.runtime.prepared;
     if (this.closed) return;
-    const provider = refresh.success && host.provider;
-    if (provider && (await host.runtime.demand(provider, openCall)).success && !this.closed) {
+    const provider = prepared.success && host.provider;
+    const demanded = provider && (await host.runtime.demand(provider, openCall)).success;
+    if (this.closed) return;
+    if (demanded) {
       this.ready = true;
       this.reply({ kind: "ready", id });
     } else this.reply({ kind: "failed", id, code: failure });

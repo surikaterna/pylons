@@ -1,61 +1,45 @@
 import { expect, test } from "bun:test";
-import type { AdmissionDecision, Cancellation, ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
+import type { AdmissionDecision, Result } from "@pylons/contracts";
+import type { CoreFailure } from "../src/types.js";
 import { capability, deferred, flush, harness, plan, request, signal } from "./fixtures.js";
 
-type Read = Result<ResolvedPlan, SourceFailure>;
-
-function sourceFixture() {
-  const original = plan();
-  const recovered = plan(undefined, "recovered");
-  const held = [deferred<Read>(), deferred<Read>()];
-  const signals: Cancellation[] = [];
-  let hint = () => {};
-  const h = harness(
-    original,
-    {},
-    {
-      source: {
-        onInvalidation(callback) {
-          hint = callback;
-          return { dispose() {} };
-        },
-        async read(_context, cancellation) {
-          signals.push(cancellation);
-          const fixture = held[signals.length - 2];
-          return fixture?.promise ?? { success: true, data: signals.length === 1 ? original : recovered };
-        },
-      },
-    },
-  );
-  return { ...h, held, signals, hint: () => hint() };
+function heldPreparation(revision: string) {
+  const candidate = plan(undefined, revision);
+  return { candidate, entered: deferred<void>(), decision: deferred<AdmissionDecision>() };
 }
 
-test.each(["unauthorized", "success"])("pre-fence %s cannot fence or revive after fresh recovery", async (stale) => {
-  const h = sourceFixture();
-  const { runtime, signals } = h;
-  expect((await runtime.refresh()).success).toBe(true);
+test.each(["deny", "allow"])("late policy %s from fenced transactions cannot alter fresh recovery", async (stale) => {
+  const initial = plan();
+  const old = heldPreparation("stale");
+  const aborted = heldPreparation("aborted-recovery");
+  const { runtime, clock, events } = harness(initial, {
+    async policy({ selection }) {
+      const held = [old, aborted].find(({ candidate }) => selection === candidate.inventory.installations[0]);
+      if (!held) return { kind: "allow" };
+      held.entered.resolve();
+      return held.decision.promise;
+    },
+  });
+  const cancelled: Result<undefined, CoreFailure> = { success: false, error: { code: "cancelled" } };
+  expect((await runtime.apply(initial)).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
-  const before = runtime.refresh();
-  await flush();
-  h.hint();
+  const before = runtime.apply(old.candidate);
+  await old.entered.promise;
   const revoking = runtime.revoke();
-  expect(signals[1]?.cancelled).toBe(true);
-  h.hint();
   await revoking;
-  expect((await before).success).toBe(false);
-  expect(signals).toHaveLength(2);
-  const recovery = runtime.refresh();
-  await flush();
-  h.hint();
+  expect(await before).toEqual(cancelled);
+  const recovery = runtime.apply(aborted.candidate);
+  await aborted.entered.promise;
   expect(runtime.revoke()).toBe(revoking);
-  expect(signals[2]?.cancelled).toBe(true);
-  expect((await recovery).success).toBe(false);
-  expect((await runtime.refresh()).success).toBe(true);
+  expect(await recovery).toEqual(cancelled);
+  expect(clock.pending).toBe(0);
+  expect((await runtime.apply(plan(undefined, "recovered"))).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
-  h.held[0]?.resolve(stale === "success" ? { success: true, data: plan(undefined, "stale") } : { success: false, error: { code: "unauthorized" } });
-  h.held[1]?.resolve({ success: false, error: { code: "unauthorized" } });
+  const eventCount = events.length;
+  old.decision.resolve(stale === "allow" ? { kind: "allow" } : { kind: "deny", code: "unauthorized" });
+  aborted.decision.resolve({ kind: "deny", code: "unauthorized" });
   await flush();
-  expect(signals).toHaveLength(4);
+  expect(events).toHaveLength(eventCount);
   expect(runtime.snapshots()[0]?.generation).toMatchObject({ desiredRevision: "recovered", appliedRevision: "recovered" });
   expect((await runtime.invoke(capability, null, request())).success).toBe(true);
   await runtime.shutdown();
@@ -64,22 +48,21 @@ test.each(["unauthorized", "success"])("pre-fence %s cannot fence or revive afte
 test("revoke cancels held plan preparation and it cannot apply when policy eventually allows", async () => {
   const policy = deferred<AdmissionDecision>();
   let evaluations = 0;
-  const { runtime, setPlan, clock } = harness(undefined, {
+  const { runtime, clock } = harness(undefined, {
     async policy() {
       return ++evaluations === 1 ? policy.promise : { kind: "allow" };
     },
   });
-  const refreshing = runtime.refresh();
+  const applying = runtime.apply(plan());
   await flush();
   expect(evaluations).toBe(1);
   expect(await runtime.revoke()).toEqual({ success: true, data: undefined });
-  expect((await refreshing).success).toBe(false);
+  expect(await applying).toEqual({ success: false, error: { code: "cancelled" } });
   expect(clock.pending).toBe(0);
   policy.resolve({ kind: "allow" });
   await flush();
   expect(runtime.snapshots()).toEqual([]);
-  setPlan(plan(undefined, "next"));
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan(undefined, "next"))).success).toBe(true);
   expect(runtime.snapshots()[0]?.generation.desiredRevision).toBe("next");
   await runtime.shutdown();
 });

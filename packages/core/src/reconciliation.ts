@@ -2,11 +2,12 @@ import type { Cancellation, ConfigReplacement, JsonValue } from "@pylons/contrac
 import { type Boundary, bounded } from "./boundary.js";
 import type { Candidate } from "./candidate.js";
 import { bindingKey } from "./compatibility.js";
+import type { Coordinator } from "./coordinator.js";
 import type { Generation } from "./generation.js";
 import type { Observation } from "./observation.js";
 import { type Selection, selectPlan } from "./selection.js";
 import { buildSelectedPlan, type SelectedPlan } from "./selectionplan.js";
-import type { RuntimeServices } from "./types.js";
+import type { Runtime, RuntimeServices } from "./types.js";
 
 export interface PreparedPlan {
   readonly plan: Candidate;
@@ -20,15 +21,37 @@ export async function preparePlan(
   observation: Observation,
   cancellation: Cancellation,
 ): Promise<Boundary<PreparedPlan>> {
-  const selections = await selectPlan(plan, options, observation, cancellation);
-  if (selections.kind !== "value") return selections;
-  if (cancellation.cancelled) return { kind: "cancelled" };
   try {
+    if (cancellation.cancelled) return { kind: "cancelled" };
+    const selections = await selectPlan(plan, options, observation, cancellation);
+    if (selections.kind !== "value") return selections;
+    if (cancellation.cancelled) return { kind: "cancelled" };
     const graph = buildSelectedPlan(selections.value, options.hostCapabilities, cancellation);
     return cancellation.cancelled ? { kind: "cancelled" } : { kind: "value", value: { plan, selections: selections.value, graph } };
   } catch {
     return { kind: "failed" };
   }
+}
+
+type ApplyOutcome = Awaited<ReturnType<Runtime["apply"]>>;
+
+export function fencedApply(coordinator: Coordinator): ApplyOutcome {
+  return { success: false, error: { code: coordinator.closed ? "closed" : "cancelled" } };
+}
+
+export async function applyCandidate(
+  candidate: Candidate,
+  coordinator: Coordinator,
+  observation: Observation,
+  cancellation: Cancellation,
+): Promise<ApplyOutcome> {
+  const current = () => !coordinator.closed && !cancellation.cancelled;
+  if (!current()) return fencedApply(coordinator);
+  const prepared = await preparePlan(candidate, coordinator.options, observation, cancellation);
+  if (!current()) return fencedApply(coordinator);
+  if (prepared.kind !== "value") return { success: false, error: { code: prepared.kind === "failed" ? "unavailable" : prepared.kind } };
+  const applied = await coordinator.apply(prepared.value, current);
+  return applied && current() ? { success: true, data: undefined } : fencedApply(coordinator);
 }
 
 function record(value: unknown): value is Readonly<Record<string, unknown>> {

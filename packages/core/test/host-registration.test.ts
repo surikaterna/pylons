@@ -77,7 +77,7 @@ test.each(["entry", "result"])("host routing accessors do not run at %s, even fo
   })();
   const { runtime } = harness(plan([]), {}, { hostCapabilities: [a, b], clock });
   const registrationLookups = [a.providerLookups, b.providerLookups, provider.invokeLookups];
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan([]))).success).toBe(true);
   const pending = runtime.invoke(capability, null, request());
   if (stage === "result") {
     await provider.entered.promise;
@@ -103,16 +103,17 @@ test("registered tuples are copied without freezing host state", async () => {
   Object.assign(port.tuple, { capabilityId: "alternate", contractVersion: "v2" });
   expect(Object.isFrozen(port)).toBe(false);
   expect(Object.isFrozen(provider)).toBe(false);
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan([]))).success).toBe(true);
   expect(await runtime.invoke(port.tuple, null, request())).toEqual(unavailable);
   expect(await runtime.invoke(capability, null, request())).toEqual(success);
   await runtime.shutdown();
 });
 
-test.each(["entry", "result"])("explicit revoke in a readiness callback still fences %s", async (stage) => {
+test.each(["initial", "entry", "result"])("explicit revoke in a readiness callback still fences %s", async (stage) => {
   const completion = deferred<typeof success>();
-  const provider = new SharedProvider(stage === "entry" ? Promise.resolve(success) : completion.promise);
+  const provider = new SharedProvider(stage === "result" ? completion.promise : Promise.resolve(success));
   let armed = false;
+  let revoking: Promise<unknown> | undefined;
   const clock = new (class extends TestClock {
     override schedule(delay: number, callback: () => void) {
       if (stage === "entry") armed = true;
@@ -121,19 +122,23 @@ test.each(["entry", "result"])("explicit revoke in a readiness callback still fe
   })();
   // Deliberate reentry fault injection, not a supported way to change readiness.
   const port = new HostPort(provider, () => {
-    if (armed) void runtime.revoke();
+    if (armed) revoking = runtime.revoke();
     return true;
   });
   const { runtime } = harness(plan([]), {}, { hostCapabilities: [port], clock });
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan([]))).success).toBe(true);
+  expect(armed).toBe(false);
+  if (stage === "initial") armed = true;
   const pending = runtime.invoke(capability, null, request());
   if (stage === "result") {
     await provider.entered.promise;
     armed = true;
     completion.resolve(success);
   }
-  expect(await pending).toEqual(stage === "entry" ? { success: false, error: { code: "cancelled" } } : unavailable);
-  expect(provider.calls).toBe(stage === "entry" ? 0 : 1);
+  expect(await pending).toEqual(stage === "initial" ? { success: false, error: { code: "cancelled" } } : unavailable);
+  expect(revoking).toBeDefined();
+  await revoking;
+  expect(provider.calls).toBe(stage === "result" ? 1 : 0);
   expect(clock.pending).toBe(0);
   await runtime.shutdown();
 });

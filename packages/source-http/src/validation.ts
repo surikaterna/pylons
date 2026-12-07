@@ -1,7 +1,7 @@
-import { parseResolvedPlan, type ResolvedPlan, type Result } from "@pylons/contracts";
-import type { HttpSourceOptions, MetadataGrant, MetadataRequest } from "./types.js";
+import { type ParsedResolvedPlan, parseResolvedPlan, type Result } from "@pylons/contracts";
+import type { HttpPlanReadFailure, HttpSourceOptions, MetadataGrant, MetadataRequest } from "./types.js";
 
-export type ReadFailure = { readonly code: "cancelled" | "unavailable" | "invalid-plan" | "not-found" };
+export type ReadFailure = HttpPlanReadFailure | { readonly code: "not-found" };
 export function failure(code: ReadFailure["code"]): Result<never, ReadFailure> {
   return { success: false, error: { code } };
 }
@@ -37,7 +37,7 @@ export function withinBytes(body: string, limit: number): boolean {
   }
   return true;
 }
-export function validatePlan(body: string, request: MetadataRequest, sourceId: string): Result<ResolvedPlan, ReadFailure> {
+export function validatePlan(body: string, request: MetadataRequest, sourceId: string): Result<ParsedResolvedPlan, ReadFailure> {
   let input: unknown;
   try {
     input = JSON.parse(body);

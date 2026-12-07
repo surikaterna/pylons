@@ -1,14 +1,14 @@
 # Neutral lifecycle core — armada-0wq76.4
 
 `@pylons/core` 0.0.0 ESM/declarations; no versioning, publication or Ghost
-adoption. Core depends only on exact `@pylons/contracts` 0.0.0. For the later
-host-routed cutover, see [v2 migration](migration-v2.md) and [size evidence](size.md).
+adoption. Core depends only on exact `@pylons/contracts` 0.0.0. See the
+[host acquisition guide](explicit-plan-lifetime.md) and [size evidence](size.md).
 
 ## API and dispatch
 
 `createRuntime(RuntimeOptions)` requires a verified authorization context,
-host and opaque host contract version, source, loader, admission policy,
-clock, observer, diagnostic sink, explicit bounds for source,
+host and opaque host contract version, loader, admission policy,
+clock, observer, diagnostic sink, explicit positive finite millisecond bounds for
 policy, load, activation, invocation, replacement and cleanup, supported contribution
 kinds, security startup capabilities, externally ready host capabilities and a shared
 version owner (`createVersionOwnership`). Share one owner across all coordinators
@@ -16,9 +16,11 @@ using a process/module cache; retain it after shutdown because code cannot be un
 security requirements must be explicit, never a permissive default. Options are
 snapshotted; injected ports remain host-owned.
 
-The returned runtime has `refresh`, metadata-only `metadata`, `startup`, `demand`,
+The returned runtime has `apply`, metadata-only `metadata`, `startup`, `demand`,
 guarded `invoke`, `snapshots`, `onState`, `revoke`, and `shutdown`. Metadata contains admitted
-supported contributions, never private sideband. Call `refresh` before startup/demand.
+supported contributions, never private sideband. Await successful `apply` before
+startup/demand. Apply selects metadata and reconciles existing instances; it does
+not load or activate newly selected plugins.
 `invoke` does not secretly perform demand: callers explicitly demand then invoke.
 No provider handle is returned. Every invocation checks the current generation,
 admission epoch, security providers, required readiness and artifact admission.
@@ -61,12 +63,11 @@ choose a winner. Versions are opaque equality tokens, **not semver ranges**.
 Self-plugin and self-readiness edges are cycles. Reachability distinguishes cycle members
 from downstream blocked nodes without blocking unrelated usable graphs. Ordinary dispatch
 checks required closure before load and initializes required dependencies in resolved edge
-order before their dependents; it does not enumerate topological layers. The internal graph
-helper can compute deterministic layers explicitly, preserving input order within each layer.
+order before their dependents; it does not enumerate topological layers.
 Policy, host compatibility and unsupported required contributions reject before evaluation.
 Optional edges never force lazy activation or create a required failure; unavailable optional
 targets and unsupported kinds diagnose through fixed safe categories. No automatic enablement
-or legacy helper.
+or implicit acquisition.
 
 ## Temporal ownership
 
@@ -101,38 +102,48 @@ withdrawal remain observable as events, not as a retained snapshot. Revocation a
 shutdown still report terminal states for selected entries. Removing a selection
 does not release its process-wide code reservation.
 
-## Refresh and limitations
+## Apply, withdrawal and recovery
 
-Rereads serialize and coalesce using local request tokens, never revision sorting. The host
-routes the `PlanSource`; Core expects one deeply immutable, coherent plan and does not
-reparse successful reads. An HTTP or other wire source must parse before success. Core
-checks provenance against the verified authorization ID. A bound source may publish payload-free
-invalidation hints to prompt a reread. The last applied plan has no wall-clock expiry; ordinary
-refresh failures leave it in place. The host can withdraw it through `runtime.revoke()`, for
-example when its own timed grant expires. An authoritative `unauthorized` source result also
-revokes, even if a hint superseded its read token in the same epoch. A result from a prior
-epoch cannot fence recovered state. An adapter's metadata-only denial is not itself a Core
-revocation.
+`apply(plan)` accepts only the exact frozen `ParsedResolvedPlan` object issued
+by Core's Contracts module instance. Contracts validates bounded JSON and
+revision/reference coherence at ingress. Core checks parser identity and then
+provenance authorization ID before policy, without cloning, freezing or
+reparsing. Policy and loaders see the original installation/binding identities.
+At a transfer boundary, parse on the receiving side before keying side tables
+on the new identities. The host still checks route, authority and acquisition
+currency immediately before calling Core. Stale and failed reads never enter
+Core; HTTP denial alone does not revoke.
+
+Apply calls within an epoch run FIFO with separate outcomes, without coalescing
+or sorting revision strings. Rejected preparation does not withdraw the last
+applied plan. An accepted transition pauses admission while reconciling; apply
+receipts are not guarantees that every selection is eligible or ready. The last
+applied plan has no wall-clock expiry. An authoritative host withdrawal (for
+example expiry of an active authorization) calls `runtime.revoke()` separately.
 Revocation is a runtime-wide latch, including empty plans, externally ready host
 targets and external security providers. It cancels the current admission epoch and closes
 plugin generations. Startup, metadata, demand, provider resolution and protected invocation
 fail closed. In-flight invocation guards retain their original epoch and cannot publish a late
-result after revocation, even if a subsequent authorized read has already restored admission.
-Revocation advances the read and admission epochs before cancellation callbacks can run.
-Only a new explicit host `refresh()` can recover: it waits for retirement, performs a new
-source read and applies a still-current authorized plan coherently. Hints are ignored while
-revoked and during recovery. Read or preparation failure leaves admission revoked; a renewed
-revocation cancels recovery. Revoked plugin instances require fresh activation even for the
-same revision. Ordinary hints can supersede preparation, but cannot interrupt a replacement
-already applying. Revocation and terminal shutdown can interrupt it. Other runtimes remain
-independent even with the same grant, plugin and generation labels. A fixed local-debug
-frame cannot recover through refresh; the host must construct a new frame.
+result after revocation, even if a subsequent apply has already restored admission.
+Revocation and terminal shutdown fence active and queued applies before
+cancellation callbacks run. Only a new host-authorized `apply` after revocation
+can recover; it waits for retirement and must apply successfully. A failed
+candidate leaves admission revoked, and repeated revocation fences pending
+recovery. Revoked instances require fresh activation even for the same revision.
+Shutdown cannot recover. Other runtimes remain independent even with the same
+grant, plugin and generation labels.
+
+The trusted `@pylons/core/local-debug` entry takes one locally constructed plan
+and an explicit frame lifetime. It returns a closeable frame with a `prepared`
+receipt, not an `apply` method. Await preparation, then use explicit startup or
+demand. Only provider execution omits a deadline. Revoke, lifetime cancellation
+or shutdown retires that frame; recovery requires a new frame.
 
 Desired and applied revisions differ until actual supported replacement returns the exact
 candidate applied revision. Replacement pauses admission/readiness, including dependents.
 Unsupported replacement is restart-required; failed/mismatched results do not advance applied.
-Disable/revocation withdraw even an instance pending restart. Superseded replacement cannot
-publish; a later authoritative reread controls recovery. Changed evaluated artifact/definition
+Disable/revocation withdraw even an instance pending restart. Fenced replacement cannot
+publish. Changed evaluated artifact/definition
 identities cannot silently reuse the previous version: the mandatory shared version owner
 rejects conflicts before load across coordinators and after shutdown. Composition must share
 that owner for its process/module cache; Core does not provide isolated module
@@ -156,7 +167,7 @@ Provider timeout remains `provider-failed` even if cancellation callbacks synchr
 work, cancel the caller, or shut down the runtime. Artifact admission still uses the policy
 bound; a timeout there does not enter a provider. Earlier caller/shutdown/revocation cancellation
 retains its own outcome and readiness checks. Local-debug provider execution has no watchdog.
-Generic source/load/activation/replacement/cleanup boundaries are unchanged.
+Load, activation, replacement and cleanup have their own bounds.
 
 Successful, typed-failure and rejected completed operations are not spuriously cancelled.
 Their local links are disposed only after actual settlement. Abandoned operations instead
@@ -171,13 +182,12 @@ Deterministic core regressions and the original public-API real-clock probe exer
 before external cancellation, held artifact admission, reentry, isolation, late settlement and cleanup.
 The probe requires cooperative interval release before shutdown/caller controls and reports
 zero fallback cleanups on a passing run. It is a correction proof, **not** the .7 D01–D09 demo.
-The separate core PATCH changeset accompanies the existing initial MINOR; versions remain
-0.0.0 and their combined future intent remains 0.1.0, without versioning or publication.
+The separate Core patch records that correction. Versions remain 0.0.0; the
+current host-acquisition changes are breaking.
 
 ## Packaging and provenance
 
-Root inventory allows only exact contracts/core public manifests plus existing private harness
-manifests. Contracts closure keeps its original exact profile; core adds a separate profile.
+Core and Contracts have separate exact verification profiles.
 Actual Bun tarballs install in a clean consumer with only a core direct dependency. A **consumer-
 only local override** resolves the unpublished exact-version contracts dependency to its actual
 sibling tarball; packed/installed runtime manifests remain registry-exact, never workspace/file/link.

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createHttpDefinitionCatalog, createHttpPlanSource } from "../src/index.js";
+import { createHttpDefinitionCatalog, readHttpPlan } from "../src/index.js";
 import type { HttpSourceOptions, MetadataGrant } from "../src/types.js";
 import { Cancel, context, definition, options, plan, TestClock } from "./fixtures.js";
 
@@ -34,9 +34,8 @@ async function checkFinalGetter(port: Port, initialGrant: MetadataGrant, effect:
       },
     },
   };
-  const source = createHttpPlanSource(settings);
   const catalog = createHttpDefinitionCatalog(settings, context);
-  const start = (caller: Cancel) => (port === "plan" ? source.read(context, caller) : catalog.read(definition, caller));
+  const start = (caller: Cancel) => (port === "plan" ? readHttpPlan(settings, context, caller) : catalog.read(definition, caller));
   const caller = new (class extends Cancel {
     override get cancelled() {
       // The first post-watchdog check precedes selection; stress the terminal getter.

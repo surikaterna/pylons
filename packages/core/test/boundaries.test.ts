@@ -111,7 +111,8 @@ test.each(registrationFaults)("$stage registration throw (inline callback: $inli
 test("startup ownership keeps a pending flight alive after the last demand cancels", async () => {
   const entered = deferred<ActivationContext>();
   const completion = deferred<Result<ActivatedInstance, ActivationFailure>>();
-  const h = harness(plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]), {
+  const initial = plan([{ id: "base", entries: [{ ...extension(), activation: { kind: "startup" } }] }]);
+  const h = harness(initial, {
     async activate(context) {
       context.providers.register(capability, {
         async invoke() {
@@ -122,7 +123,7 @@ test("startup ownership keeps a pending flight alive after the last demand cance
       return completion.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(initial);
   const startup = h.runtime.startup();
   const context = await entered.promise;
   const caller = signal();
@@ -178,7 +179,7 @@ test("cleanup timeout does not skip other disposers and shutdown reports typed f
       };
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   const stop = h.runtime.shutdown();
   expect(calls).toEqual([1, 2, 3]);
@@ -211,11 +212,10 @@ test("successful configuration replacement actually changes provider behavior", 
       };
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: true, data: { minimum: 3 } });
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
-  await h.runtime.refresh();
+  await h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
   expect(await h.runtime.invoke(capability, null, request())).toEqual({ success: true, data: { minimum: 8 } });
   expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("r2");
   await h.runtime.shutdown();
@@ -240,7 +240,7 @@ test("policy change during initialization closes the acquired instance without p
       return finish.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const pending = h.runtime.demand(capability, signal());
   await entered.promise;
   allowed = false;
@@ -276,10 +276,9 @@ test("observer and diagnostics throws cannot alter lifecycle or expose errors", 
       },
     },
   );
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
-  h.setPlan(plan(undefined, "rejected", "wrong"));
-  expect((await h.runtime.refresh()).success).toBe(false);
+  expect((await h.runtime.apply(plan(undefined, "rejected", "wrong"))).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   expect((await h.runtime.shutdown()).success).toBe(true);
 });
@@ -294,11 +293,10 @@ test("removal while initialization is pending prevents late readiness and cleans
       return finish.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const demand = h.runtime.demand(capability, signal());
   const context = await entered.promise;
-  h.setPlan(plan([], "remove"));
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(plan([], "remove"))).success).toBe(true);
   context.resources.own({
     async cleanup() {
       cleaned++;

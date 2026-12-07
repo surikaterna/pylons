@@ -35,8 +35,11 @@ did not change. Run `bun run lint`, `bun run typecheck` (including
 `bun run verify:packages`, `bun run test:e2e`, and `git diff --check`; review
 staged, unstaged and untracked scope with `git status --short`.
 
-The [explicit-lifetime cutover](explicit-plan-lifetime.md) uses the v3
+The [host-acquisition cutover](explicit-plan-lifetime.md) keeps the v3
 plan/inventory wire with v2 config and v1 definition/package authoring.
+Test direct FIFO application and terminal fences, fixed-frame preparation,
+HTTP read and catalog boundaries, and stale host acquisitions that must
+never call Core. Root E2E covers demo, dev browser and ordinary packed editor.
 `bun run verify:packages` checks a fresh
 Contracts-only production install (one package), all emitted Contracts JS/types,
 all six installed parsers with valid current records and wrong roots, the bounded
@@ -72,11 +75,19 @@ packed checks separately: warm use after an offline refresh, cold artifact
 failure, verified replacement and explicit revocation. This is functional
 evidence, not a substitute for the fixed-pin packed matrix.
 
+For integrated demo evidence also run `bun run test:demo`,
+`bun run test:demo:e2e`, `bun run test:demo:ui`,
+`bun run test:demo:interactive` and `bun run demo -- --smoke`.
+See the [startup counter experiment](../experiments/startup-counter-hotswap/README.md)
+for its separate pinned typecheck, lint and two inspector/rollback verifiers.
+
 ### Separate size and pin qualification
 
 The [packed size report](size.md) compares the historical Zod baseline
 `627f590` and the earlier lean cutover `76606d3`. Neither column measures the
-explicit-lifetime candidate.
+host-acquisition candidate. At the historical #5/base `67c0491`, checked Core
+measured 11,218 gzip and 10,235 Brotli bytes and missed the strict gzip gate.
+No integrated candidate measurement or qualified new pin is recorded here.
 The fixed editor pin is unchanged pending a reproducible measurement of the
 integrated candidate. A functional trace or one observed hash does not qualify
 a new pin.
@@ -88,16 +99,13 @@ to measure the lifetime delta from its base:
 ```sh
 # Set PYLONS_CANDIDATE_REV to the approved candidate commit first.
 bun scripts/measure-size.ts \
-  15ea843043a497b95e774825e8a35dfa0fd98954 \
+  67c049155399370af1012ecbb38b2c57e80ccc30 \
   "${PYLONS_CANDIDATE_REV:?set the candidate commit}"
 ```
 
 The command builds and packs revision archives twice per side, not dirty
-working files. It expects a Zod-free baseline at `15ea843` and always requires
-the exact Zod-free graph for the candidate. A tool-only control may use
-`bccfdfbd952acd5f847e26a94bddb264ee3ec5ff` in place of the candidate: its tree
-equals `15ea843`, so it exercises the Zod-free comparison without qualifying
-any explicit-lifetime code or pin.
+working files. Both sides must have the exact Zod-free graph. Report the exact
+revisions, pinned tools, matching repeats, sizes, hashes and input closures.
 Both trusted and checked standalone Core must be **strictly below
 10 KiB (10,240 bytes) in each of gzip and Brotli**. This is not a raw-JS,
 editor, loader or combined-MF budget. If any standalone Core encoding misses

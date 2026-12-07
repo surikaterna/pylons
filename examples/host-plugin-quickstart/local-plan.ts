@@ -2,11 +2,10 @@ import {
   type AdmissionPolicy,
   type DefinitionRef,
   type Installation,
-  type PlanSource,
+  type ParsedResolvedPlan,
   type PluginDefinition,
   parsePluginPackage,
   parseResolvedPlan,
-  type ResolvedPlan,
   type VerifiedContext,
 } from "@pylons/contracts";
 import { matchesContext } from "./fixture-context.js";
@@ -21,7 +20,12 @@ export function parseCatalog(packages: readonly unknown[]): PluginDefinition[] {
   });
 }
 
-export function localPlan(definitions: readonly PluginDefinition[], approvals: readonly Approval[], context: VerifiedContext, revision: string): ResolvedPlan {
+export function localPlan(
+  definitions: readonly PluginDefinition[],
+  approvals: readonly Approval[],
+  context: VerifiedContext,
+  revision: string,
+): ParsedResolvedPlan {
   if (new Set(approvals.map(({ definition }) => definition.pluginId)).size !== approvals.length) throw new Error("Duplicate operator approval");
   const parsed = parseResolvedPlan({
     schemaVersion: 3,
@@ -34,7 +38,7 @@ export function localPlan(definitions: readonly PluginDefinition[], approvals: r
     configs: definitions.map(({ identity }) => ({ schemaVersion: 2, revision, definition: identityRef(identity), values: {} })),
     provenance: { sourceId: "local-catalog", revision, authorizationId: context.authorizationId },
   });
-  if (!parsed.success) throw new Error("Pylons refresh failed: invalid-plan");
+  if (!parsed.success) throw new Error("Invalid title catalog: invalid-plan");
   return parsed.data;
 }
 
@@ -52,17 +56,6 @@ function installation(definition: PluginDefinition, approvals: readonly Approval
 
 function identityRef({ pluginId, definitionVersion }: DefinitionRef): DefinitionRef {
   return { pluginId, definitionVersion };
-}
-
-export function localSource(plan: () => ResolvedPlan | undefined, context: VerifiedContext): PlanSource {
-  return {
-    async read(actual, cancellation) {
-      if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-      if (!matchesContext(actual, context)) return { success: false, error: { code: "unauthorized" } };
-      const candidate = plan();
-      return candidate ? { success: true, data: candidate } : { success: false, error: { code: "unavailable" } };
-    },
-  };
 }
 
 export function localPolicy(approvals: readonly Approval[], context: VerifiedContext): AdmissionPolicy {

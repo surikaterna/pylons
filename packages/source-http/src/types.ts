@@ -38,6 +38,8 @@ export interface MetadataResponse {
 export interface HttpTransport {
   read(request: TransportRequest): Promise<Result<MetadataResponse, TransportFailure>>;
 }
+export type HttpPlanReadFailure = { readonly code: "cancelled" | "unavailable" | "invalid-plan" };
+
 export interface HttpSourceOptions {
   readonly transport: HttpTransport;
   readonly resolveEndpoint: (request: MetadataRequest) => MetadataEndpoint;

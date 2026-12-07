@@ -42,7 +42,7 @@ The portable readers are used at real host boundaries, including the HTTP
 source, MF admission and private quickstart declaration discovery. The package
 itself does not depend on these consumers.
 
-The package also exports narrow types for source/catalog/loader/admission,
+The package also exports narrow types for catalog/loader/admission,
 factory/provider/cleanup, cancellation, clock, observation and safe diagnostics.
 It does **not** implement a runtime engine, authorization, compatibility negotiation,
 expiry enforcement, dependency-cycle resolution, HTTP, federation, UI or logging driver.
@@ -60,17 +60,23 @@ counted per visit. Cycles, accessors, sparse arrays, classes, symbols and nonfin
 numbers fail safely. Own JSON `__proto__` keys are preserved. Proxy inspection traps
 can execute; this parser is not a hostile-code sandbox.
 
-All six readers use checked TypeScript constructors. Inventory, config and the
-resolved plan use wire version 2 without routing fields; definitions and package
-authoring remain version 1. Bind routing in the host, not in `VerifiedContext` or
-`Generation`. A successful `PlanSource` read supplies a deeply immutable,
-coherent plan; untrusted input must be parsed at ingress first.
+All six readers use checked TypeScript constructors. Inventory and the resolved
+plan use wire version 3 without routing or deadline fields. Config is v2;
+definitions and package authoring are v1. The host owns acquisition and routing,
+not `VerifiedContext` or `Generation`. `ResolvedPlan` is the wire/data shape;
+`parseResolvedPlan` returns a deeply immutable, coherent `ParsedResolvedPlan`.
+`isParsedResolvedPlan(value)` only recognizes exact objects issued by this
+Contracts module instance. It cannot issue a plan. The type can survive a
+TypeScript copy operation even when the new object loses recognition. After a
+copy or transfer, parse at receiving ingress using the same Contracts instance
+as Core, before building side tables keyed by the plan or its entries.
+Parsing does not establish authority; the host must still validate its grant.
 They return `invalid-json` with no issues or `invalid-contract` with one sanitized
 syntax or coherence issue. The first failing check wins. Paths contain at most
 eight fixed field names or array indexes, never input keys or values.
 The package has no runtime or declaration dependencies; its types need no DOM or
 ambient types.
 
-See repository docs/contracts.md and docs/migration-v2.md for the full API and
+See repository docs/contracts.md and docs/explicit-plan-lifetime.md for the API and
 cutover guidance. Packed consumer validation is local proof,
 not registry availability, MF/browser/HTTP proof or production security certification.

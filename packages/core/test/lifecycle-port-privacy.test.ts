@@ -26,7 +26,7 @@ test("plugin lifecycle ports hide host state without changing registration or ca
       return { success: true, data: { cleanup: async () => ok } };
     },
   });
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(plan())).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   const { providers, cancellation } = await activation.promise;
   expect(Reflect.ownKeys(providers)).toEqual([]);

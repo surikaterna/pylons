@@ -157,9 +157,11 @@ before interpreting that assertion for the lifetime candidate.
   bytes, bounded title text, and narrow results, not the parent invocation
   context. The parent checks its local role and owns cancellation; the frame
   supplies only its own cancellation link and a trusted local snapshot under
-  `@pylons/core/local-debug`.
-  Frame retirement revokes the snapshot's lifetime. This does not promote
-  any serialized source plan or bypass the packed host's policy.
+  `@pylons/core/local-debug`. The worker awaits `runtime.prepared` for the
+  fixed local plan, then explicitly demands its provider before reporting ready.
+  Frame retirement cancels the lifetime; a retired frame cannot accept a
+  replacement plan. This does not promote any serialized source plan or
+  bypass the packed host's policy.
   The frame runs the existing factory and registration ABI.
   Preparation only loads and activates; it never invokes the action.
   Production version reservations are neither touched nor cleared.

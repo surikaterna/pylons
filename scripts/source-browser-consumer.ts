@@ -4,10 +4,10 @@ import { chromium } from "playwright-core";
 import { FoundationError } from "./policy.js";
 
 const fixture = `
-import { createHttpPlanSource } from '@pylons/source-http';
+import { readHttpPlan } from '@pylons/source-http';
 import { createFetchTransport } from '@pylons/source-http/fetch';
 const context = { authorizationId: 'grant' };
-const source = createHttpPlanSource({
+const result = await readHttpPlan({
   transport: createFetchTransport(), maxResponseBytes: 4096, timeoutMilliseconds: 2000,
   clock: { now: () => 1000, schedule: (delay, callback) => { const timer = setTimeout(callback, delay); return { dispose: () => clearTimeout(timer) }; } },
   resolveEndpoint: () => ({ url: location.origin + '/metadata' + location.search, headers: {} }),
@@ -15,8 +15,7 @@ const source = createHttpPlanSource({
     if (new URL(endpoint.url).origin !== location.origin) return { success: false, error: { code: 'unauthorized' } };
     return { success: true, data: { sourceId: 'fixture', authorizedUntil: 2000, maxFreshnessMilliseconds: 1000 } };
   } },
-});
-const result = await source.read(context, { cancelled: false, onCancel: () => ({ dispose() {} }) });
+}, context, { cancelled: false, onCancel: () => ({ dispose() {} }) });
 const legacy = new URLSearchParams(location.search).has('legacy');
 document.getElementById('result').textContent =
   (legacy ? !result.success && result.error.code === 'invalid-plan' : result.success && result.data.schemaVersion === 3) ? 'passed' : 'failed';

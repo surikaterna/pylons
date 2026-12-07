@@ -50,7 +50,7 @@ test("async activation can replace a provisional registration without giving the
       return activation;
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   const demand = h.runtime.demand(capability, signal());
   await entered.promise;
   expect(changes(h.events)).toEqual([]);
@@ -84,7 +84,7 @@ test("registration is sealed while post-factory admission is pending, before rea
       return admission.promise;
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   const demand = h.runtime.demand(capability, signal());
   await waiting.promise;
   expect(h.runtime.snapshots()[0]?.state).toBe("activating");
@@ -123,7 +123,7 @@ test.each(["state-changed", "provider-changed"])("a %s ready observer cannot ref
     },
   );
   let outcome: ReturnType<ActivationContext["providers"]["register"]> | undefined;
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect(outcome).toEqual(ended);
   const generationId = selectedGeneration(h);
@@ -146,7 +146,7 @@ test("plugin mutation of a registration argument cannot relabel a terminal withd
       return activation;
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   expect(await h.runtime.demand(capability, signal())).toEqual(ok);
   const generationId = selectedGeneration(h);
   Object.assign(mutable, { capabilityId: "unrelated", contractVersion: "other-version" });
@@ -173,7 +173,7 @@ test.each(["abort", "revoke", "timeout", "failure", "reject"])("a retained activ
       return activation;
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   const demand = h.runtime.demand(capability, caller);
   const context = await active.promise;
   if (ending === "abort") caller.cancel();

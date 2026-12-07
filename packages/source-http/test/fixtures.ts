@@ -1,4 +1,12 @@
-import type { Cancellation, Clock, Disposable, ResolvedPlan, VerifiedContext } from "@pylons/contracts";
+import {
+  type Cancellation,
+  type Clock,
+  type Disposable,
+  type ParsedResolvedPlan,
+  parseResolvedPlan,
+  type ResolvedPlan,
+  type VerifiedContext,
+} from "@pylons/contracts";
 import { ReadCancellation } from "../src/cancellation.js";
 import { createFetchTransport } from "../src/fetch.js";
 import type { HttpSourceOptions } from "../src/types.js";
@@ -18,6 +26,12 @@ export function plan(grant = context, revision = "z"): ResolvedPlan {
     provenance: { sourceId: "fixture", revision, authorizationId: grant.authorizationId },
   };
 }
+export function parsedPlan(grant = context, revision = "z"): ParsedResolvedPlan {
+  const parsed = parseResolvedPlan(plan(grant, revision));
+  if (!parsed.success) throw new Error("Invalid HTTP plan fixture");
+  return parsed.data;
+}
+
 export class TestClock implements Clock {
   time = 1000;
   readonly timers = new Set<() => void>();

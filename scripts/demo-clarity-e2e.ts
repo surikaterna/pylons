@@ -204,10 +204,10 @@ async function run(failure: boolean): Promise<void> {
       await revisions(page, consumer, fixture);
       await keyboard(page);
     }
-    const before = await page.locator("#lifecycle").textContent();
     await consumer.command({ op: "shutdown" });
-    await page.locator("#tenant").selectOption("a");
-    check((await page.locator("#lifecycle").textContent()) === before, "clarity-no-post-shutdown-tenant-write");
+    check(await page.locator("#tenant").isDisabled(), "clarity-closed-tenant-control");
+    await page.locator("#tenant").dispatchEvent("change");
+    check((await page.locator("#lifecycle").textContent()) === "", "clarity-no-post-shutdown-tenant-write");
     check(errors.length === 0, "clarity-no-page-errors");
   } finally {
     await consumer.command({ op: "shutdown" });

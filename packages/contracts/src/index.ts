@@ -6,8 +6,8 @@ export type { Event } from "./event.js";
 export type { ArtifactBinding, ConfigSideband, Installation, InstallationInventory } from "./installation.js";
 export { parseArtifactBinding } from "./installation-reader.js";
 export type { JsonValue } from "./json.js";
-export type { ParseFailure, Result, ValidationIssue } from "./parsing.js";
-export { parseConfigSideband, parseInstallationInventory, parseResolvedPlan } from "./parsing.js";
+export type { ParsedResolvedPlan, ParseFailure, Result, ValidationIssue } from "./parsing.js";
+export { isParsedResolvedPlan, parseConfigSideband, parseInstallationInventory, parseResolvedPlan } from "./parsing.js";
 export type { ResolvedPlan } from "./plan.js";
 export { parsePluginPackage } from "./plugin-package.js";
 export type {
@@ -22,9 +22,7 @@ export type {
   DiagnosticSink,
   LoadFailure,
   LoadRequest,
-  PlanSource,
   RuntimeObserver,
-  SourceFailure,
   VerifiedContext,
 } from "./ports.js";
 export type {

@@ -4,16 +4,18 @@ import { capability, extension, harness, plan, signal } from "./fixtures.js";
 
 test("shared process ownership permits the same version across runtimes but rejects conflicts before load", async () => {
   const versionOwnership = createVersionOwnership();
-  const a = harness(plan(), {}, { versionOwnership });
-  const b = harness(plan(), {}, { versionOwnership });
-  await Promise.all([a.runtime.refresh(), b.runtime.refresh()]);
+  const initial = plan();
+  const a = harness(initial, {}, { versionOwnership });
+  const b = harness(initial, {}, { versionOwnership });
+  await Promise.all([a.runtime.apply(initial), b.runtime.apply(initial)]);
   expect((await a.runtime.demand(capability, signal())).success).toBe(true);
   expect((await b.runtime.demand(capability, signal())).success).toBe(true);
   expect(a.counts().activations).toBe(1);
   expect(b.counts().activations).toBe(1);
   await Promise.all([a.runtime.shutdown(), b.runtime.shutdown()]);
-  const conflict = harness(plan([{ id: "base", version: "v2", entries: [extension()] }]), {}, { versionOwnership });
-  await conflict.runtime.refresh();
+  const v2 = plan([{ id: "base", version: "v2", entries: [extension()] }]);
+  const conflict = harness(v2, {}, { versionOwnership });
+  await conflict.runtime.apply(v2);
   expect((await conflict.runtime.demand(capability, signal())).success).toBe(false);
   expect(conflict.counts().loads).toBe(0);
   expect(conflict.runtime.snapshots()[0]?.state).toBe("restart-required");

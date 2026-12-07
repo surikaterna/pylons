@@ -1,7 +1,7 @@
 export const sourceTypeConsumer = `
-import { createHttpPlanSource, createHttpDefinitionCatalog, type HttpSourceOptions, type HttpTransport } from '@pylons/source-http';
+import { readHttpPlan, createHttpDefinitionCatalog, type HttpPlanReadFailure, type HttpSourceOptions, type HttpTransport } from '@pylons/source-http';
 import { createFetchTransport } from '@pylons/source-http/fetch';
-import { parseResolvedPlan, type PlanSource, type DefinitionCatalog, type Cancellation } from '@pylons/contracts';
+import { parseResolvedPlan, type DefinitionCatalog, type Cancellation, type ParsedResolvedPlan, type Result } from '@pylons/contracts';
 const transport: HttpTransport = createFetchTransport();
 const cancel: Cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
 const options: HttpSourceOptions = {
@@ -11,9 +11,9 @@ const options: HttpSourceOptions = {
   authorization: { async authorize() { return { success: true, data: { sourceId: 'fixture', authorizedUntil: 2000, maxFreshnessMilliseconds: 500 } }; } },
 };
 const context = { authorizationId: 'grant' };
-const source: PlanSource = createHttpPlanSource(options);
+const read: Promise<Result<ParsedResolvedPlan, HttpPlanReadFailure>> = readHttpPlan(options, context, cancel);
 const catalog: DefinitionCatalog = createHttpDefinitionCatalog(options, context);
-void source.read(context, cancel); void catalog.read({ pluginId: 'metadata', definitionVersion: '1' }, cancel);
+void read; void catalog.read({ pluginId: 'metadata', definitionVersion: '1' }, cancel);
 void parseResolvedPlan({});
 // @ts-expect-error Neutral API must not require DOM or expose an AbortSignal.
 const ambient: AbortSignal = cancel;
@@ -21,9 +21,11 @@ void ambient;
 `;
 
 export const sourceRuntimeConsumer = `
-import { createHttpPlanSource, createHttpDefinitionCatalog } from '@pylons/source-http';
+import * as sourceHttp from '@pylons/source-http';
 import { createFetchTransport } from '@pylons/source-http/fetch';
-import { parseResolvedPlan } from '@pylons/contracts';
+import { isParsedResolvedPlan, parseResolvedPlan } from '@pylons/contracts';
+const { readHttpPlan, createHttpDefinitionCatalog } = sourceHttp;
+if (Object.keys(sourceHttp).sort().join(',') !== 'createHttpDefinitionCatalog,readHttpPlan') throw new Error('unexpected source HTTP runtime API');
 const context = { authorizationId: 'grant' };
 const ref = { pluginId: 'metadata', definitionVersion: '1' };
 const definition = { schemaVersion: 1, identity: { ...ref, name: 'Metadata' }, contributions: [], extensions: [], dependencies: [] };
@@ -41,22 +43,23 @@ const settings = { maxResponseBytes: 4096, timeoutMilliseconds: 500,
   resolveEndpoint: () => ({ url: 'http://localhost/metadata', headers: {} }),
   authorization: { async authorize() { return { success: true, data: { sourceId: 'fixture', authorizedUntil: 2000, maxFreshnessMilliseconds: 1000 } }; } },
   transport: { async read() { return { success: true, data: { status: 200, body: JSON.stringify(plan) } }; } } };
-if (!(await createHttpPlanSource(settings).read(context, cancellation)).success) throw new Error('mock ESM source failed');
+if (!(await readHttpPlan(settings, context, cancellation)).success) throw new Error('mock ESM source failed');
 if (!(await createHttpDefinitionCatalog(settings, context).read(ref, cancellation)).success) throw new Error('mock ESM catalog failed');
 let requests = 0;
 const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch() { requests++; return Response.json(plan); } });
 try {
   const actual = { ...settings, transport: createFetchTransport(), resolveEndpoint: () => ({ url: server.url.href, headers: {} }) };
-  if (!(await createHttpPlanSource(actual).read(context, cancellation)).success) throw new Error('packed actual HTTP source failed');
+  const result = await readHttpPlan(actual, context, cancellation);
+  if (!result.success || !isParsedResolvedPlan(result.data)) throw new Error('packed actual HTTP source did not return a local parser result');
   if (!(await createHttpDefinitionCatalog(actual, context).read(ref, cancellation)).success) throw new Error('packed actual HTTP catalog failed');
   if (requests !== 2) throw new Error('metadata request count mismatch');
   for (const [body, code] of [[v2, 'invalid-plan'], [{ ...plan, provenance: { ...plan.provenance, authorizationId: 'other-grant' } }, 'unavailable']]) {
     const invalid = { ...settings, transport: { async read() { return { success: true, data: { status: 200, body: JSON.stringify(body) } }; } } };
-    const result = await createHttpPlanSource(invalid).read(context, cancellation);
+    const result = await readHttpPlan(invalid, context, cancellation);
     if (result.success || result.error.code !== code) throw new Error('wire/provenance rejection failed');
   }
   const expiredGrant = { ...actual, clock: { ...actual.clock, now: () => 2000 } };
-  const expired = await createHttpPlanSource(expiredGrant).read(context, cancellation);
+  const expired = await readHttpPlan(expiredGrant, context, cancellation);
   if (expired.success || expired.error.code !== 'unavailable' || requests !== 2) throw new Error('expired read grant reached transport');
 } finally { server.stop(true); }
 console.log('Packed source canonical ESM mock and actual HTTP consumers passed; no code requests');

@@ -3,8 +3,8 @@
 Canonical issue armada-0wq76.2. This implementation is data schemas/parsers and
 declaration-only injected seams, **not a coordinator** or the proposed complete runtime.
 The PRD/ARB/future proposals and their restoration checks remain unchanged.
-See the [v3 plan migration](explicit-plan-lifetime.md) for wire and lifetime
-changes. The [historical v2 migration](migration-v2.md) describes the earlier
+See the [host acquisition guide](explicit-plan-lifetime.md) for the current
+boundary and wire versions. The [historical v2 migration](migration-v2.md) describes the earlier
 host-routing and diagnostic changes.
 
 ## Data API
@@ -15,7 +15,8 @@ The root `@pylons/contracts` facade exports five document parsers:
 `parseArtifactBinding`, which shares the inventory's binding checks, and
 `snapshotJson`, a bounded helper that detaches and deeply freezes JSON data.
 The helper throws on invalid JSON data or exceeded bounds; it does not validate
-a document schema or authorize a binding. The facade also exports readonly
+a document schema or authorize a binding. `isParsedResolvedPlan` recognizes,
+but does not issue, exact plan objects from this Contracts instance. The facade also exports readonly
 data types, `JsonValue`, `Result`, sanitized parsing failures and neutral ports.
 Internal readers are not public subpaths. Unknown envelope keys fail closed.
 Strings naming IDs/artifact keys are logical identifiers (no URLs); revisions and
@@ -51,8 +52,8 @@ class instances, symbols, sparse arrays, nonfinite numbers and executable values
 Repeated acyclic references are allowed and copied per occurrence. Bounds are 10,000
 visited values, depth 64 and 1,000,000 aggregate string/key characters, parsing safety
 limits rather than production validity SLAs. JSON snapshots are recursively frozen;
-normalized contract objects and arrays are frozen individually. Adapter callers still own
-the obligation to supply immutable plan data: interfaces cannot freeze external data.
+normalized contract objects and arrays are frozen individually. The readonly
+`ResolvedPlan` wire type does not imply runtime immutability or parser issuance.
 Proxy traps are not sandboxed. The readers report inspection failures as safe
 `invalid-json` results.
 
@@ -79,11 +80,10 @@ paths and counts are not promised to match the retired Zod implementation.
 
 ## Runtime seams and lifetimes
 
-`PlanSource.read(VerifiedContext, Cancellation)` returns operation-specific source
-failures or one deeply immutable, coherent resolved plan. Bind routing to the source
-in the host; `VerifiedContext.authorizationId` is grant identity, not a route.
-Optional `Event<void>` invalidations apply only to that bound source and are hints,
-never authority. Parse untrusted wire input before returning success.
+The host acquires and routes plans outside Contracts and Core.
+`VerifiedContext.authorizationId` is grant identity, not a route.
+Use `parseResolvedPlan` at ingress and check the host's current authority
+before applying its exact `ParsedResolvedPlan` result. There is no runtime acquisition port.
 `DefinitionCatalog.read` is metadata-only, never installation/admission or execution.
 `ArtifactLoader.load` takes definition/extension/host/binding/cancellation and returns
 a **reusable PluginFactory**, not a tenant singleton. `AdmissionPolicy.evaluate`
@@ -98,9 +98,10 @@ interpret or clone the handle. Hosts authorize callers independently of metadata
 and artifact admission. Do not pass credentials or caller identity through the handle.
 
 Partial initialization must hand acquired resources to ResourceOwnership immediately.
-OwnedResource and ActivatedInstance cleanup are async typed results; the future host
-coordinator owns late/failure cleanup and all-cleanup-attempt behavior. Tests demonstrate
-ownership handoff, not an implemented coordinator. Optional config replacement explicitly
+OwnedResource and ActivatedInstance cleanup are async typed results; the
+[Core coordinator](core.md#temporal-ownership) owns late/failure cleanup and
+all-cleanup-attempt behavior. Contracts tests demonstrate the ownership handoff.
+Optional config replacement explicitly
 returns applied/restart-required/failed; applied revision advances only on real application.
 
 Snapshots declare absent/disabled/denied/unsupported/blocked/loading/activating/ready/

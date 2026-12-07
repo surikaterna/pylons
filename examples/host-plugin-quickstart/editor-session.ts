@@ -28,6 +28,7 @@ export class EditorSession {
   private actions: readonly PresentedAction[] = [];
   private pending: { controller: AbortController; action?: PresentedAction } | undefined;
   private closed = false;
+  private revoking = false;
 
   constructor(
     private readonly session: ReturnType<typeof localSession>,
@@ -36,11 +37,13 @@ export class EditorSession {
   ) {}
 
   private async operate(run: (signal: AbortSignal) => Promise<void>, action?: PresentedAction) {
-    if (this.pending || this.closed) return;
+    const previous = this.pending;
+    if (this.closed || this.revoking || (previous && (action || previous.action))) return;
     const operation = { controller: new AbortController(), ...(action && { action }) };
     this.pending = operation;
+    previous?.controller.abort();
     try {
-      await run(operation.controller.signal);
+      if (this.pending === operation) await run(operation.controller.signal);
     } finally {
       if (this.pending === operation) {
         this.pending = undefined;
@@ -90,28 +93,41 @@ export class EditorSession {
     });
   }
 
+  cancelRefresh() {
+    const operation = this.pending;
+    if (!operation || operation.action) return;
+    this.pending = undefined;
+    operation.controller.abort();
+  }
+
   revoke() {
-    if (this.closed) return;
-    const cleanup = this.host.runtime.revoke();
-    this.cancelOperation();
+    if (this.closed || this.revoking) return;
+    this.revoking = true;
+    const operation = this.pending;
+    this.pending = undefined;
     this.actions = [];
-    this.view.result("");
-    this.view.publish(this.actions, "Title action access revoked. Use Refresh title actions to start a new selection.");
-    this.view.loads(this.host.loadAttempts());
-    void cleanup.then((outcome) => {
-      if (!outcome.success && !this.closed) this.view.note("Revoke · cleanup-failed");
-    });
+    try {
+      const cleanup = this.host.runtime.revoke();
+      operation?.controller.abort();
+      if (this.closed) return;
+      this.view.result("");
+      if (this.closed) return;
+      this.view.publish(this.actions, "Title action access revoked. Use Refresh title actions to start a new selection.");
+      if (!this.closed) this.view.loads(this.host.loadAttempts());
+      void cleanup.then((outcome) => {
+        if (!outcome.success && !this.closed) this.view.note("Revoke · cleanup-failed");
+      });
+    } finally {
+      this.revoking = false;
+    }
   }
 
   close() {
+    if (this.closed) return;
     this.closed = true;
-    void this.host.runtime.shutdown();
-    this.cancelOperation();
-  }
-
-  private cancelOperation() {
     const operation = this.pending;
     this.pending = undefined;
+    void this.host.runtime.shutdown();
     operation?.controller.abort();
   }
 }

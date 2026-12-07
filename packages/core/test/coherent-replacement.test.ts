@@ -1,16 +1,6 @@
 import { expect, test } from "bun:test";
-import type {
-  ActivationContext,
-  AdmissionDecision,
-  ConfigReplacement,
-  Disposable,
-  InvocationContext,
-  ResolvedPlan,
-  Result,
-  SourceFailure,
-} from "@pylons/contracts";
-import { createEventEmitter } from "../src/eventemitter.js";
-import { capability, deferred, extension, type Hooks, harness, plan, request, signal } from "./fixtures.js";
+import type { ActivationContext, AdmissionDecision, ConfigReplacement, Disposable, InvocationContext, Result } from "@pylons/contracts";
+import { capability, deferred, extension, flush, type Hooks, harness, plan, request, signal } from "./fixtures.js";
 
 const removed = { capabilityId: "removed", contractVersion: "opaque" };
 const cleanupSuccess = { success: true, data: undefined } satisfies Result<undefined, never>;
@@ -63,10 +53,8 @@ function barriers() {
 
 function replacementFixture(nextValue = 2) {
   const b = barriers();
-  const nextRead = deferred<void>();
-  const next = deferred<Result<ResolvedPlan, SourceFailure>>();
-  const hints = createEventEmitter<void>();
-  let reads = 0;
+  const nextEntered = deferred<void>();
+  const next = deferred<"allow" | "throw">();
   const initial = plan(
     [
       { id: "base", entries: [extension()], value: 1 },
@@ -74,22 +62,20 @@ function replacementFixture(nextValue = 2) {
     ],
     "A",
   );
-  const h = harness(
-    initial,
-    { activate: activation(b), policy: b.policy },
-    {
-      source: {
-        async read() {
-          if (++reads === 1) return { success: true, data: initial };
-          if (reads === 2) return { success: true, data: candidate("B", nextValue) };
-          nextRead.resolve();
-          return next.promise;
-        },
-        onInvalidation: hints.event,
-      },
+  const replacement = candidate("B", nextValue);
+  const queued = candidate("C", 3);
+  let entered = false;
+  const h = harness(initial, {
+    activate: activation(b),
+    async policy({ selection }) {
+      if (selection !== queued.inventory.installations[0] || entered) return b.policy();
+      entered = true;
+      nextEntered.resolve();
+      if ((await next.promise) === "throw") throw new Error("queued selection policy unavailable");
+      return { kind: "allow" };
     },
-  );
-  return { ...h, ...b, hints, nextRead, next };
+  });
+  return { ...h, ...b, initial, replacement, queued, nextEntered, next, nextStarted: () => entered };
 }
 
 function activation(b: ReturnType<typeof barriers>): NonNullable<Hooks["activate"]> {
@@ -130,7 +116,7 @@ function activation(b: ReturnType<typeof barriers>): NonNullable<Hooks["activate
 test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)", async (success) => {
   const f = replacementFixture();
   const { runtime } = f;
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(f.initial)).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   expect((await runtime.demand(removed, signal())).success).toBe(true);
   const prior = runtime.snapshots();
@@ -140,9 +126,11 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
   f.armAdmission();
   const heldDispatch = runtime.invoke(capability, null, request("hold-dispatch"));
   await f.admissionEntered.promise;
-  const refresh = runtime.refresh();
+  const applying = runtime.apply(f.replacement);
   await f.cleanupEntered.promise;
-  f.hints.fire();
+  const queued = runtime.apply(f.queued);
+  await flush();
+  expect(f.nextStarted()).toBe(false);
   expect(dispatched.cancellation.cancelled).toBe(true);
   expect(runtime.snapshots()).toEqual(prior);
   expect(runtime.metadata()).toEqual([]);
@@ -153,10 +141,11 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
   expect(f.replacements).toEqual([]);
   f.cleanup.resolve(cleanupSuccess);
-  await f.nextRead.promise;
+  expect(await applying).toEqual(cleanupSuccess);
+  await f.nextEntered.promise;
   await expectPublished(f, "B", 2);
-  f.next.resolve(success ? { success: true, data: candidate("C", 3) } : { success: false, error: { code: "unavailable" } });
-  expect((await refresh).success).toBe(success);
+  f.next.resolve(success ? "allow" : "throw");
+  expect(await queued).toEqual(success ? cleanupSuccess : { success: false, error: { code: "unavailable" } });
   await expectPublished(f, success ? "C" : "B", success ? 3 : 2);
   const retired = prior[1]?.generation;
   expect(
@@ -177,14 +166,14 @@ test.each([false, true])("queued C cannot interrupt accepted B (C succeeds: %s)"
 test("accepted apply freezes the blocked public view after a retained provider is withdrawn", async () => {
   const f = replacementFixture(1);
   const { runtime } = f;
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(f.initial)).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   expect((await runtime.demand(removed, signal())).success).toBe(true);
   f.withdrawBase();
   const prior = runtime.snapshots();
   expect(prior[0]).toMatchObject({ state: "blocked", generation: { desiredRevision: "A", appliedRevision: "A" } });
   const eventCount = f.events.length;
-  const refresh = runtime.refresh();
+  const applying = runtime.apply(f.replacement);
   await f.cleanupEntered.promise;
   try {
     expect(runtime.snapshots()).toEqual(prior);
@@ -194,7 +183,7 @@ test("accepted apply freezes the blocked public view after a retained provider i
     expect((await runtime.invoke(capability, null, request())).success).toBe(false);
   } finally {
     f.cleanup.resolve(cleanupSuccess);
-    expect((await refresh).success).toBe(true);
+    expect(await applying).toEqual(cleanupSuccess);
     expect(runtime.snapshots()[0]).toMatchObject({ state: "blocked", generation: { desiredRevision: "B" } });
     await runtime.shutdown();
   }
@@ -225,15 +214,14 @@ test("shutdown reentered from prior-view readiness prevents accepting a prepared
     },
   );
   const { runtime } = h;
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(a)).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   let closing: ReturnType<typeof runtime.shutdown> | undefined;
   onReady = () => {
     onReady = undefined;
     closing = runtime.shutdown();
   };
-  h.setPlan(plan([], "B"));
-  expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
+  expect(await runtime.apply(plan([], "B"))).toEqual({ success: false, error: { code: "closed" } });
   expect(closing).toBe(runtime.shutdown());
   expect(await closing).toEqual(cleanupSuccess);
   expect(runtime.snapshots()[0]).toMatchObject({ state: "stopped", generation: { desiredRevision: "A", appliedRevision: "A" } });
@@ -245,7 +233,7 @@ test("shutdown from a retirement callback preempts publication and joins the sam
   const { runtime } = f;
   const events: string[] = [];
   runtime.onState(({ state }) => events.push(state));
-  await runtime.refresh();
+  await runtime.apply(f.initial);
   await runtime.demand(capability, signal());
   await runtime.demand(removed, signal());
   events.length = 0;
@@ -255,14 +243,14 @@ test("shutdown from a retirement callback preempts publication and joins the sam
     cleanups++;
     closing = runtime.shutdown();
   });
-  const refresh = runtime.refresh();
+  const applying = runtime.apply(f.replacement);
   await f.cleanupEntered.promise;
   expect(closing).toBe(runtime.shutdown());
   expect(runtime.metadata()).toEqual([]);
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
   f.cleanup.resolve(cleanupSuccess);
   expect(await closing).toEqual(cleanupSuccess);
-  expect(await refresh).toEqual({ success: false, error: { code: "closed" } });
+  expect(await applying).toEqual({ success: false, error: { code: "closed" } });
   expect(cleanups).toBe(1);
   expect(f.replacements).toEqual([]);
   expect(runtime.snapshots().map(({ generation }) => generation.definition.pluginId)).toEqual(["base"]);
@@ -274,7 +262,7 @@ const fences: ("revoke" | "shutdown")[] = ["revoke", "shutdown"];
 test.each(fences)("reentrant %s from a removed generation's terminal event preserves fanout", async (action) => {
   const f = replacementFixture();
   const { runtime } = f;
-  expect(await runtime.refresh()).toEqual(cleanupSuccess);
+  expect(await runtime.apply(f.initial)).toEqual(cleanupSuccess);
   expect(await runtime.demand(capability, signal())).toEqual(cleanupSuccess);
   expect(await runtime.demand(removed, signal())).toEqual(cleanupSuccess);
   const gone = runtime.snapshots()[1]?.generation.generationId;
@@ -291,10 +279,10 @@ test.each(fences)("reentrant %s from a removed generation's terminal event prese
   runtime.onState(({ generation, state }) => {
     if (generation.generationId === gone) second.push(state);
   });
-  const refreshing = runtime.refresh();
+  const applying = runtime.apply(f.replacement);
   await f.cleanupEntered.promise;
   f.cleanup.resolve(cleanupSuccess);
-  expect((await refreshing).success).toBe(false);
+  expect((await applying).success).toBe(false);
   expect(await fence).toEqual(cleanupSuccess);
   expect(runtime.snapshots()).toMatchObject([{ state: action === "shutdown" ? "stopped" : "denied", generation: { definition: { pluginId: "base" } } }]);
   expect(first).toEqual(["stopped"]);

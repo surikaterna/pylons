@@ -12,8 +12,8 @@ export class LifecycleView {
     const filter = document.getElementById("lifecycle-filter");
     const scopes: readonly Tenant[] = filter instanceof HTMLSelectElement && filter.value === "selected" ? [scope] : tenants;
     const rows = scopes.flatMap((tenant) => {
-      const runtime = host.scoped(tenant);
-      return this.labels[tenant].project(runtime.snapshots(), runtime.metadata()).map((row) => card(row, tenant));
+      const { snapshots, metadata } = host.describe(tenant);
+      return this.labels[tenant].project(snapshots, metadata).map((row) => card(row, tenant));
     });
     const target = document.getElementById("lifecycle");
     if (!target) return;

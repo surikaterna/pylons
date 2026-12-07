@@ -1,6 +1,7 @@
 export { createHttpDefinitionCatalog } from "./definition-catalog.js";
-export { createHttpPlanSource } from "./plan-source.js";
+export { readHttpPlan } from "./read-plan.js";
 export type {
+  HttpPlanReadFailure,
   HttpSourceOptions,
   HttpTransport,
   MetadataEndpoint,

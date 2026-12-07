@@ -14,17 +14,17 @@ test.each(["throw", "timeout"])("failed preparation (%s) does not touch the work
       return new Promise(() => {});
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   const prior = h.runtime.snapshots();
   const work = h.counts();
   const eventCount = h.events.length;
   policy = "failure";
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
-  const refresh = h.runtime.refresh();
+  const next = plan([{ id: "base", entries: [extension()], value: 8 }], "r2");
+  const applying = h.runtime.apply(next);
   await policyEntered.promise;
   if (failure === "timeout") h.clock.advance(100);
-  expect(await refresh).toEqual({ success: false, error: { code: failure === "timeout" ? "timeout" : "unavailable" } });
+  expect(await applying).toEqual({ success: false, error: { code: failure === "timeout" ? "timeout" : "unavailable" } });
   expect(h.runtime.snapshots()).toEqual(prior);
   expect(h.events).toHaveLength(eventCount);
   expect(h.counts()).toEqual(work);
@@ -37,7 +37,7 @@ test.each(["throw", "timeout"])("failed preparation (%s) does not touch the work
   policy = "allow";
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
   policy = "deny";
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(next)).success).toBe(true);
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "denied", generation: { desiredRevision: "r2" } });
   expect(h.counts().cleanups).toBe(1);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
@@ -48,16 +48,17 @@ test.each(["throw", "timeout"])("failed preparation (%s) does not touch the work
 test.each([false, true])("adding or enabling a sibling preserves unchanged applied config (enable: %s)", async (enable) => {
   const sibling = { id: "sibling", entries: [extension("sibling", [], [{ capabilityId: "sibling", contractVersion: "opaque" }])] };
   const base = { id: "base", entries: [extension()], values: { ordered: [1, 2], nested: { a: 1, ["__proto__"]: null, b: true } } };
-  const h = harness(plan(enable ? [base, { ...sibling, enabled: false }] : [base]), {
+  const incumbent = plan(enable ? [base, { ...sibling, enabled: false }] : [base]);
+  const h = harness(incumbent, {
     async replace() {
       throw new Error("unchanged config must not be sent to a plugin");
     },
   });
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(incumbent)).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   const initial = h.runtime.snapshots()[0]?.generation;
-  h.setPlan(plan([{ ...base, values: { nested: { b: true, ["__proto__"]: null, a: 1 }, ordered: [1, 2] } }, sibling], "r2"));
-  expect((await h.runtime.refresh()).success).toBe(true);
+  const reordered = plan([{ ...base, values: { nested: { b: true, ["__proto__"]: null, a: 1 }, ordered: [1, 2] } }, sibling], "r2");
+  expect((await h.runtime.apply(reordered)).success).toBe(true);
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { ...initial, desiredRevision: "r2", appliedRevision: "r1" } });
   expect(h.runtime.metadata().map((entry) => entry.pluginId)).toEqual(["base", "sibling"]);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
@@ -71,10 +72,11 @@ test.each<[string, JsonValue, JsonValue]>([
   ["array order", { nested: [1, 2] }, { nested: [2, 1] }],
   ["an own __proto__ value", { ["__proto__"]: 1 }, { ["__proto__"]: 2 }],
   ["own key presence", { ["__proto__"]: null }, { other: null }],
-])("refresh applies a distinct revision when %s changes", async (_change, first, next) => {
+])("apply replaces configuration when %s changes", async (_change, first, next) => {
   const base = { id: "base", entries: [extension()] };
   const replacements: string[] = [];
-  const h = harness(plan([{ ...base, values: first }]), {
+  const incumbent = plan([{ ...base, values: first }]);
+  const h = harness(incumbent, {
     async activate({ configuration, providers }) {
       let values = configuration.values;
       providers.register(capability, {
@@ -98,12 +100,11 @@ test.each<[string, JsonValue, JsonValue]>([
     },
   });
   const { runtime } = h;
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(incumbent)).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   expect(await runtime.invoke(capability, null, request())).toEqual({ success: true, data: first });
   const initial = runtime.snapshots()[0]?.generation;
-  h.setPlan(plan([{ ...base, values: next }], "r2"));
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan([{ ...base, values: next }], "r2"))).success).toBe(true);
   expect(replacements).toEqual(["r2"]);
   expect(runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { ...initial, desiredRevision: "r2", appliedRevision: "r2" } });
   expect(await runtime.invoke(capability, null, request())).toEqual({ success: true, data: next });
@@ -117,8 +118,9 @@ test.each(["disabled", "denied"])("a previously %s selection publishes eligibili
   const sibling = { id: "sibling", entries: [extension("sibling", [], [siblingCapability])] };
   let allowed = false;
   let replacements = 0;
+  const incumbentPlan = plan([{ ...selected, enabled: initial !== "disabled" }, sibling], "A");
   const h = harness(
-    plan([{ ...selected, enabled: initial !== "disabled" }, sibling], "A"),
+    incumbentPlan,
     {
       async replace() {
         replacements++;
@@ -134,15 +136,14 @@ test.each(["disabled", "denied"])("a previously %s selection publishes eligibili
     },
   );
   const { runtime } = h;
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(incumbentPlan)).success).toBe(true);
   expect((await runtime.demand(siblingCapability, signal())).success).toBe(true);
   expect(runtime.snapshots()[0]?.state).toBe(initial);
   const incumbent = runtime.snapshots()[1]?.generation;
   const events: string[] = [];
   runtime.onState(({ state, generation }) => events.push(`${generation.definition.pluginId}:${state}`));
   allowed = true;
-  h.setPlan(plan([selected, sibling], "B"));
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.apply(plan([selected, sibling], "B"))).success).toBe(true);
   expect(runtime.snapshots()).toMatchObject([
     { state: "blocked", generation: { desiredRevision: "B" } },
     { state: "ready", generation: { ...incumbent, desiredRevision: "B", appliedRevision: "A" } },
@@ -162,10 +163,10 @@ test("changed operator approval cannot reuse an executable even when values and 
       throw new Error("changed approval must not go through config replacement");
     },
   });
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(plan())).success).toBe(true);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
-  h.setPlan(plan([{ id: "base", entries: [extension()], locator: "https://fixture.invalid/reapproved" }], "r2"));
-  expect((await h.runtime.refresh()).success).toBe(true);
+  const reapproved = plan([{ id: "base", entries: [extension()], locator: "https://fixture.invalid/reapproved" }], "r2");
+  expect((await h.runtime.apply(reapproved)).success).toBe(true);
   expect(h.runtime.snapshots()[0]).toMatchObject({ state: "restart-required", generation: { desiredRevision: "r2", appliedRevision: "r1" } });
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);

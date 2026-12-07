@@ -2,12 +2,12 @@ import { expect, test } from "bun:test";
 import type { CleanupFailure, ConfigReplacement, Result, RuntimeSnapshot } from "@pylons/contracts";
 import { capability, deferred, extension, flush, type Hooks, harness, plan, request, signal } from "./fixtures.js";
 
-type Route = "late policy denial" | "unauthorized source";
+type Route = "late policy denial" | "explicit revoke";
 type Completion = "settles" | "fails" | "times out during shutdown";
 const ok = { success: true, data: undefined } satisfies Result<undefined, never>;
 const failed = { success: false, error: { code: "cleanup-failed" } } satisfies Result<never, CleanupFailure>;
 const candidate = (revision: string, value: number) => plan([{ id: "base", entries: [extension()], value }], revision);
-const routes: Route[] = ["late policy denial", "unauthorized source"];
+const routes: Route[] = ["late policy denial", "explicit revoke"];
 const completions: Completion[] = ["settles", "fails", "times out during shutdown"];
 
 function barriers() {
@@ -67,41 +67,31 @@ function activation(b: ReturnType<typeof barriers>): NonNullable<Hooks["activate
 
 function retirementFixture(route: Route) {
   const b = barriers();
-  const a = candidate("A", 1);
+  const initial = candidate("A", 1);
+  const recovered = candidate("C", 3);
   let denied = false;
-  let reads = 0;
-  const h = harness(
-    a,
-    {
-      activate: activation(b),
-      async policy() {
-        return denied ? { kind: "deny", code: "untrusted" } : { kind: "allow" };
-      },
+  let recoveryChecks = 0;
+  const h = harness(initial, {
+    activate: activation(b),
+    async policy({ selection }) {
+      if (selection === recovered.inventory.installations[0]) {
+        recoveryChecks++;
+        return { kind: "allow" };
+      }
+      return denied ? { kind: "deny", code: "untrusted" } : { kind: "allow" };
     },
-    {
-      source: {
-        async read() {
-          if (++reads === 1) return { success: true, data: a };
-          if (reads > 2) {
-            denied = false;
-            return { success: true, data: candidate("C", 3) };
-          }
-          return route === "unauthorized source" ? { success: false, error: { code: "unauthorized" } } : { success: true, data: candidate("B", 2) };
-        },
-      },
-    },
-  );
+  });
   async function retire() {
-    const refreshed = h.runtime.refresh();
+    const retirement = route === "explicit revoke" ? h.runtime.revoke() : h.runtime.apply(candidate("B", 2));
     if (route === "late policy denial") {
       await b.replaceEntered.promise;
       denied = true;
       b.replacement.resolve({ kind: "applied", appliedRevision: "B" });
     }
     await b.cleanupEntered.promise;
-    return { refreshed, recovery: h.runtime.refresh() };
+    return { retirement, recovery: h.runtime.apply(recovered) };
   }
-  return { ...h, ...b, retire, reads: () => reads };
+  return { ...h, ...b, initial, retire, recoveryChecks: () => recoveryChecks };
 }
 
 type Fixture = ReturnType<typeof retirementFixture>;
@@ -109,7 +99,7 @@ type Fixture = ReturnType<typeof retirementFixture>;
 async function expectFenced(f: Fixture, route: Route, prior: readonly RuntimeSnapshot[]) {
   const { runtime } = f;
   await flush();
-  expect(f.reads()).toBe(2);
+  expect(f.recoveryChecks()).toBe(0);
   expect(f.counts().activations).toBe(1);
   expect(f.clock.pending).toBe(1);
   expect(runtime.metadata()).toEqual([]);
@@ -123,7 +113,7 @@ async function expectRecovery(f: Fixture, queued: Promise<unknown>, completion: 
   const { runtime } = f;
   f.cleanup.resolve(completion === "settles" ? ok : failed);
   expect(await queued).toEqual(ok);
-  expect(f.reads()).toBe(3);
+  expect(f.recoveryChecks()).toBe(1);
   expect(runtime.snapshots()[0]?.generation.desiredRevision).toBe("C");
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   expect(f.counts().activations).toBe(2);
@@ -147,26 +137,27 @@ for (const route of routes) {
       });
     });
     try {
-      expect(await runtime.refresh()).toEqual(ok);
+      expect(await runtime.apply(f.initial)).toEqual(ok);
       expect(await runtime.demand(capability, signal())).toEqual(ok);
       const prior = runtime.snapshots();
       const held = runtime.invoke(capability, null, request("hold"));
       await f.invokeEntered.promise;
-      const { refreshed, recovery } = await f.retire();
+      const { retirement, recovery } = await f.retire();
       expect((await held).success).toBe(false);
       if (completion === "times out during shutdown") {
         await flush();
         expect(shutdownFinished).toBe(false);
         expect(closing).toBe(runtime.shutdown());
         expect(f.counts().activations).toBe(1);
-        expect(f.reads()).toBe(2);
+        expect(f.recoveryChecks()).toBe(0);
         f.clock.advance(100);
         expect(await closing).toEqual(failed);
-        expect(await refreshed).toEqual({ success: false, error: { code: "closed" } });
+        expect(await retirement).toEqual(route === "explicit revoke" ? failed : { success: false, error: { code: "closed" } });
         expect(await recovery).toEqual({ success: false, error: { code: "closed" } });
       } else {
         await expectFenced(f, route, prior);
         await expectRecovery(f, recovery, completion);
+        expect(await retirement).toEqual(route === "explicit revoke" && completion === "fails" ? failed : ok);
       }
       expect(cleanups).toBe(1);
       expect(f.clock.pending).toBe(0);

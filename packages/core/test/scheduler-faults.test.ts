@@ -5,7 +5,7 @@ import { capability, extension, harness, plan, request, signal, TestClock } from
 
 const ok = { success: true, data: undefined } satisfies Result<undefined, never>;
 const failed = { success: false, error: { code: "cleanup-failed" } } satisfies Result<never, CleanupFailure>;
-const bounds: Bounds = { source: 100, policy: 100, load: 100, activation: 100, invocation: 100, replacement: 200, cleanup: 300 };
+const bounds: Bounds = { policy: 100, load: 100, activation: 100, invocation: 100, replacement: 200, cleanup: 300 };
 const candidate = (revision: string, value: number) => plan([{ id: "base", entries: [extension()], value }], revision);
 
 function failOnceAt(duration: number) {
@@ -35,13 +35,12 @@ test("replacement registration failure withdraws the incumbent and permits expli
     { clock: scheduler.clock, bounds },
   );
   const { runtime } = h;
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(candidate("r1", 1))).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   expect(await runtime.invoke(capability, null, request())).toMatchObject({ success: true, data: { values: { minimum: 1 } } });
 
-  h.setPlan(candidate("r2", 2));
   // The plan is accepted, but r2 was never applied to the incumbent instance.
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(candidate("r2", 2))).toEqual(ok);
   expect(scheduler.attempts()).toBe(1);
   expect(replacements).toBe(0);
   expect(h.counts().cleanups).toBe(1);
@@ -49,8 +48,7 @@ test("replacement registration failure withdraws the incumbent and permits expli
   expect(h.diagnostics).toContainEqual({ level: "warn", code: "activation-failed" });
   expect((await runtime.invoke(capability, null, request())).success).toBe(false);
 
-  h.setPlan(candidate("r3", 3));
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(candidate("r3", 3))).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   expect(await runtime.invoke(capability, null, request())).toMatchObject({ success: true, data: { values: { minimum: 3 } } });
   expect(runtime.snapshots()[0]).toMatchObject({ state: "ready", generation: { appliedRevision: "r3" } });
@@ -82,7 +80,7 @@ for (const method of retirements) {
       { clock: scheduler.clock, bounds },
     );
     const { runtime } = h;
-    expect(await runtime.refresh()).toEqual(ok);
+    expect(await runtime.apply(plan())).toEqual(ok);
     expect(await runtime.demand(capability, signal())).toEqual(ok);
     expect(await runtime[method]()).toEqual(failed);
     expect(scheduler.attempts()).toBe(3);

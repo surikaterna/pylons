@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AdmissionDecision, InvocationContext, Provider } from "@pylons/contracts";
 import { capability, deferred, harness, plan, signal, TestClock } from "./fixtures.js";
-import { invocationHarness, start, TrackedSignal } from "./invocation-cancellation-fixtures.js";
+import { invocationHarness, TrackedSignal } from "./invocation-cancellation-fixtures.js";
 
 test("dispatch forwards only linked cancellation and an optional opaque handle in a fresh shallow frozen envelope", async () => {
   const calls: InvocationContext[] = [];
@@ -13,7 +13,8 @@ test("dispatch forwards only linked cancellation and an optional opaque handle i
       return { success: true, data: ++effects };
     },
   });
-  await start(fixture);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+  expect((await fixture.runtime.startup()).success).toBe(true);
   const cancellation = new TrackedSignal();
   const hostContext = { traceId: "test" };
   const request = {
@@ -54,7 +55,7 @@ test.each<"cancel" | "timeout">(["cancel", "timeout"])("%s during held artifact 
       return decision.promise;
     },
   });
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan())).success).toBe(true);
   expect((await fixture.runtime.demand(capability, signal())).success).toBe(true);
   hold = true;
   const pending = fixture.runtime.invoke(capability, null, { cancellation: caller });
@@ -106,7 +107,7 @@ test.each(["ready", "invalidated"])("dispatch keeps the entry capability through
       })),
     },
   );
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan())).success).toBe(true);
   expect((await fixture.runtime.demand(capability, signal())).success).toBe(true);
   hold = true;
   const pending = fixture.runtime.invoke(target, null, { cancellation: signal() });
@@ -153,7 +154,7 @@ test.each(["unchanged", "switched", "ambiguous", "shared-provider"])("dispatch b
       })),
     },
   );
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan())).success).toBe(true);
   expect((await fixture.runtime.demand(capability, signal())).success).toBe(true);
   hold = true;
   const pending = fixture.runtime.invoke(target, null, { cancellation: signal() });
@@ -179,7 +180,7 @@ test.each(["unchanged", "switched", "ambiguous"])("dispatch rechecks the origina
     },
   };
   const fixture = harness(plan([]), {}, { hostCapabilities: ready.map((_, i) => ({ capability, provider, isReady: () => ready[i] === true })) });
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
   const pending = fixture.runtime.invoke(capability, null, { cancellation: signal() });
   await entered.promise;
   ready[0] = state !== "switched";
@@ -214,7 +215,7 @@ test("dispatch does not enter a switched port after the watchdog's scheduling ca
       hostCapabilities: [0, 1].map((i) => ({ capability, provider, isReady: () => i === selected })),
     },
   );
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
   arm = true;
   expect(await fixture.runtime.invoke(capability, null, { cancellation: signal() })).toEqual(unavailable);
   expect(calls).toBe(0);
@@ -250,7 +251,7 @@ test("security readiness lost while arming the watchdog prevents dispatch", asyn
       securityStartupCapabilities: [security],
     },
   );
-  expect((await fixture.runtime.refresh()).success).toBe(true);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
   // The target uses a host provider; no artifact admission timer runs for this call.
   arm = true;
   expect(await fixture.runtime.invoke(capability, null, { cancellation: signal() })).toEqual({ success: false, error: { code: "unavailable" } });

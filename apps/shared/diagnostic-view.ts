@@ -42,23 +42,19 @@ export function diagnosticView(host: DemoHost) {
     host: report.host,
     closing: report.closing,
     security: report.security,
-    plugins: tenants.flatMap((scope) =>
-      host
-        .scoped(scope)
-        .snapshots()
-        .map((snapshot) => ({
-          scope,
-          snapshot: safeSnapshot(snapshot),
-          capabilities: host
-            .scoped(scope)
-            .metadata()
-            .find(
-              (entry) =>
-                entry.pluginId === snapshot.generation.definition.pluginId && entry.definitionVersion === snapshot.generation.definition.definitionVersion,
-            )
-            ?.contributions.flatMap((entry) => (entry.provider ? [`${safeId(entry.provider.capabilityId)}@${safeId(entry.provider.contractVersion)}`] : [])),
-        })),
-    ),
+    plugins: tenants.flatMap((scope) => {
+      const { snapshots, metadata } = host.describe(scope);
+      return snapshots.map((snapshot) => ({
+        scope,
+        snapshot: safeSnapshot(snapshot),
+        capabilities: metadata
+          .find(
+            (entry) =>
+              entry.pluginId === snapshot.generation.definition.pluginId && entry.definitionVersion === snapshot.generation.definition.definitionVersion,
+          )
+          ?.contributions.flatMap((entry) => (entry.provider ? [`${safeId(entry.provider.capabilityId)}@${safeId(entry.provider.contractVersion)}`] : [])),
+      }));
+    }),
     events: report.events.map((entry) => ({ at: entry.at, scope: entry.scope, event: safeEvent(entry.event) })),
     sources: report.sourceOutcomes.map((entry) => ({ ...entry, guidance: sourceGuidance(entry.code) })),
   };

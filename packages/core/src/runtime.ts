@@ -1,16 +1,10 @@
 import type { Cancellation, Capability, InvocationContext, JsonValue } from "@pylons/contracts";
-import { Coordinator } from "./coordinator.js";
+import { ApplyController } from "./apply.js";
+import { Coordinator, type Fence } from "./coordinator.js";
 import { Generation } from "./generation.js";
 import { guardedInvoke } from "./invocation.js";
 import { createObservation } from "./observation.js";
-import { RefreshController } from "./refresh.js";
-import type { HostCapability, Runtime, RuntimeOptions, RuntimeServices } from "./types.js";
-
-interface Refresh {
-  refresh: Runtime["refresh"];
-  fence(): () => void;
-  close(): void;
-}
+import type { HostCapability, Runtime, RuntimeLifecycle, RuntimeOptions, RuntimeServices } from "./types.js";
 
 export class RuntimeConfigurationError extends Error {
   override readonly name = "RuntimeConfigurationError";
@@ -36,26 +30,19 @@ export function validateServices(options: RuntimeServices): void {
 
 export function createRuntime(input: RuntimeOptions): Runtime {
   validateServices(input);
-  if (!input.source || !input.policy || ![input.bounds.source, input.bounds.invocation].every((value) => Number.isFinite(value) && value > 0))
-    throw new RuntimeConfigurationError();
-  return assembleRuntime(input, (...args) => new RefreshController(...args), input.bounds.invocation);
+  if (!input.policy || !Number.isFinite(input.bounds.invocation) || input.bounds.invocation <= 0) throw new RuntimeConfigurationError();
+  const { lifecycle, options, coordinator, observation } = assembleRuntime(input, () => controller.fence(), input.bounds.invocation);
+  const controller: ApplyController = new ApplyController(options, coordinator, observation);
+  return { ...lifecycle, apply: (plan) => controller.apply(plan) };
 }
 
-export function assembleRuntime<T extends RuntimeServices>(
-  input: T,
-  createRefresh: (options: T, coordinator: Coordinator, observation: ReturnType<typeof createObservation>, revoke: Runtime["revoke"]) => Refresh,
-  providerTimeout?: number,
-  deferCleanup = false,
-): Runtime {
+export function assembleRuntime<T extends RuntimeServices>(input: T, fence: Fence, providerTimeout?: number, deferCleanup = false) {
   const options = snapshotOptions(input);
   const observation = createObservation(options);
   const coordinator = new Coordinator(options, observation);
-  const revoke: Runtime["revoke"] = () => coordinator.revoke(() => refresh.fence(), deferCleanup);
-  const refresh = createRefresh(options, coordinator, observation, revoke);
-  return {
+  const lifecycle: RuntimeLifecycle = {
     onState: observation.event,
-    refresh: () => refresh.refresh(),
-    revoke,
+    revoke: () => coordinator.revoke(fence, deferCleanup),
     metadata: () => metadata(coordinator, options),
     startup: async () => {
       const admission = coordinator.admission;
@@ -66,25 +53,21 @@ export function assembleRuntime<T extends RuntimeServices>(
     demand: (capability, cancellation) => demand(coordinator, capability, cancellation),
     invoke: (capability, input, context) => invoke(coordinator, options, capability, input, context, providerTimeout),
     snapshots: () => coordinator.snapshots(),
-    shutdown: ownShutdown(coordinator, refresh, observation, deferCleanup),
+    shutdown: ownShutdown(coordinator, fence, observation, deferCleanup),
   };
+  return { lifecycle, options, coordinator, observation };
 }
 
 function ownShutdown(
   coordinator: Coordinator,
-  refresh: Refresh,
+  fence: Fence,
   observation: ReturnType<typeof createObservation>,
   deferCleanup: boolean,
-): Runtime["shutdown"] {
-  let closing: ReturnType<Runtime["shutdown"]> | undefined;
+): RuntimeLifecycle["shutdown"] {
   return () => {
-    if (closing) return closing;
-    const cleanup = coordinator.shutdown(() => refresh.fence(), deferCleanup);
-    if (!closing) {
-      closing = cleanup;
-      refresh.close();
-      void cleanup.then(() => observation.dispose());
-    }
+    const alreadyClosed = coordinator.closed;
+    const cleanup = coordinator.shutdown(fence, deferCleanup);
+    if (!alreadyClosed) void cleanup.then(() => observation.dispose());
     return cleanup;
   };
 }
@@ -128,7 +111,7 @@ function metadata(coordinator: Coordinator, options: RuntimeServices) {
     }));
 }
 
-async function demand(coordinator: Coordinator, capability: Capability, cancellation: Cancellation): ReturnType<Runtime["demand"]> {
+async function demand(coordinator: Coordinator, capability: Capability, cancellation: Cancellation): ReturnType<RuntimeLifecycle["demand"]> {
   if (coordinator.closed) return { success: false, error: { code: "closed" } };
   if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
   const admission = coordinator.admission;
@@ -147,7 +130,7 @@ async function invoke(
   input: JsonValue,
   context: InvocationContext,
   providerTimeout: number | undefined,
-): ReturnType<Runtime["invoke"]> {
+): ReturnType<RuntimeLifecycle["invoke"]> {
   const capability: Capability = { capabilityId, contractVersion };
   const admission = coordinator.admission;
   const target = context.cancellation.cancelled ? undefined : coordinator.target(capability);
