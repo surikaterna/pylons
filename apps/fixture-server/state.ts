@@ -1,0 +1,57 @@
+import type { Host, JsonValue, ResolvedPlan } from "@pylons/contracts";
+import { parseResolvedPlan } from "@pylons/contracts";
+import { type Artifact, artifactFor, binding, definition } from "../shared/definitions.js";
+import { type Plugin, plugins, type Tenant } from "../shared/domain.js";
+
+export interface ScopeState {
+  revision: string;
+  metadataUntil: number;
+  enabled: boolean;
+  authorized: boolean;
+  outage: boolean;
+  version: string;
+  values: Record<Plugin, Record<string, JsonValue>>;
+}
+export function state(metadataUntil: number): ScopeState {
+  return {
+    revision: "r1",
+    metadataUntil,
+    enabled: true,
+    authorized: true,
+    outage: false,
+    version: "1",
+    values: { "basic-validation": { minLength: 3, secret: "SECRET_CONFIG_SENTINEL" }, "reference-required": { secret: "SECRET_CONFIG_SENTINEL" } },
+  };
+}
+export function resolvedPlan(host: Host, tenant: Tenant, origin: string, artifacts: readonly Artifact[], current: ScopeState): ResolvedPlan {
+  const selected = tenant === "a" ? plugins.slice(0, 1) : plugins;
+  const definitions = selected.map((plugin) => definition(plugin, current.version));
+  const installations = selected.map((plugin) => ({
+    definition: definition(plugin, current.version).identity,
+    enabled: current.enabled,
+    selectedExtensions: ["provider"],
+    operatorBindings: [binding(artifactFor(artifacts, plugin, host), origin, current.version)],
+  }));
+  const value = {
+    schemaVersion: 3,
+    inventory: {
+      schemaVersion: 3,
+      revision: current.revision,
+      installations: installations.map((entry) => ({
+        ...entry,
+        definition: { pluginId: entry.definition.pluginId, definitionVersion: entry.definition.definitionVersion },
+      })),
+    },
+    definitions,
+    configs: selected.map((plugin) => ({
+      schemaVersion: 2,
+      revision: current.revision,
+      definition: { pluginId: plugin, definitionVersion: current.version },
+      values: { ...current.values[plugin], origin, tenant },
+    })),
+    provenance: { sourceId: "loopback-fixture", authorizationId: `demo-${tenant}`, revision: current.revision },
+  };
+  const parsed = parseResolvedPlan(value);
+  if (!parsed.success) throw new Error("demo-plan-invalid");
+  return parsed.data;
+}

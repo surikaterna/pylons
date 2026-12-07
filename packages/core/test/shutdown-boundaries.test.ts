@@ -1,0 +1,86 @@
+import { expect, test } from "bun:test";
+import type { AdmissionDecision, Result } from "@pylons/contracts";
+import { capability, deferred, flush, harness, plan, request, signal } from "./fixtures.js";
+
+test("shutdown during held selection policy releases timers and prevents late publication", async () => {
+  const policyStarted = deferred<undefined>();
+  const policyResult = deferred<AdmissionDecision>();
+  const policy = harness(undefined, {
+    async policy() {
+      policyStarted.resolve(undefined);
+      return policyResult.promise;
+    },
+  });
+  const applying = policy.runtime.apply(plan());
+  await policyStarted.promise;
+  await policy.runtime.shutdown();
+  expect(policy.clock.pending).toBe(0);
+  policyResult.resolve({ kind: "allow" });
+  expect(await applying).toEqual({ success: false, error: { code: "closed" } });
+  await flush();
+  expect(policy.runtime.snapshots()).toHaveLength(0);
+});
+
+test("shutdown during artifact admission does not reach provider or retain timers", async () => {
+  const decision = deferred<AdmissionDecision>();
+  const started = deferred<undefined>();
+  let hold = false;
+  const h = harness(undefined, {
+    async policy() {
+      if (!hold) return { kind: "allow" };
+      started.resolve(undefined);
+      return decision.promise;
+    },
+  });
+  await h.runtime.apply(plan());
+  await h.runtime.demand(capability, signal());
+  hold = true;
+  const invoke = h.runtime.invoke(capability, null, request());
+  await started.promise;
+  await h.runtime.shutdown();
+  expect(h.clock.pending).toBe(0);
+  decision.resolve({ kind: "allow" });
+  expect((await invoke).success).toBe(false);
+  expect(h.counts().calls).toBe(0);
+});
+
+test("shutdown during provider invocation cancels request-local context and rejects late result", async () => {
+  const response = deferred<Result<null, { readonly code: "provider-failed" }>>();
+  const started = deferred<undefined>();
+  let cancelled = false;
+  const h = harness(undefined, {
+    async activate(context) {
+      context.providers.register(capability, {
+        async invoke(_input, invocation) {
+          const subscription = invocation.cancellation.onCancel(() => {
+            cancelled = true;
+          });
+          started.resolve(undefined);
+          try {
+            return await response.promise;
+          } finally {
+            subscription.dispose();
+          }
+        },
+      });
+      return {
+        success: true,
+        data: {
+          async cleanup() {
+            return { success: true, data: undefined };
+          },
+        },
+      };
+    },
+  });
+  await h.runtime.apply(plan());
+  await h.runtime.demand(capability, signal());
+  const invoke = h.runtime.invoke(capability, null, request());
+  await started.promise;
+  await h.runtime.shutdown();
+  expect(cancelled).toBe(true);
+  expect(h.clock.pending).toBe(0);
+  response.resolve({ success: true, data: null });
+  expect((await invoke).success).toBe(false);
+  await flush();
+});
