@@ -1,30 +1,23 @@
-import type { Cancellation, Capability, Provider, RuntimeSnapshot } from "@pylons/contracts";
+import type { Cancellation, Capability, RuntimeSnapshot } from "@pylons/contracts";
 import { CancellationSource } from "./cancellation.js";
 import type { Candidate } from "./candidate.js";
-import { capabilityKey } from "./compatibility.js";
 import { Generation, type GenerationOwner } from "./generation.js";
 import type { Observation } from "./observation.js";
+import { type DispatchTarget, Readiness } from "./readiness.js";
 import { type PreparedPlan, replaceConfiguration, sameExecutable, sameValues } from "./reconciliation.js";
 import type { Selection } from "./selection.js";
-import type { SelectedPlan } from "./selectionplan.js";
-import { capabilitySelections } from "./selectionplan.js";
-import type { HostCapability, RuntimeLifecycle, RuntimeServices } from "./types.js";
+import { capabilitySelections, type Memberships } from "./selectionplan.js";
+import type { RuntimeLifecycle, RuntimeServices } from "./types.js";
 
 type Cleanup = ReturnType<RuntimeLifecycle["shutdown"]>;
 export type Fence = () => () => void;
-interface DispatchTarget {
-  readonly owner: HostCapability | Generation;
-  readonly provider: Provider;
-}
 
 export class Coordinator implements GenerationOwner {
   readonly lifetime = new CancellationSource();
   readonly generations = new Map<string, Generation>();
   #counter = 0;
   #plan: Candidate | undefined;
-  #graph: SelectedPlan = { dependencies: new Map(), cycles: new Set(), blocked: new Set(), optionalMissing: new Set() };
-  #selections: readonly Selection[] = [];
-  #selectedById = new Map<string, Selection>();
+  #membership: Memberships = new Map();
   #revocation: Cleanup | undefined;
   #closing: Cleanup | undefined;
   #admissionCancellation = new CancellationSource();
@@ -61,10 +54,8 @@ export class Coordinator implements GenerationOwner {
     return admission === this.#admissionCancellation && this.#admitting();
   }
 
-  readinessCurrent(sampled: ReadonlySet<Generation>): boolean {
-    // Validate the exact plugin generations without calling host readiness a second time.
-    for (const generation of sampled) if (!generation.locallyReady()) return false;
-    return true;
+  readiness(admission = this.admission): Readiness {
+    return new Readiness(this.#membership, this.generations, this.options.hostCapabilities, () => this.admissionCurrent(admission));
   }
 
   #admitting(): boolean {
@@ -84,9 +75,8 @@ export class Coordinator implements GenerationOwner {
     const generation = new Generation(selection, String(++this.#counter), this.options, this.#observation, this.#plan.evaluate, this);
     expected?.commitRetirement();
     this.generations.set(selection.id, generation);
-    if (this.#graph.cycles.has(selection.id)) generation.setState("blocked", "dependency-cycle");
-    else if (this.#graph.blocked.has(selection.id)) generation.setState("blocked", "dependency-missing");
-    else generation.setState(selection.state);
+    const block = this.#membership.get(selection.id)?.block;
+    generation.setState(block ? "blocked" : selection.state, block);
   }
 
   trackRetirement(cleanup: Promise<boolean>): void {
@@ -116,80 +106,46 @@ export class Coordinator implements GenerationOwner {
     if (this.#plan === plan) this.#newGeneration(generation.selection, generation);
   }
 
-  requiredReady(generation: Generation, sampled?: Set<Generation>): boolean {
-    if (!this.#admitting()) return false;
-    if (this.#graph.blocked.has(generation.selection.id) || this.#graph.cycles.has(generation.selection.id)) return false;
-    const dependencies = this.#graph.dependencies.get(generation.selection.id) ?? [];
-    if (!dependencies.every((id) => this.generations.get(id)?.ready(sampled))) return false;
-    const required = [...generation.selection.definition.dependencies, ...(generation.selection.extension?.dependencies ?? [])].filter(
-      (edge) => edge.required && edge.kind === "capability",
-    );
-    return required.every((edge) => edge.kind === "capability" && this.target(edge.capability, undefined, sampled));
+  requiredReady(generation: Generation): boolean {
+    const readiness = this.readiness();
+    return readiness.required(generation) && readiness.valid();
   }
 
   async dependencies(generation: Generation, cancellation: Cancellation): Promise<boolean> {
-    for (const id of this.#graph.dependencies.get(generation.selection.id) ?? []) {
+    for (const id of this.#membership.get(generation.selection.id)?.required ?? []) {
       const dependency = this.generations.get(id);
       if (!dependency || !(await dependency.demand(cancellation)).success || !(await dependency.allowed()) || !dependency.ready()) return false;
     }
     return this.requiredReady(generation);
   }
 
-  #readyHost(capability: Capability, admission: Cancellation): HostCapability | false | undefined {
-    if (!this.admissionCurrent(admission)) return false;
-    let host: HostCapability | undefined;
-    const key = capabilityKey(capability);
-    for (const entry of this.options.hostCapabilities) {
-      if (capabilityKey(entry.capability) !== key) continue;
-      const ready = entry.isReady();
-      if (!this.admissionCurrent(admission)) return false;
-      if (!ready) continue;
-      if (host) return false;
-      host = entry;
-    }
-    return host;
-  }
-
   resolve(capability: Capability): Generation | undefined {
     if (!this.#admitting()) return undefined;
-    const admission = this.admission;
-    const matches = capabilitySelections(capability, this.#selections);
-    if (matches.length !== 1 || this.#readyHost(capability, admission) !== undefined || !this.admissionCurrent(admission)) return undefined;
+    const matches = capabilitySelections(capability, this.#membership);
+    if (matches.length !== 1 || this.readiness().host(capability) !== undefined) return undefined;
     const selected = matches[0];
-    return selected ? this.generations.get(selected.id) : undefined;
+    return selected !== undefined ? this.generations.get(selected) : undefined;
   }
 
-  target(capability: Capability, expected?: DispatchTarget, sampled?: Set<Generation>): DispatchTarget | undefined {
-    const admission = this.admission;
-    if (!this.admissionCurrent(admission)) return undefined;
-    const [selected, extra] = capabilitySelections(capability, this.#selections);
-    if (extra) return undefined;
-    const generation = selected && this.generations.get(selected.id);
-    if (selected && (!generation || (expected && expected.owner !== generation))) return undefined;
-    const plugin = generation?.provider(capability, sampled);
-    if (generation && !plugin) return undefined;
-    const host = this.#readyHost(capability, admission);
-    if (host === false || (host && generation)) return undefined;
-    const owner = generation ?? host;
-    const provider = generation ? generation.providers.get(capability) : host?.provider;
-    if (!owner || !provider || !this.admissionCurrent(admission)) return undefined;
-    if (generation && (!this.current(generation) || generation.closed || plugin !== provider)) return undefined;
-    if (!expected) return { owner, provider };
-    return expected.owner === owner && expected.provider === provider ? expected : undefined;
+  securityReady(readiness: Readiness): boolean {
+    return this.options.securityStartupCapabilities.every((capability) => readiness.target(capability));
   }
 
-  securityReady(sampled?: Set<Generation>): boolean {
-    return this.#admitting() && this.options.securityStartupCapabilities.every((capability) => this.target(capability, undefined, sampled));
+  #admissionRoots(target: DispatchTarget, admission: Cancellation): Generation[] | undefined {
+    const readiness = this.readiness(admission);
+    const pending = target.owner instanceof Generation ? [target.owner] : [];
+    for (const capability of this.options.securityStartupCapabilities) {
+      const security = readiness.target(capability);
+      if (!security) return undefined;
+      if (security.owner instanceof Generation) pending.push(security.owner);
+    }
+    return readiness.valid() ? pending : undefined;
   }
 
   async admit(target: DispatchTarget, cancellation: Cancellation): Promise<boolean> {
     const admission = this.admission;
-    const pending = [target.owner instanceof Generation ? target.owner : undefined];
-    for (const capability of this.options.securityStartupCapabilities) {
-      const security = this.target(capability);
-      if (!security || !this.admissionCurrent(admission)) return false;
-      if (security.owner instanceof Generation) pending.push(security.owner);
-    }
+    const pending = this.#admissionRoots(target, admission);
+    if (!pending) return false;
     const seen = new Set<Generation>();
     while (pending.length > 0) {
       const generation = pending.pop();
@@ -197,12 +153,15 @@ export class Coordinator implements GenerationOwner {
       seen.add(generation);
       if (!(await generation.allowed(undefined, cancellation)) || cancellation.cancelled || !this.admissionCurrent(admission) || !generation.ready())
         return false;
-      pending.push(...(this.#graph.dependencies.get(generation.selection.id) ?? []).map((id) => this.generations.get(id)));
+      for (const id of this.#membership.get(generation.selection.id)?.required ?? []) {
+        const dependency = this.generations.get(id);
+        if (dependency) pending.push(dependency);
+      }
     }
     return this.admissionCurrent(admission);
   }
 
-  async apply({ plan, selections, graph }: PreparedPlan, candidateCurrent: () => boolean): Promise<boolean> {
+  async apply({ plan, membership }: PreparedPlan, candidateCurrent: () => boolean): Promise<boolean> {
     if (this.closed || this.#transitionView || !candidateCurrent()) return false;
     const priorAdmission = this.#admissionCancellation;
     const priorView = this.snapshots();
@@ -215,16 +174,15 @@ export class Coordinator implements GenerationOwner {
     this.#revocation = undefined;
     const publish = this.#observation.batch();
     this.#plan = plan;
-    this.#selections = selections;
-    this.#selectedById = new Map(selections.map((selection) => [selection.id, selection]));
-    this.#graph = graph;
+    this.#membership = membership;
     priorAdmission.cancel();
     await this.#retireSelections(plan.data.inventory.revision, current);
-    for (const selection of selections) {
+    for (const { selection } of membership.values()) {
       if (!current()) return false;
       await this.#applySelection(selection, current);
     }
-    for (const id of graph.optionalMissing) {
+    for (const [id, entry] of membership) {
+      if (!entry.optionalMissing) continue;
       if (!current()) return false;
       if (this.generations.has(id)) this.#observation.diagnose("unsupported-kind");
     }
@@ -238,14 +196,15 @@ export class Coordinator implements GenerationOwner {
     const cleanup: Promise<boolean>[] = [];
     for (const [id, generation] of this.generations) {
       if (!current()) break;
-      const candidate = this.#selectedById.get(id);
-      if (!candidate) {
+      const membership = this.#membership.get(id);
+      if (!membership) {
         cleanup.push(this.#removeSelection(generation));
         continue;
       }
-      if (!candidate.eligible || this.#graph.blocked.has(id) || this.#graph.cycles.has(id)) {
+      const { selection } = membership;
+      if (!selection.eligible || membership.block) {
         generation.desiredRevision = revision;
-        cleanup.push(generation.close(candidate.eligible ? "blocked" : candidate.state));
+        cleanup.push(generation.close(selection.eligible ? "blocked" : selection.state));
       } else if (!generation.instance && generation.flight?.pending) {
         cleanup.push(generation.close());
       }
@@ -257,7 +216,7 @@ export class Coordinator implements GenerationOwner {
     if (this.#plan) generation.desiredRevision = this.#plan.data.inventory.revision;
     return generation.close("stopped", deferCleanup).then((success) => {
       const id = generation.selection.id;
-      if (this.owned(generation) && !this.#selectedById.has(id)) {
+      if (this.owned(generation) && !this.#membership.has(id)) {
         // Keep ownership through cleanup, then preserve the terminal record independently of the lookup.
         generation.commitRetirement();
         this.generations.delete(id);
@@ -313,9 +272,8 @@ export class Coordinator implements GenerationOwner {
       const results = await Promise.all(startups.map((generation) => generation.demand(signal, true)));
       if (!results.every((result) => result.success) || !this.admissionCurrent(admission)) return blocked;
       // Earlier branches may be withdrawn while siblings settle or host readiness is sampled.
-      const sampled = new Set<Generation>();
-      const ready = startups.every((generation) => generation.ready(sampled)) && this.securityReady(sampled);
-      if (!ready || !this.admissionCurrent(admission) || !this.readinessCurrent(sampled)) return blocked;
+      const readiness = this.readiness(admission);
+      if (!startups.every((generation) => readiness.generation(generation)) || !this.securityReady(readiness) || !readiness.valid()) return blocked;
       return { success: true, data: undefined };
     } finally {
       signal.dispose();
@@ -328,7 +286,7 @@ export class Coordinator implements GenerationOwner {
     const admission = this.admission;
     const snapshots = Object.freeze(
       [...this.generations.values()]
-        .filter((generation) => this.#selectedById.has(generation.selection.id))
+        .filter((generation) => this.#membership.has(generation.selection.id))
         .map((generation) => {
           const snapshot = generation.snapshot();
           if (terminal) return snapshot.state === terminal ? snapshot : Object.freeze({ ...snapshot, state: terminal });
@@ -342,7 +300,7 @@ export class Coordinator implements GenerationOwner {
 
   #snapshotReady(generation: Generation): boolean {
     try {
-      return generation.ready() && this.#admitting();
+      return generation.ready();
     } catch {
       // If the host cannot report dependency readiness, do not advertise a ready provider.
       return false;
@@ -383,7 +341,7 @@ export class Coordinator implements GenerationOwner {
     this.#observation.flushTerminal();
     for (const [id, generation] of this.generations) {
       if (!terminal && this.closed) break;
-      if (!this.#selectedById.has(id)) void this.#removeSelection(generation, deferCleanup);
+      if (!this.#membership.has(id)) void this.#removeSelection(generation, deferCleanup);
       else void generation.close(terminal ? "stopped" : "denied", deferCleanup);
     }
     void this.#drainRetirements().then(finish);

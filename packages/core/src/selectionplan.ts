@@ -1,65 +1,76 @@
 import type { Cancellation, Capability, Dependency } from "@pylons/contracts";
 import { capabilityKey, definitionKey } from "./compatibility.js";
-import { analyzeDependencies } from "./dependencyplan.js";
+import { analyzeDependencies, type DependencyBlock } from "./dependencyplan.js";
 import type { Selection } from "./selection.js";
 import type { HostCapability } from "./types.js";
 
-export interface SelectedPlan {
-  readonly dependencies: ReadonlyMap<string, readonly string[]>;
-  readonly cycles: ReadonlySet<string>;
-  readonly blocked: ReadonlySet<string>;
-  readonly optionalMissing: ReadonlySet<string>;
+export interface Membership {
+  readonly selection: Selection;
+  readonly required: readonly string[];
+  readonly block?: DependencyBlock;
+  readonly optionalMissing: boolean;
 }
 
-export function capabilitySelections(capability: Capability, selections: readonly Selection[]): readonly Selection[] {
-  return selections.filter(
-    (selection) => selection.eligible && selection.extension?.provides.some((value) => capabilityKey(value) === capabilityKey(capability)),
-  );
+export type Memberships = ReadonlyMap<string, Membership>;
+
+export function capabilitySelections(capability: Capability, membership: Memberships): readonly string[] {
+  const matches: string[] = [];
+  for (const [id, { selection }] of membership) {
+    if (selection.eligible && selection.extension?.provides.some((value) => capabilityKey(value) === capabilityKey(capability))) matches.push(id);
+  }
+  return matches;
 }
 
 function targets(
   dependency: Dependency,
-  selections: readonly Selection[],
+  membership: Memberships,
   hosts: readonly HostCapability[],
   cancellation?: Cancellation,
 ): readonly string[] | undefined {
   if (dependency.kind === "plugin") {
-    const matches = selections.filter((selection) => definitionKey(selection.definition.identity) === definitionKey(dependency.definition));
-    return matches.length > 0 && matches.every((selection) => selection.eligible) ? matches.map((selection) => selection.id) : undefined;
+    const matches: string[] = [];
+    for (const [id, { selection }] of membership) {
+      if (definitionKey(selection.definition.identity) !== definitionKey(dependency.definition)) continue;
+      if (!selection.eligible) return undefined;
+      matches.push(id);
+    }
+    return matches.length ? matches : undefined;
   }
   const external = hosts.filter(
     (entry) => !cancellation?.cancelled && capabilityKey(entry.capability) === capabilityKey(dependency.capability) && entry.isReady(),
   );
-  const matches = capabilitySelections(dependency.capability, selections);
+  const matches = capabilitySelections(dependency.capability, membership);
   if (external.length + matches.length !== 1) return undefined;
-  return external.length === 1 ? [] : matches.map((selection) => selection.id);
+  return external.length === 1 ? [] : matches;
 }
 
-function edges(selection: Selection, selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation) {
+function prepareEdges(entry: PreparedEntry, membership: Memberships, hosts: readonly HostCapability[], cancellation?: Cancellation) {
+  const { selection } = entry;
+  if (!selection.eligible) return;
   const required = new Set<string>();
-  let missing = false;
-  let optionalMissing = false;
   for (const dependency of [...selection.definition.dependencies, ...(selection.extension?.dependencies ?? [])]) {
-    const resolved = targets(dependency, selections, hosts, cancellation);
+    const resolved = targets(dependency, membership, hosts, cancellation);
     if (!dependency.required) {
-      optionalMissing ||= resolved === undefined;
+      entry.optionalMissing ||= resolved === undefined;
       continue;
     }
-    if (!resolved) missing = true;
+    if (!resolved) entry.block = "dependency-missing";
     else for (const id of resolved) required.add(id);
   }
-  return { id: selection.id, required: [...required], missing, optionalMissing };
+  entry.required = [...required];
 }
 
-export function buildSelectedPlan(selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation): SelectedPlan {
-  const entries = selections.filter((selection) => selection.eligible).map((selection) => edges(selection, selections, hosts, cancellation));
-  const { cycles, blocked } = analyzeDependencies(entries);
-  const dependencies = new Map<string, readonly string[]>();
-  for (const { id, required } of entries) dependencies.set(id, required);
-  return {
-    dependencies,
-    cycles,
-    blocked,
-    optionalMissing: new Set(entries.filter((node) => node.optionalMissing).map((node) => node.id)),
-  };
+interface PreparedEntry extends Membership {
+  required: readonly string[];
+  block?: DependencyBlock;
+  optionalMissing: boolean;
+}
+
+export function prepareMembership(selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation): Memberships {
+  const membership = new Map<string, PreparedEntry>();
+  // Wire and local plans both require unique installations and definition extension IDs.
+  for (const selection of selections) membership.set(selection.id, { selection, required: [], optionalMissing: false });
+  for (const entry of membership.values()) prepareEdges(entry, membership, hosts, cancellation);
+  analyzeDependencies(membership);
+  return membership;
 }
