@@ -18,6 +18,7 @@ export const stateExplanation: Readonly<Record<RuntimeState, string>> = {
 };
 
 export interface LifecycleRow {
+  readonly generationId: string;
   readonly snapshot: RuntimeSnapshot;
   readonly capabilities: readonly string[] | undefined;
   readonly appliedRevision: string;
@@ -29,18 +30,27 @@ export class LifecycleLabels {
   private readonly labels = new Map<string, readonly string[]>();
 
   project(snapshots: readonly RuntimeSnapshot[], metadata: readonly MetadataEntry[]): readonly LifecycleRow[] {
+    const live = new Set(snapshots.map(({ generation: { definition } }) => this.key(definition.pluginId, definition.definitionVersion)));
+    for (const key of this.labels.keys()) if (!live.has(key)) this.labels.delete(key);
     for (const entry of metadata) {
+      const key = this.key(entry.pluginId, entry.definitionVersion);
+      if (!live.has(key)) continue;
       this.labels.set(
-        this.key(entry.pluginId, entry.definitionVersion),
+        key,
         entry.contributions.flatMap((item) => (item.provider ? [`${safeId(item.provider.capabilityId)}@${safeId(item.provider.contractVersion)}`] : [])),
       );
     }
     return snapshots.map((snapshot) => ({
+      generationId: snapshot.generation.generationId,
       snapshot: safeSnapshot(snapshot),
       capabilities: this.labels.get(this.key(snapshot.generation.definition.pluginId, snapshot.generation.definition.definitionVersion)),
       appliedRevision: snapshot.generation.appliedRevision === undefined ? "not applied" : safeId(snapshot.generation.appliedRevision),
       explanation: stateExplanation[snapshot.state],
     }));
+  }
+
+  clear(): void {
+    this.labels.clear();
   }
 
   private key(pluginId: string, version: string): string {
