@@ -37,11 +37,11 @@ export function safeEvent(event: LifecycleEvent): LifecycleEvent {
 }
 
 export function diagnosticView(host: DemoHost) {
-  const report = host.report();
+  const history = host.diagnosticHistory();
   return {
-    host: report.host,
-    closing: report.closing,
-    security: report.security,
+    host: host.host,
+    closing: history.closing,
+    security: history.security,
     plugins: tenants.flatMap((scope) => {
       const { snapshots, metadata } = host.describe(scope);
       return snapshots.map((snapshot) => ({
@@ -55,8 +55,8 @@ export function diagnosticView(host: DemoHost) {
           ?.contributions.flatMap((entry) => (entry.provider ? [`${safeId(entry.provider.capabilityId)}@${safeId(entry.provider.contractVersion)}`] : [])),
       }));
     }),
-    events: report.events.map((entry) => ({ at: entry.at, scope: entry.scope, event: safeEvent(entry.event) })),
-    sources: report.sourceOutcomes.map((entry) => ({ ...entry, guidance: sourceGuidance(entry.code) })),
+    events: history.events.map((entry) => ({ at: entry.at, scope: entry.scope, event: safeEvent(entry.event) })),
+    sources: history.sourceOutcomes.map((entry) => ({ ...entry, guidance: sourceGuidance(entry.code) })),
   };
 }
 

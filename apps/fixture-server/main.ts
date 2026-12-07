@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import type { Host } from "@pylons/contracts";
 import type { Artifact } from "../shared/definitions.js";
+import { DiagnosticHistory } from "../shared/diagnostic-history.js";
 import { tenant } from "../shared/domain.js";
 import { parseArtifacts } from "../shared/source.js";
 import { control } from "./control.js";
@@ -14,13 +15,12 @@ export interface HttpTrace {
   readonly sha256: string;
   readonly at: number;
 }
-export async function startFixture(port = 0, horizon = 10000) {
-  const output = resolve(import.meta.dir, "../../.demo-build");
+export async function startFixture(port = 0, horizon = 10000, output = resolve(import.meta.dir, "../../.demo-build")) {
   const artifacts = parseArtifacts(JSON.parse(await readFile(resolve(output, "artifacts.json"), "utf8")));
   const scopes = { a: state(Date.now() + horizon), b: state(Date.now() + horizon) };
   scopes.b.values["basic-validation"].minLength = 8;
-  const trace: HttpTrace[] = [];
-  const requests: string[] = [];
+  const trace = new DiagnosticHistory<HttpTrace>();
+  const requests = new DiagnosticHistory<string>();
   const held = new Map<string, { promise: Promise<void>; release: () => void }>();
   const faults = new Map<string, 401 | 503>();
   const server = Bun.serve({
@@ -37,8 +37,12 @@ export async function startFixture(port = 0, horizon = 10000) {
   return {
     origin: server.url.href,
     scopes,
-    trace,
-    requests,
+    get trace() {
+      return trace.snapshot().map((entry) => ({ ...entry }));
+    },
+    get requests() {
+      return requests.snapshot();
+    },
     artifacts,
     hold(key: string) {
       createHold(held, key);
@@ -58,7 +62,7 @@ export async function startFixture(port = 0, horizon = 10000) {
     },
   };
 }
-async function recordResponse(trace: HttpTrace[], path: string, response: Response): Promise<Response> {
+async function recordResponse(trace: DiagnosticHistory<HttpTrace>, path: string, response: Response): Promise<Response> {
   const bytes = await response.arrayBuffer();
   trace.push({
     path,
