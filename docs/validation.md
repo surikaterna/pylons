@@ -52,9 +52,19 @@ use `bun install --frozen-lockfile --offline --ignore-scripts` and confirm
 first. The qualification run binds its private disk-backed `/var/tmp` scratch
 over `/tmp/opencode` inside its own namespace. It has only isolated loopback,
 does not launch or connect to a live demo, and does not bootstrap the workspace
-or download dependencies. The existing packed gates still install tarballs and
-cached dependencies into disposable consumers; a missing prerequisite or cache
-entry fails the run. Several compiled gates require `/usr/bin/chromium`.
+or download dependencies. The packed gates install tarballs and cached
+dependencies into disposable consumers; a missing prerequisite or required cache entry
+fails the run. The packed editor creates a separate frozen lock for each
+consumer from SHA-256-addressed tarballs and the exact reachable workspace lock
+records (including registry integrity and platform-specific optional records).
+Only those pinned registry cache entries are copied into disposable install
+caches; cached local tarballs are not reused. For the packed editor,
+`BUN_INSTALL_CACHE_DIR` can select the staging source, but installs use only
+their own disposable caches. Both installs run offline in a
+private network namespace. Before Chromium starts, the harness checks the
+installed inventory and every packed member's SHA-256 against its tarball.
+An integrity failure stops the run before the browser matrix and pin check.
+Several compiled gates require `/usr/bin/chromium`.
 Qualification ignores any inherited `PYLONS_CHROMIUM` so the dev-human and
 dev-browser gates use the same path. Use `PYLONS_CHROMIUM` only when running
 those individual probes directly for focused diagnosis.
@@ -103,17 +113,20 @@ the second staged but unapproved, and both approved. It invokes both actions in
 both orders. It repeats the matrix with pinned Vite and es-module-lexer
 installed and the dev editor source present, but without running the dev launcher.
 Both configurations check the normal input closure and disabled dev routes.
+The ordinary editor bytes must also match across all states and both consumers.
 `bun run test:e2e` also ends with this proof. It requires system Chromium,
 `unshare`, `ip`, and Linux user/network namespace support (only the consumer's
 loopback is available during the browser run).
 
 Root E2E already includes the demo browser gates and bounded managed smoke.
-Its packed proof already includes the lifetime suite: warm use after an offline
+Its packed proof includes the lifetime suite: warm use after an offline
 refresh, cold artifact failure, verified replacement and explicit revocation.
-If the earlier fixed-pin assertion blocks execution of the lifetime suite, run
-`bun tests/quickstart/lifetime-packed.ts` in the same kind of isolated environment
-for diagnosis only. A passing lifetime trace is functional evidence, not a
-substitute for a passing fixed-pin matrix or a successful qualification run.
+A fingerprint mismatch does not stop the install/action matrix or the lifetime
+suite. The command reports behavior separately from fixed-pin qualification,
+lists actual served digests for every mismatched state, and exits nonzero if
+either result fails. `bun tests/quickstart/lifetime-packed.ts` runs only the
+lifetime suite for diagnosis; a passing trace is not a substitute for fixed-pin
+qualification.
 
 ### Separate size and pin qualification
 

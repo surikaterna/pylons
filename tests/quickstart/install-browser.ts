@@ -1,22 +1,20 @@
 import assert from "node:assert/strict";
 import { copyFile, mkdir } from "node:fs/promises";
 import { join } from "node:path";
-import { type Browser, chromium, type Page } from "playwright-core";
+import { type Browser, type Response as BrowserResponse, chromium, type Page } from "playwright-core";
 import { fields, rows } from "../../examples/host-plugin-quickstart/catalog-fields.js";
 import { serveEditor } from "../../examples/host-plugin-quickstart/serve.js";
 import { verifyBundle } from "./bundle-inputs.js";
+import type { State } from "./packed-pin.js";
 
-// Ordinary packed editor with server-issued catalog grants. See docs/size.md.
-const editorSha256 = "67edeccfd6170913baf89c45bbe51e35e9c7f58cd327ffe47feb8a1330f0e3d4";
 const slug = { label: "Generate URL slug", file: "slugify-title.js", global: "example_slugify_title", output: "hello-world" };
 const titleCase = { label: "Convert to title case", file: "title-case.js", global: "example_title_case", output: "Hello World" };
 const input = "hello WORLD";
 
-async function checkEditor(origin: string) {
-  const response = await fetch(new URL("editor.js", origin));
+async function scriptBytes(response: Response) {
   assert.equal(response.status, 200);
-  const bytes = await response.arrayBuffer();
-  assert.equal(new Bun.CryptoHasher("sha256").update(bytes).digest("hex"), editorSha256);
+  assert.equal(response.headers.get("content-type"), "text/javascript");
+  return response.bytes();
 }
 
 function globals(page: Page) {
@@ -78,26 +76,58 @@ async function exerciseOrder(page: Page, origin: string, order: readonly (typeof
     }
   }
   assert.deepEqual(errors, []);
-  console.log(JSON.stringify({ editorSha256, cold, deniedExecutionRequests: 0, order, requests, evaluated: await globals(page) }));
+  console.log(JSON.stringify({ cold, deniedExecutionRequests: 0, order, requests, evaluated: await globals(page) }));
 }
 
-async function compareInstall(browser: Browser, install: string, orders: readonly (readonly (typeof slug)[])[], unapproved?: typeof slug) {
+async function serveEvidence(origin: string, install: string, state: State, unapproved?: typeof slug) {
+  const editorUrl = new URL("editor.js", origin).href;
+  const editor = await scriptBytes(await fetch(editorUrl));
+  await Bun.write(`editor-evidence/${state}.js`, editor);
+  const scripts = new Map([[editorUrl, editor]]);
+  for (const { file } of [slug, titleCase]) {
+    const url = new URL(`artifacts/${file}`, origin).href;
+    const response = await fetch(url);
+    if (file === unapproved?.file) {
+      assert.equal(response.status, 404, `Unapproved artifact must not be served: ${file}`);
+      continue;
+    }
+    const bytes = await scriptBytes(response);
+    assert.deepEqual(bytes, await Bun.file(join(install, "artifacts", file)).bytes());
+    scripts.set(url, bytes);
+  }
+  return scripts;
+}
+
+async function checkOrder(browser: Browser, origin: string, order: readonly (typeof slug)[], scripts: ReadonlyMap<string, Uint8Array>) {
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const responses = new Map<string, BrowserResponse>();
+    page.on("response", (response) => responses.set(response.url(), response));
+    await exerciseOrder(page, origin, order);
+    for (const [url, bytes] of scripts) {
+      const response = responses.get(url);
+      assert.ok(response, `Expected Chromium response: ${url}`);
+      assert.equal(response.status(), 200);
+      assert.ok((await response.body()).equals(bytes), `Chromium received different bytes: ${url}`);
+    }
+  } finally {
+    await context.close();
+  }
+}
+
+async function compareInstall(browser: Browser, install: string, state: State, orders: readonly (readonly (typeof slug)[])[], unapproved?: typeof slug) {
   const { server, inputs } = await serveEditor(0, install);
   try {
     const origin = server.url.href;
-    await checkEditor(origin);
+    const scripts = await serveEvidence(origin, install, state, unapproved);
     console.log(JSON.stringify({ normalEditorInputs: await verifyBundle(inputs) }));
     for (const path of ["dev/editor.js", "dev/realm.js", "dev/realm", "dev/config", "@vite/client"]) {
       assert.equal((await fetch(new URL(path, origin))).status, 404, `Dev route should be disabled: ${path}`);
     }
-    if (unapproved) assert.equal((await fetch(new URL(`artifacts/${unapproved.file}`, origin))).status, 404);
     for (const order of orders) {
-      const context = await browser.newContext();
-      try {
-        await exerciseOrder(await context.newPage(), origin, order);
-      } finally {
-        await context.close();
-      }
+      await checkOrder(browser, origin, order, scripts);
+      console.log(JSON.stringify({ event: "order-pass", state, order: order.map(({ file }) => file), verifiedChromiumResponses: scripts.size }));
     }
   } finally {
     await server.stop(true);
@@ -111,15 +141,15 @@ const bothOrders = [
 
 async function slugFirst(browser: Browser, install: string, update: string) {
   console.log("Before: only slug installed");
-  await compareInstall(browser, install, [[slug]], titleCase);
+  await compareInstall(browser, install, "slug-initial", [[slug]], titleCase);
   await copyFile(join(update, "title-case.package.json"), join(install, "declarations/title-case.package.json"));
   await copyFile(join(update, "title-case.js"), join(install, "artifacts/title-case.js"));
   await copyFile(join(update, "installed.json"), join(install, "installed.json"));
   console.log("Staged: title case installed without approval");
-  await compareInstall(browser, install, [[slug]], titleCase);
+  await compareInstall(browser, install, "title-staged", [[slug]], titleCase);
   await copyFile(join(update, "operator.json"), join(install, "operator.json"));
   console.log("After: both releases approved");
-  await compareInstall(browser, install, bothOrders);
+  await compareInstall(browser, install, "slug-first-approved", bothOrders);
 }
 
 async function titleCaseFirst(browser: Browser, install: string, update: string, slugStage: string) {
@@ -140,15 +170,15 @@ async function titleCaseFirst(browser: Browser, install: string, update: string,
   await manifest(initial);
   await Bun.write(join(install, "operator.json"), JSON.stringify({ ...operator, approvals }));
   console.log("Before: only title case installed");
-  await compareInstall(browser, install, [[titleCase]], slug);
+  await compareInstall(browser, install, "title-initial", [[titleCase]], slug);
   await copyFile(join(slugStage, "artifacts", slug.file), join(install, "artifacts", slug.file));
   await copyFile(join(slugStage, "declarations/slugify-title.package.json"), join(install, "declarations/slugify-title.package.json"));
   await manifest([...initial, "slugify-title.package.json"]);
   console.log("Staged: slug installed without approval");
-  await compareInstall(browser, install, [[titleCase]], slug);
+  await compareInstall(browser, install, "slug-staged", [[titleCase]], slug);
   await copyFile(join(update, "operator.json"), join(install, "operator.json"));
   console.log("After: both releases approved in reverse install order");
-  await compareInstall(browser, install, bothOrders);
+  await compareInstall(browser, install, "title-first-approved", bothOrders);
 }
 
 const [install, update, reverse] = process.argv.slice(2);
