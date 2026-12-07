@@ -67,6 +67,19 @@ async function copyAuthor(scratch: string) {
   await symlink(join(example, "../../node_modules"), join(scratch, "node_modules"), "dir");
 }
 
+function interrupted(signal: AbortSignal, error: unknown) {
+  return signal.aborted && error === signal.reason;
+}
+
+async function dispose(close: () => Promise<void>, preserveFailure: boolean) {
+  try {
+    await close();
+  } catch (error) {
+    if (!preserveFailure) throw error;
+    console.error("Could not fully clean up the dev editor");
+  }
+}
+
 export async function launchEditor(start = startProducer, signal = new AbortController().signal) {
   if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
   let scratch: string | undefined;
@@ -97,31 +110,43 @@ export async function launchEditor(start = startProducer, signal = new AbortCont
     app.attach(producer.origin);
     return { url: server.url.href, scratch, producer, close };
   } catch (error) {
-    await close();
+    await dispose(close, !interrupted(signal, error));
     throw error;
   }
 }
 
+type StopReason = { kind: "operator" } | { kind: "producer"; code: number };
+
 async function runEditor() {
   const scope = new AbortController();
-  const stop = Promise.withResolvers<void>();
+  const stop = Promise.withResolvers<StopReason>();
   const request = () => {
+    stop.resolve({ kind: "operator" });
     scope.abort();
-    stop.resolve();
   };
   process.on("SIGINT", request);
   process.on("SIGTERM", request);
   let editor: Awaited<ReturnType<typeof launchEditor>> | undefined;
+  let failed = false;
   try {
     editor = await launchEditor(startProducer, scope.signal);
     scope.signal.throwIfAborted();
     console.log(`Title editor: ${editor.url}\nDevhost: ${editor.producer.origin}\nEdit: ${join(editor.scratch, "author/title-case/handler.ts")}`);
-    await Promise.race([editor.producer.exited, stop.promise]);
+    void editor.producer.exited.then((code) => stop.resolve({ kind: "producer", code }), stop.reject);
+    const reason = await stop.promise;
+    if (reason.kind === "producer") {
+      failed = true;
+      process.exitCode = 1;
+      console.error(`Devhost exited unexpectedly after startup (exit status ${reason.code})`);
+    }
   } catch (error) {
-    if (!scope.signal.aborted || error !== scope.signal.reason) throw error;
+    if (!interrupted(scope.signal, error)) {
+      failed = true;
+      throw error;
+    }
   } finally {
     try {
-      await editor?.close();
+      if (editor) await dispose(editor.close, failed);
     } finally {
       process.off("SIGINT", request);
       process.off("SIGTERM", request);
