@@ -65,6 +65,78 @@ async function logging(node: string, source: string, original: string) {
   });
 }
 
+function supersededCandidate(original: string, source: string, retiring: string, release: string) {
+  const path = JSON.stringify(source);
+  const temporary = JSON.stringify(`${source}.supersede`);
+  const edited = original.replace(
+    "const registration =",
+    `if (!existsSync(${JSON.stringify(release)})) {
+      writeFileSync(${temporary}, "export const unfinished = ;");
+      renameSync(${temporary}, ${path});
+      context.resources.own({ async cleanup() {
+        writeFileSync(${JSON.stringify(retiring)}, "retiring\\n");
+        while (!existsSync(${JSON.stringify(release)})) await new Promise(resolve => setTimeout(resolve, 5));
+        return { success: true, data: undefined };
+      } });
+    } else appendFileSync(${JSON.stringify(retiring)}, "restaged\\n");
+    const registration =`,
+  );
+  return `import { appendFileSync, existsSync, renameSync, writeFileSync } from "node:fs";\n${edited}`;
+}
+
+async function waitForMarker(path: string) {
+  const deadline = performance.now() + 6500;
+  while (!(await Bun.file(path).exists())) {
+    assert(performance.now() < deadline, "superseded candidate did not enter retirement");
+    await Bun.sleep(5);
+  }
+}
+
+async function restoredSave(node: string, source: string, original: string) {
+  const retiring = join(dirname(source), "superseded-retiring");
+  const release = join(dirname(source), "retirement-release");
+  const b = supersededCandidate(original, source, retiring, release);
+  await withIncumbent(node, source, original, async (host, notices) => {
+    const incumbent = host.snapshot().active;
+    assert(incumbent);
+    await save(source, b);
+    await waitForMarker(retiring);
+    assert.equal(await readFile(source, "utf8"), "export const unfinished = ;");
+    await save(source, b);
+    assert.deepEqual(host.snapshot(), { active: incumbent, count: 1, lastEvent: 1 });
+    assert.equal(notices.length, 1);
+    assert.equal(notices[0]?.kind, "activated");
+
+    // Delivery waits for the next independent scan, which starts after the held retirement.
+    const [result] = await bounded(Promise.all([host.event(2), writeFile(release, "")]));
+    assert.equal(result.epoch, 3, "the restored save must replace the incumbent, not the superseded epoch");
+    const activated = notices[1];
+    assert(activated?.kind === "activated");
+    assert.deepEqual(activated.retired, { epoch: incumbent.epoch, digest: incumbent.digest });
+    assert.equal(activated.epoch, result.epoch);
+    assert.equal(activated.digest, result.digest);
+    assert.equal(result.count, 2);
+    for (const id of [3, 4]) assert.equal((await bounded(host.event(id))).epoch, 3);
+    assert.equal(notices.length, 2);
+    assert.equal(await readFile(retiring, "utf8"), "retiring\nrestaged\n");
+    await host.close();
+    assert.equal(await host.exited, 0);
+    assert.throws(() => process.kill(host.child.pid, 0), { code: "ESRCH" });
+    await assert.rejects(readdir(dirname(incumbent.artifact)), { code: "ENOENT" });
+    console.log("restored save: epoch 2 retired without routing; epoch 3 activated once and served events 2–4");
+  });
+}
+
+async function unchangedCompileFailure(node: string, source: string, original: string) {
+  await withIncumbent(node, source, original, async (host, notices) => {
+    await save(source, "export const unfinished = ;");
+    for (const id of [2, 3, 4]) assert.equal((await bounded(host.event(id))).epoch, 1);
+    assert.equal(notices.length, 2);
+    assert.equal(notices[1]?.kind, "save-rejected");
+    console.log("unchanged compile failure: rejected once across three scans; incumbent served events 2–4");
+  });
+}
+
 async function staleEvents(node: string, scratch: string, source: string, original: string) {
   const a = { epoch: 1, ...(await build(original, source, scratch)) };
   const b = { epoch: 2, ...(await build(original.replace("count + 1", "1 + count"), source, scratch)) };
@@ -214,11 +286,12 @@ async function settledRefusal(node: string, source: string, original: string) {
     const result = await bounded(host.event(2));
     assert.equal(result.epoch, 1);
     assert.equal(result.count, 2);
+    for (const id of [3, 4]) assert.equal((await bounded(host.event(id))).epoch, 1);
     assert.equal(await readFile(marker, "utf8"), "disposed");
     assert.deepEqual(notices.slice(1), [{ kind: "save-rejected", reason: "startup refused" }]);
     await host.close();
     assert.equal(await host.exited, 0);
-    console.log("settled startup refusal: owned cleanup disposed the interval, incumbent served event 2, normal exit");
+    console.log("settled startup refusal: rejected once, owned cleanup disposed the interval, incumbent served events 2–4, normal exit");
   });
 }
 
@@ -267,6 +340,8 @@ const root = await mkdtemp(join(tmpdir(), "pylons-safety-proof-"));
 try {
   const source = join(root, "handler.ts");
   const original = await readFile(new URL("./handler.ts", import.meta.url), "utf8");
+  await restoredSave(node, source, original);
+  await unchangedCompileFailure(node, source, original);
   await logging(node, source, original);
   await staleEvents(node, root, source, original);
   await brokenFrames(node, source, original);

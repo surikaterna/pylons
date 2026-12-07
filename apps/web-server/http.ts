@@ -3,6 +3,7 @@ import { authenticate, type Credential } from "../shared/authority.js";
 import { object } from "../shared/domain.js";
 import type { DemoHost } from "../shared/host.js";
 import { readJson } from "../shared/http-json.js";
+import { readyPlan } from "./readiness.js";
 
 export async function handle(host: DemoHost, request: Request, stop: () => void): Promise<Response> {
   try {
@@ -33,19 +34,16 @@ function discoveryFailure(): Response {
   return Response.json({ code: 2, error: "discovery-failed" }, { status: 503 });
 }
 async function validate(host: DemoHost, request: Request, url: URL, token: string, credential: Credential): Promise<Response> {
-  const discovery = host.describe(credential.tenant).metadata.length ? undefined : await host.discover(credential.tenant);
-  if (discovery) {
-    const { result, catalog } = discovery.response();
-    if (!result.success || catalog.some((ok) => !ok) || !(await host.startup(credential.tenant)).success || !discovery.current()) return discoveryFailure();
-  }
+  const plan = await readyPlan(host, credential.tenant);
+  if (!plan || plan.cancelled) return discoveryFailure();
   const name = url.searchParams.get("name") ?? "long";
   if (!["short", "long", "empty", "no-reference"].includes(name)) return Response.json({ error: "input-failed" }, { status: 400 });
   const input: unknown =
     url.pathname === "/validate"
       ? await readJson(request)
       : JSON.parse(await Bun.file(resolve(import.meta.dir, `../../tests/demo/documents/${name}.json`)).text());
-  if (discovery && !discovery.current()) return discoveryFailure();
-  const result = await host.validate(token, input, false, credential.tenant);
-  if (discovery && !discovery.current()) return discoveryFailure();
+  if (plan.cancelled) return discoveryFailure();
+  const result = await host.validate(token, input, false, credential.tenant, plan);
+  if (plan.cancelled) return discoveryFailure();
   return Response.json(result, { status: result.code === 0 ? 200 : result.code === 1 ? 422 : 503 });
 }

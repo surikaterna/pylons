@@ -1,4 +1,4 @@
-import type { Result } from "@pylons/contracts";
+import type { Cancellation, Result } from "@pylons/contracts";
 import type { CoreFailure, MetadataEntry, Runtime } from "@pylons/core";
 import { type HttpPlanReadFailure, readHttpPlan } from "@pylons/source-http";
 import type { Tenant } from "./domain.js";
@@ -14,8 +14,18 @@ interface Discovery {
 }
 
 export interface AcquisitionReceipt {
+  readonly admit: (() => Cancellation | "pending" | undefined) | undefined;
   current(): boolean;
   response(): Discovery;
+}
+
+interface AppliedPlan {
+  dispatch?: Signal;
+}
+
+interface Applications {
+  pending: number;
+  applied?: AppliedPlan;
 }
 
 function failure(code: "cancelled" | "unavailable"): AcquisitionResult {
@@ -27,12 +37,14 @@ function receipt(
   result: AcquisitionResult,
   metadata: Discovery["metadata"] = [],
   catalog: Discovery["catalog"] = [],
+  admit?: AcquisitionReceipt["admit"],
 ): AcquisitionReceipt {
-  return { current, response: () => (current() ? { result, metadata, catalog } : { result: failure("cancelled"), metadata: [], catalog: [] }) };
+  return { admit, current, response: () => (current() ? { result, metadata, catalog } : { result: failure("cancelled"), metadata: [], catalog: [] }) };
 }
 
 export class MetadataAcquisition {
   private latest: Signal | undefined;
+  private applications: Applications = { pending: 0 };
 
   constructor(
     private readonly scope: Tenant,
@@ -41,19 +53,35 @@ export class MetadataAcquisition {
     private readonly capture: (outcomes: readonly SourceOutcome[]) => void,
   ) {}
 
-  fence(): Signal | undefined {
-    const previous = this.latest;
+  fence(): () => void {
+    const { latest } = this;
+    const dispatch = this.applications.applied?.dispatch;
     this.latest = undefined;
-    return previous;
+    this.applications = { pending: 0 };
+    return () => {
+      latest?.cancel();
+      dispatch?.cancel();
+    };
   }
 
-  async acquire(runtime: Runtime, allowed: () => boolean, includeCatalog: boolean): Promise<AcquisitionReceipt> {
-    if (!allowed()) return receipt(() => false, failure("cancelled"));
+  begin(runtime: Runtime, allowed: () => boolean, includeCatalog: boolean) {
+    if (!allowed()) {
+      const current = () => false;
+      return { current, completed: Promise.resolve(receipt(current, failure("cancelled"))) };
+    }
     const previous = this.latest;
     const signal = new Signal();
     this.latest = signal;
     const current = () => this.latest === signal && allowed();
-    previous?.cancel();
+    // Install and hand back the issuance guard before transport cancellation can reenter.
+    const completed = Promise.resolve().then(() => {
+      previous?.cancel();
+      return this.acquire(runtime, signal, current, includeCatalog);
+    });
+    return { current, completed };
+  }
+
+  private async acquire(runtime: Runtime, signal: Signal, current: () => boolean, includeCatalog: boolean): Promise<AcquisitionReceipt> {
     if (!current()) return receipt(current, failure("cancelled"));
 
     const finish = sourceOperation(this.scope, "plan", this.clock);
@@ -67,7 +95,8 @@ export class MetadataAcquisition {
     if (!liveGrant) return this.failed(current, finish("unavailable"), failure("unavailable"));
 
     // No observers, callbacks or awaits between the final checks and Core entry.
-    const result = await runtime.apply(plan.data);
+    const { admit, applied } = this.apply(runtime, plan.data);
+    const result = await applied;
     if (!current()) return receipt(current, failure("cancelled"));
     this.publish(current, [finish("ok")]);
     if (!current() || !result.success || !includeCatalog) return receipt(current, result);
@@ -87,7 +116,43 @@ export class MetadataAcquisition {
       result,
       metadata,
       outcomes.map(({ code }) => code === "ok"),
+      admit,
     );
+  }
+
+  private apply(runtime: Runtime, plan: Parameters<Runtime["apply"]>[0]) {
+    const applications = this.applications;
+    const candidate: AppliedPlan = {};
+    const incumbent = applications.applied;
+    const dispatch = incumbent?.dispatch;
+    // Suspend admission and retire already-issued dispatches without discarding the certification.
+    applications.pending++;
+    if (incumbent) delete incumbent.dispatch;
+    const applied = this.settleApply(runtime, plan, applications, candidate);
+    dispatch?.cancel();
+    const admit: NonNullable<AcquisitionReceipt["admit"]> = () => {
+      if (this.applications !== applications) return undefined;
+      if (applications.pending) return "pending";
+      if (applications.applied !== candidate) return undefined;
+      candidate.dispatch ??= new Signal();
+      return candidate.dispatch;
+    };
+    return { admit, applied };
+  }
+
+  private async settleApply(runtime: Runtime, plan: Parameters<Runtime["apply"]>[0], applications: Applications, candidate: AppliedPlan) {
+    try {
+      // Record every FIFO outcome, even when a newer read has superseded its response.
+      const result = await runtime.apply(plan);
+      if (result.success) applications.applied = candidate;
+      else if (!beforeCommit(result.error.code)) delete applications.applied;
+      return result;
+    } catch (error) {
+      delete applications.applied;
+      throw error;
+    } finally {
+      applications.pending--;
+    }
   }
 
   private async readCatalog(entry: MetadataEntry, signal: Signal, current: () => boolean): Promise<SourceOutcome | undefined> {
@@ -105,4 +170,9 @@ export class MetadataAcquisition {
   private publish(current: () => boolean, outcomes: readonly SourceOutcome[]): void {
     if (outcomes.length && current()) this.capture(outcomes);
   }
+}
+
+function beforeCommit(code: CoreFailure["code"]): boolean {
+  // Core returns these only from verification or preparation; fenced and unknown outcomes never restore.
+  return code === "invalid-plan" || code === "timeout" || code === "unavailable";
 }

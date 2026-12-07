@@ -61,6 +61,12 @@ export class Coordinator implements GenerationOwner {
     return admission === this.#admissionCancellation && this.#admitting();
   }
 
+  readinessCurrent(sampled: ReadonlySet<Generation>): boolean {
+    // Validate the exact plugin generations without calling host readiness a second time.
+    for (const generation of sampled) if (!generation.locallyReady()) return false;
+    return true;
+  }
+
   #admitting(): boolean {
     return !this.closed && !this.revoked && !!this.#plan && !this.#transitionView;
   }
@@ -110,15 +116,15 @@ export class Coordinator implements GenerationOwner {
     if (this.#plan === plan) this.#newGeneration(generation.selection, generation);
   }
 
-  requiredReady(generation: Generation): boolean {
+  requiredReady(generation: Generation, sampled?: Set<Generation>): boolean {
     if (!this.#admitting()) return false;
     if (this.#graph.blocked.has(generation.selection.id) || this.#graph.cycles.has(generation.selection.id)) return false;
     const dependencies = this.#graph.dependencies.get(generation.selection.id) ?? [];
-    if (!dependencies.every((id) => this.generations.get(id)?.ready())) return false;
+    if (!dependencies.every((id) => this.generations.get(id)?.ready(sampled))) return false;
     const required = [...generation.selection.definition.dependencies, ...(generation.selection.extension?.dependencies ?? [])].filter(
       (edge) => edge.required && edge.kind === "capability",
     );
-    return required.every((edge) => edge.kind === "capability" && this.providerReady(edge.capability));
+    return required.every((edge) => edge.kind === "capability" && this.target(edge.capability, undefined, sampled));
   }
 
   async dependencies(generation: Generation, cancellation: Cancellation): Promise<boolean> {
@@ -153,18 +159,14 @@ export class Coordinator implements GenerationOwner {
     return selected ? this.generations.get(selected.id) : undefined;
   }
 
-  providerReady(capability: Capability): boolean {
-    return !!this.target(capability);
-  }
-
-  target(capability: Capability, expected?: DispatchTarget): DispatchTarget | undefined {
+  target(capability: Capability, expected?: DispatchTarget, sampled?: Set<Generation>): DispatchTarget | undefined {
     const admission = this.admission;
     if (!this.admissionCurrent(admission)) return undefined;
     const [selected, extra] = capabilitySelections(capability, this.#selections);
     if (extra) return undefined;
     const generation = selected && this.generations.get(selected.id);
     if (selected && (!generation || (expected && expected.owner !== generation))) return undefined;
-    const plugin = generation?.provider(capability);
+    const plugin = generation?.provider(capability, sampled);
     if (generation && !plugin) return undefined;
     const host = this.#readyHost(capability, admission);
     if (host === false || (host && generation)) return undefined;
@@ -176,8 +178,8 @@ export class Coordinator implements GenerationOwner {
     return expected.owner === owner && expected.provider === provider ? expected : undefined;
   }
 
-  securityReady(): boolean {
-    return this.#admitting() && this.options.securityStartupCapabilities.every((capability) => this.providerReady(capability));
+  securityReady(sampled?: Set<Generation>): boolean {
+    return this.#admitting() && this.options.securityStartupCapabilities.every((capability) => this.target(capability, undefined, sampled));
   }
 
   async admit(target: DispatchTarget, cancellation: Cancellation): Promise<boolean> {
@@ -297,8 +299,9 @@ export class Coordinator implements GenerationOwner {
     await replaceConfiguration(existing, selection, existing.desiredRevision, this.options, this.#observation, candidateCurrent);
   }
 
-  async startup(): Promise<boolean> {
-    if (!this.#admitting()) return false;
+  async startup(): ReturnType<RuntimeLifecycle["startup"]> {
+    const blocked = { success: false, error: { code: "blocked" } } satisfies Awaited<ReturnType<RuntimeLifecycle["startup"]>>;
+    if (!this.#admitting()) return blocked;
     const admission = this.admission;
     const signal = new CancellationSource();
     try {
@@ -308,7 +311,12 @@ export class Coordinator implements GenerationOwner {
       const security = this.options.securityStartupCapabilities.map((capability) => this.resolve(capability)).filter((value) => value !== undefined);
       const startups = [...new Set([...selected, ...security])];
       const results = await Promise.all(startups.map((generation) => generation.demand(signal, true)));
-      return results.every((result) => result.success) && this.admissionCurrent(admission) && this.securityReady() && this.admissionCurrent(admission);
+      if (!results.every((result) => result.success) || !this.admissionCurrent(admission)) return blocked;
+      // Earlier branches may be withdrawn while siblings settle or host readiness is sampled.
+      const sampled = new Set<Generation>();
+      const ready = startups.every((generation) => generation.ready(sampled)) && this.securityReady(sampled);
+      if (!ready || !this.admissionCurrent(admission) || !this.readinessCurrent(sampled)) return blocked;
+      return { success: true, data: undefined };
     } finally {
       signal.dispose();
     }

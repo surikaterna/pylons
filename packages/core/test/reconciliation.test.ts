@@ -1,6 +1,58 @@
 import { expect, test } from "bun:test";
-import type { ConfigReplacement } from "@pylons/contracts";
+import { type ConfigReplacement, type JsonValue, parseResolvedPlan } from "@pylons/contracts";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
+
+function comparisonPlan(revision: string, schema: JsonValue, value: number) {
+  const fixture = plan([{ id: "base", entries: [extension()], values: { nested: [value] } }], revision);
+  const result = parseResolvedPlan({
+    ...fixture,
+    definitions: fixture.definitions.map((definition) => ({ ...definition, configurationSchema: schema })),
+  });
+  if (!result.success) throw new Error("invalid-comparison-fixture");
+  return result.data;
+}
+
+test("definition equality ignores object key order and signed zero, but not array order", async () => {
+  const first = { defaults: [0, { z: 1, a: 2 }] };
+  const reordered = { defaults: [-0, { a: 2, z: 1 }] };
+  const swapped = { defaults: [{ a: 2, z: 1 }, -0] };
+  const incumbent = comparisonPlan("r1", first, 0);
+  const replacements: string[] = [];
+  const h = harness(incumbent, {
+    async replace(revision) {
+      replacements.push(revision);
+      return { kind: "applied", appliedRevision: revision };
+    },
+  });
+  const { runtime } = h;
+  try {
+    expect((await runtime.apply(incumbent)).success).toBe(true);
+    expect((await runtime.demand(capability, signal())).success).toBe(true);
+    const generationId = runtime.snapshots()[0]?.generation.generationId;
+    expect((await runtime.apply(comparisonPlan("r2", reordered, 0))).success).toBe(true);
+    expect(runtime.snapshots()[0]).toMatchObject({
+      state: "ready",
+      generation: { generationId, desiredRevision: "r2", appliedRevision: "r1" },
+    });
+    expect(replacements).toEqual([]);
+    expect((await runtime.apply(comparisonPlan("r3", reordered, -0))).success).toBe(true);
+    expect(runtime.snapshots()[0]).toMatchObject({
+      state: "ready",
+      generation: { generationId, desiredRevision: "r3", appliedRevision: "r3" },
+    });
+    expect(replacements).toEqual(["r3"]);
+    expect((await runtime.apply(comparisonPlan("r4", swapped, -0))).success).toBe(true);
+    expect(runtime.snapshots()[0]).toMatchObject({
+      state: "restart-required",
+      generation: { generationId, desiredRevision: "r4", appliedRevision: "r3" },
+    });
+    expect(replacements).toEqual(["r3"]);
+    expect((await runtime.invoke(capability, null, request())).success).toBe(false);
+    expect(h.counts()).toMatchObject({ loads: 1, activations: 1, cleanups: 1 });
+  } finally {
+    await runtime.shutdown();
+  }
+});
 
 test("opaque revisions are not sorted; desired/applied follow actual supported config result", async () => {
   const replacement = deferred<ConfigReplacement>();

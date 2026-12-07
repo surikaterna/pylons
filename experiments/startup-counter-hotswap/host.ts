@@ -30,13 +30,14 @@ class Routing {
   async reconcile() {
     const source = await readFile(this.source, "utf8").catch(() => undefined);
     if (source === undefined || source === this.lastSource) return;
-    this.lastSource = source;
     const next = await this.stage(source);
-    if (!next) return;
-    if ((await readFile(this.source, "utf8").catch(() => undefined)) !== source) {
+    if (next && (await readFile(this.source, "utf8").catch(() => undefined)) !== source) {
+      // The discarded candidate may be restored while its cleanup is still running.
       await this.retire(next);
       return;
     }
+    this.lastSource = source;
+    if (!next) return;
     const retired = this.active;
     if (retired) await this.retire(retired);
     this.active = next;

@@ -25,7 +25,7 @@ export interface GenerationOwner extends RetirementOwner {
   owned(generation: Generation): boolean;
   admittingEpoch(): Cancellation | undefined;
   dependencies(generation: Generation, cancellation: Cancellation): Promise<boolean>;
-  requiredReady(generation: Generation): boolean;
+  requiredReady(generation: Generation, sampled?: Set<Generation>): boolean;
   abandon(generation: Generation): void;
   reserve(generation: Generation): boolean;
 }
@@ -140,14 +140,19 @@ export class Generation {
     return !cancellation.cancelled && this.#current() && !!this.#owner.admittingEpoch();
   }
 
-  ready(): boolean {
-    if (!this.#owner.current(this) || this.closed || this.replacing || this.failureCode || !this.selection.eligible) return false;
-    const locallyReady = this.state === "declaration-only" || (this.state === "ready" && this.providers.complete());
-    return locallyReady && this.#owner.requiredReady(this) && this.#current();
+  locallyReady(): boolean {
+    if (!this.#current() || this.replacing || this.failureCode || !this.selection.eligible) return false;
+    return this.state === "declaration-only" || (this.state === "ready" && this.providers.complete());
   }
 
-  provider(capability: Capability): Provider | undefined {
-    return this.ready() ? this.providers.get(capability) : undefined;
+  ready(sampled?: Set<Generation>): boolean {
+    if (!this.locallyReady()) return false;
+    sampled?.add(this);
+    return this.#owner.requiredReady(this, sampled) && this.#current();
+  }
+
+  provider(capability: Capability, sampled?: Set<Generation>): Provider | undefined {
+    return this.ready(sampled) ? this.providers.get(capability) : undefined;
   }
 
   async allowed(replacement?: Selection, caller?: Cancellation): Promise<boolean> {
@@ -172,11 +177,13 @@ export class Generation {
 
   demand(cancellation: Cancellation, startup = false): Promise<Result<undefined, CoreFailure>> {
     const admission = this.#owner.admission;
-    if (this.ready()) return this.#demandReady(cancellation, admission);
+    if (this.ready()) return this.#admitDemand(cancellation, admission);
     if (this.closed || !this.#owner.current(this) || !this.#owner.admittingEpoch() || !this.selection.eligible || this.replacing)
       return Promise.resolve({ success: false, error: { code: "unavailable" } });
     if (this.state === "failed" || this.state === "restart-required" || this.failureCode)
       return Promise.resolve({ success: false, error: { code: "blocked" } });
+    // A settled flight records activation, not readiness, and cannot be restarted.
+    if (this.flight && !this.flight.pending) return Promise.resolve({ success: false, error: { code: "unavailable" } });
     this.flight ??= new ActivationFlight(
       (signal) => this.#activate(signal),
       () => this.#owner.abandon(this),
@@ -184,15 +191,14 @@ export class Generation {
     return this.flight.join(cancellation, startup);
   }
 
-  async #demandReady(cancellation: Cancellation, admission: Cancellation): Promise<Result<undefined, CoreFailure>> {
+  async #admitDemand(cancellation: Cancellation, admission: Cancellation): Promise<Result<undefined, CoreFailure>> {
     const unavailable: Result<undefined, CoreFailure> = { success: false, error: { code: "unavailable" } };
     if (this.#owner.admittingEpoch() !== admission) return unavailable;
-    const ready = (await this.allowed(undefined, cancellation)) && !cancellation.cancelled && this.ready() && this.providers.complete();
+    const allowed = await this.allowed(undefined, cancellation);
     const cancelled = cancellation.cancelled;
-    // Both policy cleanup and the final readiness sample can reenter and fence this demand.
     if (!this.#current() || this.#owner.admittingEpoch() !== admission) return unavailable;
     if (cancelled) return { success: false, error: { code: "cancelled" } };
-    return ready ? { success: true, data: undefined } : unavailable;
+    return allowed ? { success: true, data: undefined } : unavailable;
   }
 
   async #activate(cancellation: Cancellation): Promise<Result<undefined, CoreFailure>> {

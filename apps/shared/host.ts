@@ -1,4 +1,4 @@
-import type { ArtifactLoader, Capability, Host, InvocationFailure, JsonValue, LifecycleEvent, Result } from "@pylons/contracts";
+import type { ArtifactLoader, Cancellation, Capability, Host, InvocationFailure, JsonValue, LifecycleEvent, Result } from "@pylons/contracts";
 import { createRuntime, createVersionOwnership, type Runtime } from "@pylons/core";
 import type { HttpTransport } from "@pylons/source-http";
 import { type AcquisitionReceipt, MetadataAcquisition } from "./acquisition.js";
@@ -144,18 +144,26 @@ export class DemoHost {
   refresh(scope: Tenant) {
     return this.#acquire(scope, false);
   }
-  #acquire(scope: Tenant, catalog: boolean) {
+  beginWebDiscovery(scope: Tenant) {
+    return this.#beginAcquisition(scope, true);
+  }
+  #canAcquire(scope: Tenant): boolean {
+    return !this.closing && this.metadataEnabled && this.#policy.permits(scope);
+  }
+  #beginAcquisition(scope: Tenant, catalog: boolean) {
     const metadata = this.#metadata.get(scope);
     if (!metadata) throw new DemoError();
+    return metadata.begin(this.#runtime(scope), () => this.#canAcquire(scope), catalog);
+  }
+  #acquire(scope: Tenant, catalog: boolean) {
     const startup = this.host === "browser" && !this.#browserStarted;
-    const allowed = () => !this.closing && this.metadataEnabled && this.#policy.permits(scope);
-    const pending = metadata.acquire(this.#runtime(scope), allowed, catalog || startup);
-    if (startup && allowed()) {
+    const { completed } = this.#beginAcquisition(scope, catalog || startup);
+    if (startup && this.#canAcquire(scope)) {
       this.#startupFailed = false;
       this.notify();
     }
-    if (!startup) return pending;
-    return pending.then(async (receipt) => {
+    if (!startup) return completed;
+    return completed.then(async (receipt) => {
       if (receipt.current()) await this.#completeBrowserStartup(scope, receipt);
       return receipt;
     });
@@ -182,7 +190,7 @@ export class DemoHost {
     this.#startupFailed = !this.#browserStarted;
     this.notify();
   }
-  async validate(token: unknown, input: unknown, baseOnly = false, routedTenant?: unknown) {
+  async validate(token: unknown, input: unknown, baseOnly = false, routedTenant?: unknown, plan?: Cancellation) {
     const credential = authenticate(token);
     if (!credential || !document(input)) return { code: 2, error: "input-or-auth-failed" };
     if (!this.#policy.ready || this.closing) return { code: 2, error: "security-not-ready" };
@@ -192,14 +200,12 @@ export class DemoHost {
     const runtime = this.#runtime(scope);
     // Both capabilities belong to one result; a completed branch must not retire its authorization early.
     return this.#policy.run<{ code: number; error?: string }>(scope, credential, capabilities, validationDenied, async ({ cancellation }) => {
-      for (const capability of capabilities) {
-        if (cancellation.cancelled) return validationDenied;
-        if (!(await runtime.demand(capability, cancellation)).success) return { code: 2, error: "demand-failed" };
+      const subscription = plan?.onCancel(() => cancellation.cancel());
+      try {
+        return await validateCapabilities(runtime, capabilities, input, cancellation);
+      } finally {
+        subscription?.dispose();
       }
-      if (cancellation.cancelled) return validationDenied;
-      const results = await Promise.all(capabilities.map((capability) => runtime.invoke(capability, input, traceContext(cancellation))));
-      if (results.some((result) => !result.success)) return validationDenied;
-      return { code: results.every((result) => result.success && validResult(result.data)) ? 0 : 1 };
     });
   }
   private invoke(scope: Tenant, credential: Credential, capability: Capability, input: JsonValue) {
@@ -235,7 +241,7 @@ export class DemoHost {
     const fenced = ready ? [] : this.fenceMetadata();
     // Explicit recovery can reopen reads, but cannot certify a browser that has not finished startup.
     this.#policy.initialize(ready && (this.host !== "browser" || this.#browserStarted));
-    for (const signal of fenced) signal?.cancel();
+    for (const cancel of fenced) cancel?.();
     this.notify();
   }
   private fenceMetadata() {
@@ -250,7 +256,7 @@ export class DemoHost {
     const startupChanged = this.host === "browser" && !this.#browserStarted && this.#policy.permits(scope);
     this.#policy.revoke(scope);
     const result = this.#runtime(scope).revoke();
-    fenced?.cancel();
+    fenced?.();
     if (startupChanged) this.notify();
     return result;
   }
@@ -293,7 +299,7 @@ export class DemoHost {
     const fenced = this.fenceMetadata();
     this.#policy.initialize(false);
     const pending = tenants.map((scope) => this.#runtime(scope).shutdown());
-    for (const signal of fenced) signal?.cancel();
+    for (const cancel of fenced) cancel?.();
     for (const dispose of this.disposers.splice(0)) {
       try {
         dispose();
@@ -352,4 +358,15 @@ export class DemoHost {
 function discoverySucceeded(receipt: AcquisitionReceipt): boolean {
   const { result, catalog } = receipt.response();
   return result.success && catalog.every((ok) => ok);
+}
+
+async function validateCapabilities(runtime: Runtime, capabilities: readonly Capability[], input: JsonValue, cancellation: Signal) {
+  for (const capability of capabilities) {
+    if (cancellation.cancelled) return validationDenied;
+    if (!(await runtime.demand(capability, cancellation)).success) return { code: 2, error: "demand-failed" };
+  }
+  if (cancellation.cancelled) return validationDenied;
+  const results = await Promise.all(capabilities.map((capability) => runtime.invoke(capability, input, traceContext(cancellation))));
+  if (results.some((result) => !result.success)) return validationDenied;
+  return { code: results.every((result) => result.success && validResult(result.data)) ? 0 : 1 };
 }

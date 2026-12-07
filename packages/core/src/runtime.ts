@@ -44,12 +44,7 @@ export function assembleRuntime<T extends RuntimeServices>(input: T, fence: Fenc
     onState: observation.event,
     revoke: () => coordinator.revoke(fence, deferCleanup),
     metadata: () => metadata(coordinator, options),
-    startup: async () => {
-      const admission = coordinator.admission;
-      return (await coordinator.startup()) && coordinator.admissionCurrent(admission)
-        ? { success: true, data: undefined }
-        : { success: false, error: { code: "blocked" } };
-    },
+    startup: () => coordinator.startup(),
     demand: (capability, cancellation) => demand(coordinator, capability, cancellation),
     invoke: (capability, input, context) => invoke(coordinator, options, capability, input, context, providerTimeout),
     snapshots: () => coordinator.snapshots(),
@@ -111,16 +106,33 @@ function metadata(coordinator: Coordinator, options: RuntimeServices) {
     }));
 }
 
-async function demand(coordinator: Coordinator, capability: Capability, cancellation: Cancellation): ReturnType<RuntimeLifecycle["demand"]> {
-  if (coordinator.closed) return { success: false, error: { code: "closed" } };
-  if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
-  const admission = coordinator.admission;
-  const generation = coordinator.resolve(capability);
-  if (!generation && coordinator.providerReady(capability) && coordinator.admissionCurrent(admission)) return { success: true, data: undefined };
-  if (!generation || !coordinator.admissionCurrent(admission)) return { success: false, error: { code: "unavailable" } };
-  const result = await generation.demand(cancellation);
-  if (!result.success || coordinator.admissionCurrent(admission)) return result;
+function unavailable(): Awaited<ReturnType<RuntimeLifecycle["demand"]>> {
   return { success: false, error: { code: "unavailable" } };
+}
+
+async function demand(coordinator: Coordinator, requested: Capability, cancellation: Cancellation): ReturnType<RuntimeLifecycle["demand"]> {
+  if (coordinator.closed) return { success: false, error: { code: "closed" } };
+  const admission = coordinator.admission;
+  const cancelled = cancellation.cancelled;
+  if (admission !== coordinator.admission) return unavailable();
+  if (cancelled) return { success: false, error: { code: "cancelled" } };
+  const { capabilityId, contractVersion } = requested;
+  const capability = { capabilityId, contractVersion };
+  const generation = coordinator.resolve(capability);
+  if (!coordinator.admissionCurrent(admission)) return unavailable();
+  if (generation) {
+    const result = await generation.demand(cancellation);
+    // A settled lease cancellation can itself trigger abandonment and terminal observers.
+    if (!result.success) return result;
+    if (!coordinator.admissionCurrent(admission)) return unavailable();
+  }
+  const sampled = new Set<Generation>();
+  const owner = coordinator.target(capability, undefined, sampled)?.owner;
+  const callerCancelled = cancellation.cancelled;
+  if (!coordinator.admissionCurrent(admission)) return unavailable();
+  if (callerCancelled) return { success: false, error: { code: "cancelled" } };
+  if (!owner || (generation ? owner !== generation : owner instanceof Generation) || !coordinator.readinessCurrent(sampled)) return unavailable();
+  return { success: true, data: undefined };
 }
 
 async function invoke(

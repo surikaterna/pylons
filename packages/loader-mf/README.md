@@ -94,8 +94,9 @@ completion cannot publish to that caller or cache a success. All acquired loader
 resources are cleaned. Already executed MF/plugin code is not undone or unloaded.
 Activations, mutable provider instances and their resources belong to a runtime's
 local generation, not this module cache. An application routing different plans
-uses separate runtimes and passes principal/credential-reference/transaction per
-invocation. The adapter has no tenant namespace or logger singleton switch.
+uses separate runtimes and owns caller permissions. By default, the host passes
+no caller principal, credential or transaction to Core. The adapter has no
+tenant namespace or logger singleton switch.
 
 Named export shape is checked **after evaluation**. Wrong exports return
 `invalid-factory`, not a false claim of zero execution. Admission/version conflict
