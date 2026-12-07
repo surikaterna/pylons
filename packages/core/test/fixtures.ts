@@ -3,6 +3,7 @@ import type {
   ActivationContext,
   ActivationFailure,
   AdmissionDecision,
+  AdmissionRequest,
   Cancellation,
   Capability,
   Clock,
@@ -13,7 +14,7 @@ import type {
   InvocationContext,
   JsonValue,
   LifecycleEvent,
-  PlanSource,
+  ParsedResolvedPlan,
   PluginFactory,
   ResolvedPlan,
   Result,
@@ -96,7 +97,7 @@ export function plan(
   plugins: readonly PluginFixture[] = [{ id: "base", entries: [extension()] }],
   revision = "r1",
   authorizationId = "verified",
-): ResolvedPlan {
+): ParsedResolvedPlan {
   const definitions = plugins.map((plugin) => ({
     schemaVersion: 1,
     identity: { pluginId: plugin.id, name: plugin.id, definitionVersion: plugin.version ?? "v1" },
@@ -144,35 +145,26 @@ export function request(label = "default", cancellation: Cancellation = signal()
 export interface Hooks {
   activate?(context: ActivationContext): Promise<Result<ActivatedInstance, ActivationFailure>>;
   replace?(revision: string): Promise<ConfigReplacement>;
-  policy?(): Promise<AdmissionDecision>;
+  policy?(request: AdmissionRequest): Promise<AdmissionDecision>;
 }
 
 export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<RuntimeOptions> = {}) {
   const clock = new TestClock();
-  const state = { candidate: initial, loads: 0, activations: 0, cleanups: 0, calls: 0 };
+  const state = { loads: 0, activations: 0, cleanups: 0, calls: 0 };
   const events: LifecycleEvent[] = [];
   const diagnostics: Diagnostic[] = [];
   const factory = fixtureFactory(initial, hooks, state);
-  const source: PlanSource = {
-    async read() {
-      return { success: true, data: state.candidate };
-    },
-  };
-  const options = fixtureOptions(initial, hooks, state, factory, source, clock, events, diagnostics);
+  const options = fixtureOptions(initial, hooks, state, factory, clock, events, diagnostics);
   return {
     runtime: createRuntime({ ...options, ...overrides }),
     clock,
     events,
     diagnostics,
-    setPlan: (value: ResolvedPlan) => {
-      state.candidate = value;
-    },
     counts: () => ({ loads: state.loads, activations: state.activations, cleanups: state.cleanups, calls: state.calls }),
   };
 }
 
 interface FixtureState {
-  candidate: ResolvedPlan;
   loads: number;
   activations: number;
   cleanups: number;
@@ -218,7 +210,6 @@ function fixtureOptions(
   hooks: Hooks,
   state: FixtureState,
   factory: PluginFactory,
-  source: PlanSource,
   clock: TestClock,
   events: LifecycleEvent[],
   diagnostics: Diagnostic[],
@@ -227,14 +218,13 @@ function fixtureOptions(
     context: { authorizationId: initial.provenance.authorizationId },
     host: "server",
     hostContractVersion: "opaque",
-    source,
     loader: {
       async load() {
         state.loads++;
         return { success: true, data: factory };
       },
     },
-    policy: { evaluate: () => (hooks.policy ? hooks.policy() : Promise.resolve({ kind: "allow" })) },
+    policy: { evaluate: (request) => (hooks.policy ? hooks.policy(request) : Promise.resolve({ kind: "allow" })) },
     clock,
     observer: {
       observe: (event) => {
@@ -246,7 +236,7 @@ function fixtureOptions(
         diagnostics.push(diagnostic);
       },
     },
-    bounds: { source: 100, policy: 100, load: 100, activation: 100, invocation: 100, replacement: 100, cleanup: 100 },
+    bounds: { policy: 100, load: 100, activation: 100, invocation: 100, replacement: 100, cleanup: 100 },
     supportedContributionKinds: [],
     securityStartupCapabilities: [],
     hostCapabilities: [],

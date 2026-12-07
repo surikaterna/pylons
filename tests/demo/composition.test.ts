@@ -1,5 +1,7 @@
 import { expect, spyOn, test } from "bun:test";
 import { type ArtifactLoader, type Capability, type InvocationContext, parsePluginDefinition } from "@pylons/contracts";
+import type { Runtime } from "@pylons/core";
+import { readHttpPlan } from "@pylons/source-http";
 import { control } from "../../apps/fixture-server/control.js";
 import { resolvedPlan, state } from "../../apps/fixture-server/state.js";
 import { authenticate, SecurityPolicy } from "../../apps/shared/authority.js";
@@ -10,6 +12,7 @@ import { HostClock, Signal } from "../../apps/shared/lifetime.js";
 import { metadataPorts, parseArtifacts } from "../../apps/shared/source.js";
 import { invocationTrace } from "../../apps/shared/trace-contract.js";
 import { handle } from "../../apps/web-server/http.js";
+import { probeHost } from "./core-probe.js";
 
 const artifacts: readonly Artifact[] = ["basic-validation", "reference-required"]
   .flatMap((plugin) =>
@@ -102,11 +105,11 @@ test("actual public HTTP plan/catalog ports stay data-only and honor scoped prov
   const clock = new HostClock();
   try {
     const ports = metadataPorts(server.url.href, "cli", "a", clock);
-    expect((await ports.source.read(ports.context, new Signal())).success).toBe(true);
+    expect((await readHttpPlan(ports.options, ports.context, new Signal())).success).toBe(true);
     expect((await ports.catalog.read({ pluginId: "basic-validation", definitionVersion: "1" }, new Signal())).success).toBe(true);
     expect((await ports.catalog.read({ pluginId: "reference-required", definitionVersion: "1" }, new Signal())).success).toBe(false);
     const foreign = metadataPorts(server.url.href, "cli", "b", clock);
-    expect((await foreign.source.read(foreign.context, new Signal())).success).toBe(false);
+    expect((await readHttpPlan(foreign.options, foreign.context, new Signal())).success).toBe(false);
     expect(requests).toBe(4);
     expect(clock.pending).toBe(0);
   } finally {
@@ -146,16 +149,16 @@ function probeLoader(beforeLoad: (capability: Capability) => Promise<void>, invo
   };
 }
 
-async function withDemo(loader: ArtifactLoader, exercise: (host: DemoHost) => Promise<void>) {
+async function withDemo(loader: ArtifactLoader, exercise: (host: DemoHost, runtime: Runtime) => Promise<void>) {
   const selected = state(Date.now() + 10000);
   const server = Bun.serve({
     hostname: "127.0.0.1",
     port: 0,
     fetch: (): Response => Response.json(resolvedPlan("cli", "b", server.url.href, artifacts, selected)),
   });
-  const host = new DemoHost("cli", server.url.href, loader, artifacts);
+  const { host, runtime } = probeHost("b", "cli", server.url.href, loader, artifacts);
   try {
-    await exercise(host);
+    await exercise(host, runtime);
   } finally {
     await host.shutdown();
     await server.stop(true);
@@ -174,14 +177,14 @@ async function whileHeld(entered: Promise<unknown>, pending: Promise<unknown>) {
   ]);
 }
 
-async function checkScopedGuard(host: DemoHost, entered: Promise<void>, release: () => void, providers: Entry[]) {
-  const invoke = spyOn(host.scoped("b"), "invoke");
-  const demand = spyOn(host.scoped("b"), "demand");
+async function checkScopedGuard(host: DemoHost, runtime: Runtime, entered: Promise<void>, release: () => void, providers: Entry[]) {
+  const invoke = spyOn(runtime, "invoke");
+  const demand = spyOn(runtime, "demand");
   const denied = { success: false, error: { code: "denied" } };
   try {
     expect(await host.command({ ...command, token: "b-alice" })).toEqual(denied);
     host.initializeSecurity(true);
-    expect((await host.discover("b")).result.success).toBe(true);
+    expect((await host.discover("b")).response().result.success).toBe(true);
     expect(await host.command({ ...command, token: "a-alice" })).toEqual(denied);
     expect((await host.validate("a-alice", input, false, "b")).code).toBe(2);
     expect(demand).not.toHaveBeenCalled();
@@ -199,7 +202,7 @@ async function checkScopedGuard(host: DemoHost, entered: Promise<void>, release:
     expect((await host.validate("b-alice", input)).code).toBe(2);
     expect(demand).not.toHaveBeenCalled();
 
-    expect((await host.scoped("b").demand(reference, new Signal())).success).toBe(true);
+    expect((await runtime.demand(reference, new Signal())).success).toBe(true);
     expect(await host.command({ ...command, token: "b-bob" })).toMatchObject({ success: true });
     expect((await host.validate("b-alice", input, true)).code).toBe(0);
     expect(providers.map(({ capability }) => capability)).toEqual([reference, validation]);
@@ -226,7 +229,7 @@ test("demo operations enforce scoped credential and capability before Core invok
       providers.push(entry);
     },
   );
-  await withDemo(loader, (host) => checkScopedGuard(host, entered.promise, release.resolve, providers));
+  await withDemo(loader, (host, runtime) => checkScopedGuard(host, runtime, entered.promise, release.resolve, providers));
 });
 
 for (const change of ["deny-reference", "withdraw", "readiness-cycle"] satisfies string[]) {
@@ -244,10 +247,9 @@ for (const change of ["deny-reference", "withdraw", "readiness-cycle"] satisfies
         await release.promise;
       },
     );
-    await withDemo(loader, async (host) => {
+    await withDemo(loader, async (host, runtime) => {
       host.initializeSecurity(true);
-      expect((await host.discover("b")).result.success).toBe(true);
-      const runtime = host.scoped("b");
+      expect((await host.discover("b")).response().result.success).toBe(true);
       const invoke = runtime.invoke;
       runtime.invoke = (...args) =>
         invoke(...args).then((result) => {
@@ -287,7 +289,7 @@ test("actual demo providers receive caller-neutral context across different cred
     ),
     async (host) => {
       host.initializeSecurity(true);
-      expect((await host.discover("b")).result.success).toBe(true);
+      expect((await host.discover("b")).response().result.success).toBe(true);
       for (const token of ["b-alice", "b-bob"]) expect(await host.validate(token, input)).toEqual({ code: 0 });
       expect(entries).toHaveLength(4);
       const ids = new Set<string | undefined>();
@@ -327,9 +329,9 @@ test("demo HTTP keeps user route and operator credentials separate", async () =>
     expect((await request("/validate", "Bearer invalid")).status).toBe(401);
     expect((await request("/validate?tenant=b", "Bearer a-alice")).status).toBe(403);
     expect((await request("/__demo", "Bearer a-alice")).status).toBe(404);
-    expect(host.policy.ready).toBe(false);
+    expect(host.report().security).toBe(false);
     expect((await request("/__demo", "Bearer demo-operator")).status).toBe(200);
-    expect(host.policy.ready).toBe(true);
+    expect(host.report().security).toBe(true);
   } finally {
     await host.shutdown();
   }

@@ -10,9 +10,11 @@ for setup, rights, source revisions and unchanged prior-stage scope.
 ## API and authority
 
 The [package README](../packages/source-http/README.md) is the control-response
-and recovery contract. Both source and context-bound catalog parse the
+and recovery contract. The direct `readHttpPlan(options, context, cancellation)`
+reader and `createHttpDefinitionCatalog(options, context)` both parse the
 canonical v3 `ResolvedPlan` (inventory v3, config v2, definition v1), with
-no plan deadlines or legacy-wire conversion. Catalog returns only the requested
+no plan deadlines or legacy-wire conversion. `readHttpPlan` returns the exact
+`ParsedResolvedPlan` from the adapter's Contracts instance. Catalog returns only the requested
 metadata with proof of source/revision/config/authorization correspondence;
 global unassigned definitions are deliberately not exposed without that proof.
 Source metadata trust is separate from artifact admission. Mandatory injected
@@ -22,7 +24,7 @@ authorization grant identity. Route and credentials are bound by the host in the
 endpoint resolver and authorization policy.
 
 No cache, polling or invalidation event exists. Recovery is caller reread.
-Every read reauthorizes for its bound request and endpoint. On both ports, the
+Every read reauthorizes for its request and endpoint. For both readers, the
 clock must remain finite and nondecreasing at the checks, and metadata reads
 must finish before both the grant's absolute deadline and request start plus
 its maximum read age. The final clock sample is the acceptance point, after
@@ -36,8 +38,9 @@ revision coherence. Those bounds say nothing about how long an applied plan
 is valid. Metadata grant denial or expiry, HTTP 401/403 and unreachable
 transport fail the read as `unavailable`. Hosts can enforce offline-sensitive
 per-call denial and independently revoke an applied plan on an authoritative
-host decision. Local latest-read tokens (adapter instance, authorization,
-kind and reference lane), not revision lexical order, reject late completions.
+host decision. Local latest-read tokens, not revision lexical order, reject
+late completions. Plan lanes are keyed by options object and authorization ID;
+catalog lanes by catalog instance and exact definition reference.
 Neutral root and optional fetch subpath have strict portable declarations.
 Fetch-only internal compilation uses DOM definitions for actual fetch, but its
 public declaration contains only the neutral HttpTransport return type.
@@ -45,12 +48,15 @@ public declaration contains only the neutral HttpTransport return type.
 ## v3 integration boundary
 
 The fixture emits v3 on its existing metadata and catalog routes, with config
-v2 and definition v1. The shared source retains host-bound endpoints and
+v2 and definition v1. The shared [metadata ports](../apps/shared/source.ts) retain host-bound endpoints and
 credentials and a finite metadata grant; that grant bounds the read, not
 the applied plan. A fixture HTTP 403 makes the read unavailable without
 revoking the applied plan. Offline-sensitive denial belongs in host admission
-or per-call policy; withdrawal requires explicit host revocation. The compiled
-and packed source consumers use v3 fixtures.
+or per-call policy; withdrawal requires explicit host revocation. The host checks
+issuance and grant at handoff, applies only a current successful plan, and
+uses the bound catalog during discovery to report exact definition lookups.
+Failed or stale plan reads never invoke Core. The compiled and packed source
+consumers use v3 fixtures.
 
 ## Historical .5 validation coverage and commands
 

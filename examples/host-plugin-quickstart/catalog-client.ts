@@ -11,6 +11,7 @@ async function readCatalogBody(response: Response, signal: AbortSignal): Promise
     while (true) {
       signal.throwIfAborted();
       const { done, value } = await reader.read();
+      signal.throwIfAborted();
       if (done) break;
       if (total + value.length > bytes.length) throw new Error("Title catalog exceeds its byte limit");
       bytes.set(value, total);
@@ -34,8 +35,10 @@ export async function readGrant(origin: string, lifetime: AbortSignal) {
   return {
     ...catalog,
     accept() {
+      // Judge both limits at one observed wall-clock instant, not at Core completion.
+      const now = Date.now();
       signal.throwIfAborted();
-      if (Date.now() >= started + catalogReadTimeout || !grantIsCurrent(expiresAt)) throw new Error("The title catalog grant is no longer current");
+      if (now >= started + catalogReadTimeout || !grantIsCurrent(expiresAt, now)) throw new Error("The title catalog grant is no longer current");
     },
   };
 }

@@ -26,7 +26,9 @@ bun packages/dev/quickstart/cli.ts --root "$example" 'author/*'
 The catalog contains `@pylons-demo/slugify-title` and `@pylons-demo/title-case`
 with distinct artifact URLs. `@pylons-demo/title-tools` is metadata-only:
 it has no `build` and `attempts` is zero. `--list` needs no artifacts or
-executable sources. This standalone command does not attach an app.
+executable sources. This standalone command does not attach an app or submit a
+Core plan. In the example, the host follows the producer feed and prepares a
+new fixed local-debug frame for a replacement; the producer does not drive Core.
 
 To try saves without touching your worktree, stop the first server and start
 one on a scratch copy of the exact same author sources. Run the

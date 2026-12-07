@@ -1,20 +1,20 @@
 import { expect, test } from "bun:test";
-import type { ConfigReplacement, PlanSource, ResolvedPlan, Result, SourceFailure } from "@pylons/contracts";
+import type { ConfigReplacement } from "@pylons/contracts";
 import { capability, deferred, extension, flush, harness, plan, request, signal } from "./fixtures.js";
 
 test("opaque revisions are not sorted; desired/applied follow actual supported config result", async () => {
   const replacement = deferred<ConfigReplacement>();
   const started = deferred<string>();
-  const h = harness(plan(undefined, "z"), {
+  const initial = plan(undefined, "z");
+  const h = harness(initial, {
     async replace(revision) {
       started.resolve(revision);
       return replacement.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(initial);
   await h.runtime.demand(capability, signal());
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "a"));
-  const pending = h.runtime.refresh();
+  const pending = h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 8 }], "a"));
   expect(await started.promise).toBe("a");
   expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("z");
   expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("z");
@@ -39,49 +39,33 @@ test("unsupported replacement and failures never claim applied and disable stays
             },
           };
     const h = harness(undefined, hooks);
-    await h.runtime.refresh();
+    await h.runtime.apply(plan());
     await h.runtime.demand(capability, signal());
-    h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
-    await h.runtime.refresh();
+    await h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
     expect(h.runtime.snapshots()[0]?.generation.appliedRevision).toBe("r1");
     expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("r2");
     expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-    h.setPlan(plan([{ id: "base", entries: [extension()], enabled: false }], "r3"));
-    await h.runtime.refresh();
+    await h.runtime.apply(plan([{ id: "base", entries: [extension()], enabled: false }], "r3"));
     expect((await h.runtime.demand(capability, signal())).success).toBe(false);
     expect(h.runtime.snapshots()[0]?.state).toBe("disabled");
     await h.runtime.shutdown();
   }
 });
 
-test("offline and invalid snapshots leave the plan usable without a plan timer until disabled or removed", async () => {
-  let sourceResult: Result<ResolvedPlan, SourceFailure> = { success: true, data: plan() };
-  const source: PlanSource = {
-    async read() {
-      return sourceResult;
-    },
-  };
-  const h = harness(undefined, {}, { source });
-  await h.runtime.refresh();
+test("the incumbent has no plan timer and a wrong-context apply cannot disable or remove it", async () => {
+  const h = harness();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
   expect(h.clock.pending).toBe(0);
-  sourceResult = { success: false, error: { code: "unavailable" } };
   h.clock.advance(86_400_000);
-  expect((await h.runtime.refresh()).success).toBe(false);
+  expect(await h.runtime.apply(plan([], "wrong-context", "other"))).toEqual({ success: false, error: { code: "invalid-plan" } });
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(true);
-  const received = plan(undefined, "new");
-  for (const mismatch of [{ sourceId: "" }, { revision: "wrong-revision" }, { authorizationId: "other" }]) {
-    const provenance = Object.freeze({ ...received.provenance, ...mismatch });
-    sourceResult = { success: true, data: Object.freeze({ ...received, provenance }) };
-    expect(await h.runtime.refresh()).toEqual({ success: false, error: { code: "invalid-plan" } });
-  }
   expect(h.clock.pending).toBe(0);
   for (const value of [plan([{ id: "base", entries: [extension()], enabled: false }], "disable"), plan([], "remove")]) {
     const removing = value.inventory.installations.length === 0;
     const before = h.runtime.snapshots()[0]?.generation;
     const start = h.events.length;
-    sourceResult = { success: true, data: value };
-    expect((await h.runtime.refresh()).success).toBe(true);
+    expect((await h.runtime.apply(value)).success).toBe(true);
     expect(h.runtime.metadata()).toHaveLength(0);
     expect((await h.runtime.demand(capability, signal())).success).toBe(false);
     expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
@@ -98,33 +82,6 @@ test("offline and invalid snapshots leave the plan usable without a plan timer u
   expect(h.clock.pending).toBe(0);
 });
 
-test("serialized coalesced reread discards superseded source result", async () => {
-  const first = deferred<Result<ResolvedPlan, SourceFailure>>();
-  let reads = 0;
-  let concurrent = 0;
-  let maxConcurrent = 0;
-  const source: PlanSource = {
-    async read() {
-      reads++;
-      concurrent++;
-      maxConcurrent = Math.max(concurrent, maxConcurrent);
-      const result: Result<ResolvedPlan, SourceFailure> = reads === 1 ? await first.promise : { success: true, data: plan(undefined, "new") };
-      concurrent--;
-      return result;
-    },
-  };
-  const h = harness(undefined, {}, { source });
-  const one = h.runtime.refresh();
-  const two = h.runtime.refresh();
-  first.resolve({ success: true, data: plan(undefined, "old") });
-  await Promise.all([one, two]);
-  expect(reads).toBe(2);
-  expect(maxConcurrent).toBe(1);
-  expect(h.runtime.snapshots()[0]?.generation.desiredRevision).toBe("new");
-  expect(h.events.some((event) => event.kind === "state-changed" && event.snapshot.generation.desiredRevision === "old")).toBe(false);
-  await h.runtime.shutdown();
-});
-
 test("shutdown during replacement prevents late application", async () => {
   const replacing = deferred<string>();
   const completion = deferred<ConfigReplacement>();
@@ -134,10 +91,9 @@ test("shutdown during replacement prevents late application", async () => {
       return completion.promise;
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   await h.runtime.demand(capability, signal());
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
-  const pending = h.runtime.refresh();
+  const pending = h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 8 }], "r2"));
   await replacing.promise;
   await h.runtime.shutdown();
   completion.resolve({ kind: "applied", appliedRevision: "r2" });
@@ -148,32 +104,9 @@ test("shutdown during replacement prevents late application", async () => {
   expect(h.clock.pending).toBe(0);
 });
 
-test("explicit unauthorized source revokes ready admission", async () => {
-  let authorized = true;
-  const h = harness(
-    undefined,
-    {},
-    {
-      source: {
-        async read() {
-          return authorized ? { success: true, data: plan() } : { success: false, error: { code: "unauthorized" } };
-        },
-      },
-    },
-  );
-  await h.runtime.refresh();
-  await h.runtime.demand(capability, signal());
-  authorized = false;
-  await h.runtime.refresh();
-  expect(h.clock.now()).toBe(0);
-  expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
-  expect(h.runtime.metadata()).toHaveLength(0);
-  await h.runtime.shutdown();
-});
-
 test.each(["shutdown", "live"])("unactivated reconfiguration publishes a coherent view before notifying (%s)", async (mode) => {
   const h = harness();
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const original = h.runtime.snapshots()[0]?.generation.generationId;
   const events: string[] = [];
   let closed = false;
@@ -185,8 +118,7 @@ test.each(["shutdown", "live"])("unactivated reconfiguration publishes a coheren
     if (mode === "shutdown") void h.runtime.shutdown();
   });
   h.runtime.onState(({ state }) => events.push(state));
-  h.setPlan(plan([{ id: "base", entries: [extension()], value: 7 }], "r2"));
-  const result = await h.runtime.refresh();
+  const result = await h.runtime.apply(plan([{ id: "base", entries: [extension()], value: 7 }], "r2"));
   const final = h.runtime.snapshots()[0];
   expect(observedRevision).toBe("r2");
   if (mode === "live") {

@@ -53,9 +53,9 @@ function edges(selection: Selection, selections: readonly Selection[], hosts: re
 
 export function buildSelectedPlan(selections: readonly Selection[], hosts: readonly HostCapability[], cancellation?: Cancellation): SelectedPlan {
   const entries = selections.filter((selection) => selection.eligible).map((selection) => edges(selection, selections, hosts, cancellation));
-  const { nodes, cycles, blocked } = analyzeDependencies(entries);
+  const { cycles, blocked } = analyzeDependencies(entries);
   const dependencies = new Map<string, readonly string[]>();
-  for (const { id, required } of nodes.values()) dependencies.set(id, required);
+  for (const { id, required } of entries) dependencies.set(id, required);
   return {
     dependencies,
     cycles,

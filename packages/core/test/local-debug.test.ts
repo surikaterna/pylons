@@ -1,8 +1,7 @@
 import { expect, test } from "bun:test";
 import type { ActivatedInstance, ActivationContext, InvocationContext, LifecycleEvent, Provider, RuntimeState } from "@pylons/contracts";
-import { createLocalDebugRuntime, type LocalDebugOptions } from "../src/local-debug.js";
+import { createLocalDebugRuntime, type LocalDebugOptions, type LocalDebugRuntime } from "../src/local-debug.js";
 import { RuntimeConfigurationError } from "../src/runtime.js";
-import type { Runtime } from "../src/types.js";
 import { capability, deferred, flush, plan, request, signal, TestClock } from "./fixtures.js";
 import { providerActivation, TrackedSignal } from "./invocation-cancellation-fixtures.js";
 
@@ -91,8 +90,9 @@ function frameOptions({
 test("local frame stays discoverable and only waits for cancellation while provider is pending", async () => {
   const { options, clock, lifetime, state, entered, completion, events } = frame();
   const runtime = createLocalDebugRuntime(options);
-  expect(await runtime.refresh()).toEqual({ success: true, data: undefined });
+  expect(await runtime.prepared).toEqual({ success: true, data: undefined });
   expect(state.loads).toBe(0);
+  expect(runtime.snapshots()[0]?.state).toBe("blocked");
   clock.advance(100_000);
   expect(runtime.metadata().map(({ pluginId }) => pluginId)).toEqual(["base"]);
   expect(await runtime.demand(capability, signal())).toEqual({ success: true, data: undefined });
@@ -116,7 +116,8 @@ test("local frame stays discoverable and only waits for cancellation while provi
   const eventsAfterClose = events.length;
   completion.resolve({ success: true, data: "not delivered" });
   await flush();
-  expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
+  expect(await runtime.prepared).toEqual({ success: true, data: undefined });
+  expect(runtime.metadata()).toEqual([]);
   expect((await runtime.invoke(capability, "", request())).success).toBe(false);
   expect(state.invocations).toBe(1);
   expect(events).toHaveLength(eventsAfterClose);
@@ -146,7 +147,7 @@ test("local debug fixes host provider registration without caching readiness", a
     ],
   });
   expect(reads).toBe(1);
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.prepared).success).toBe(true);
   expect((await runtime.invoke(target, null, request())).success).toBe(false);
   ready = true;
   expect(await runtime.invoke(target, null, request())).toEqual({ success: true, data: true });
@@ -168,7 +169,7 @@ test("local artifact admission still times out and provider never starts", async
       },
     },
   });
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.prepared).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   hold = true;
   const blocked = runtime.invoke(capability, "", request());
@@ -183,7 +184,7 @@ test("local artifact admission still times out and provider never starts", async
 test("explicit revoke is terminal for a fixed frame even while its unbounded handler is pending", async () => {
   const f = frame();
   const runtime = createLocalDebugRuntime(f.options);
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.prepared).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(true);
   const invoking = runtime.invoke(capability, "", request());
   const context = await f.entered.promise;
@@ -194,19 +195,32 @@ test("explicit revoke is terminal for a fixed frame even while its unbounded han
   expect((await invoking).success).toBe(false);
   expect((await revoking).success).toBe(true);
   f.completion.resolve({ success: true, data: "stale" });
-  expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
+  expect((await runtime.prepared).success).toBe(true);
+  expect(runtime.metadata()).toEqual([]);
   expect((await runtime.demand(capability, signal())).success).toBe(false);
   expect(f.state).toMatchObject({ loads: 1, invocations: 1 });
   await runtime.shutdown();
   expect(f.lifetime.subscriptions).toBe(0);
 
   const fresh = createLocalDebugRuntime(frame().options);
-  expect((await fresh.refresh()).success).toBe(true);
+  expect((await fresh.prepared).success).toBe(true);
   expect((await fresh.demand(capability, signal())).success).toBe(true);
   await fresh.shutdown();
 });
 
-test("local frame requires local construction and a live host lifetime", async () => {
+test("local debug rejects an invocation deadline before preparation", () => {
+  const { options, state } = frame();
+  expect(() =>
+    createLocalDebugRuntime({
+      ...options,
+      // @ts-expect-error a local handler must not have a deadline
+      bounds: { ...options.bounds, invocation: 100 },
+    }),
+  ).toThrow(RuntimeConfigurationError);
+  expect(state.policy).toBe(0);
+});
+
+test("local frame rejects wire plans and skips preparation when constructed closed", async () => {
   const { options, candidate, lifetime, state } = frame();
   expect(() =>
     createLocalDebugRuntime({
@@ -224,7 +238,7 @@ test("local frame requires local construction and a live host lifetime", async (
   ).toThrow(RuntimeConfigurationError);
   lifetime.cancel();
   const runtime = createLocalDebugRuntime(options);
-  expect(await runtime.refresh()).toEqual({ success: false, error: { code: "closed" } });
+  expect(await runtime.prepared).toEqual({ success: false, error: { code: "closed" } });
   expect(state.policy).toBe(0);
   expect(lifetime.subscriptions).toBe(0);
   await runtime.shutdown();
@@ -268,7 +282,7 @@ for (const { boundary, origin } of revocationBoundaries.flatMap((boundary) => re
   test(`${origin} revocation at ${boundary} synchronously bars work and stale notifications`, async () => {
     const f = revocationFixture(boundary === "ready");
     const observed: RuntimeState[] = [];
-    let reentered: ReturnType<Runtime["shutdown"]> | undefined;
+    let reentered: ReturnType<LocalDebugRuntime["shutdown"]> | undefined;
     let duringRevocation: unknown;
     const runtime = createLocalDebugRuntime({
       ...f.options,
@@ -294,7 +308,7 @@ for (const { boundary, origin } of revocationBoundaries.flatMap((boundary) => re
       if (origin === "subscriber" && state === boundary) revoke();
     });
     runtime.onState(({ state }) => observed.push(state));
-    expect((await runtime.refresh()).success).toBe(true);
+    expect((await runtime.prepared).success).toBe(true);
     expect((await runtime.demand(capability, signal())).success).toBe(false);
     const closing = runtime.shutdown();
     expect(reentered).toBe(closing);
@@ -317,7 +331,7 @@ test("abandonment whose stopped observer revokes the frame cannot recreate a gen
   const { options, lifetime } = frame();
   const entered = deferred<void>();
   const caller = new TrackedSignal();
-  let reentered: ReturnType<Runtime["shutdown"]> | undefined;
+  let reentered: ReturnType<LocalDebugRuntime["shutdown"]> | undefined;
   const runtime = createLocalDebugRuntime({
     ...options,
     loader: {
@@ -334,7 +348,7 @@ test("abandonment whose stopped observer revokes the frame cannot recreate a gen
   });
   const observed: RuntimeState[] = [];
   runtime.onState(({ state }) => observed.push(state));
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.prepared).success).toBe(true);
   const original = runtime.snapshots()[0]?.generation.generationId;
   const demand = runtime.demand(capability, caller);
   await entered.promise;
@@ -367,7 +381,7 @@ test("revoking a published provider closes admission immediately and bounds clea
   runtime.onState(({ state }) => {
     if (f.lifetime.cancelled) afterRevoke.push(state);
   });
-  expect((await runtime.refresh()).success).toBe(true);
+  expect((await runtime.prepared).success).toBe(true);
   expect((await runtime.demand(capability, signal())).success).toBe(false);
   expect(stateAfterCancel).toBe("stopped");
   expect(afterRevoke).toEqual(["withdrawn", "stopped"]);

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { InvocationFailure, JsonValue, Result } from "@pylons/contracts";
 import { capability, extension, flush, harness, plan, request, signal, TestClock } from "./fixtures.js";
-import { countedProvider, invocationHarness, pendingOperation, providerActivation, start, TrackedSignal } from "./invocation-cancellation-fixtures.js";
+import { countedProvider, invocationHarness, pendingOperation, providerActivation, TrackedSignal } from "./invocation-cancellation-fixtures.js";
 
 type Outcome = Result<JsonValue, InvocationFailure>;
 const cancelled: Outcome = { success: false, error: { code: "cancelled" } };
@@ -18,7 +18,8 @@ for (const reject of [false, true]) {
       void fixture.runtime.shutdown();
       throw new Error("host unsubscribe failed");
     });
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     expect(() => clock.advance(100)).not.toThrow();
@@ -45,7 +46,8 @@ for (const cancel of [false, true]) {
     const caller = new TrackedSignal(() => {
       throw new Error("host unsubscribe failed");
     });
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     if (cancel) expect(() => caller.cancel()).not.toThrow();
@@ -65,7 +67,8 @@ for (const later of laterActions) {
     const work = pendingOperation<Outcome>(clock, cancelled);
     const caller = new TrackedSignal();
     const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     expect(work.state().active).toBe(true);
@@ -94,7 +97,8 @@ test("timeout classification is latched before synchronous cancellation reentry"
   shutdown = () => {
     void fixture.runtime.shutdown();
   };
-  await start(fixture);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+  expect((await fixture.runtime.startup()).success).toBe(true);
   const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
   await work.entered;
   clock.advance(100);
@@ -114,7 +118,8 @@ for (const result of [
     const caller = new TrackedSignal();
     const work = pendingOperation<Outcome>(clock, cancelled);
     const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     work.finish(result);
@@ -132,7 +137,8 @@ test("settled provider rejection is not reclassified or spuriously cancelled", a
   const work = pendingOperation<Outcome>(clock);
   const caller = new TrackedSignal();
   const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-  await start(fixture);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+  expect((await fixture.runtime.startup()).success).toBe(true);
   const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
   await work.entered;
   work.fail();
@@ -150,7 +156,8 @@ test("one request timeout leaves concurrent call and shared generation usable", 
   const firstCaller = new TrackedSignal();
   const secondCaller = new TrackedSignal();
   const fixture = invocationHarness({ invoke: (input, context) => (input === "slow" ? slow.start(context) : survivor.start(context)) }, clock);
-  await start(fixture);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+  expect((await fixture.runtime.startup()).success).toBe(true);
   const first = fixture.runtime.invoke(capability, "slow", request("alice", firstCaller));
   await slow.entered;
   clock.advance(50);
@@ -175,23 +182,19 @@ for (const earlier of earlierActions) {
     const clock = new TestClock();
     const work = pendingOperation<Outcome>(clock, cancelled);
     const caller = new TrackedSignal();
-    let denied = false;
     const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-    const source = fixture.runtime;
-    await start(fixture);
-    const pending = source.invoke(capability, null, request("alice", caller));
+    const { runtime } = fixture;
+    expect((await runtime.apply(plan([]))).success).toBe(true);
+    expect((await runtime.startup()).success).toBe(true);
+    const pending = runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     if (earlier === "caller") caller.cancel();
-    else if (earlier === "shutdown") await source.shutdown();
-    else {
-      fixture.revoke();
-      denied = true;
-      await source.refresh();
-    }
+    else if (earlier === "shutdown") await runtime.shutdown();
+    else await runtime.revoke();
     expect(work.state()).toEqual({ active: false, cancellations: 1, cancelled: true });
     expect(await pending).toEqual({ success: false, error: { code: earlier === "caller" ? "cancelled" : "unavailable" } });
-    if (denied) expect((await source.startup()).success).toBe(false);
-    await source.shutdown();
+    if (earlier === "revocation") expect((await runtime.startup()).success).toBe(false);
+    await runtime.shutdown();
     expect(caller.subscriptions).toBe(0);
     expect(clock.pending).toBe(0);
   });
@@ -204,7 +207,8 @@ for (const settlement of settlements) {
     const work = pendingOperation<Outcome>(clock);
     const caller = new TrackedSignal();
     const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     await work.entered;
     clock.advance(100);
@@ -225,7 +229,8 @@ test("already cancelled caller does not enter provider", async () => {
   const counted = countedProvider(successful);
   const clock = new TestClock();
   const fixture = invocationHarness(counted.provider, clock);
-  await start(fixture);
+  expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+  expect((await fixture.runtime.startup()).success).toBe(true);
   const caller = new TrackedSignal();
   caller.cancel();
   expect(await fixture.runtime.invoke(capability, null, request("alice", caller))).toEqual(cancelled);
@@ -258,7 +263,8 @@ for (const inline of [true, false]) {
     const caller = new TrackedSignal();
     const work = pendingOperation<Outcome>(clock, cancelled, () => steps.push("cancel"));
     const fixture = invocationHarness({ invoke: (_input, context) => work.start(context) }, clock);
-    await start(fixture);
+    expect((await fixture.runtime.apply(plan([]))).success).toBe(true);
+    expect((await fixture.runtime.startup()).success).toBe(true);
     armed = true;
     const pending = fixture.runtime.invoke(capability, null, request("alice", caller));
     if (!inline) {
@@ -286,7 +292,7 @@ test("late timed-out provider cannot publish into a recovered scoped plugin gene
     },
     { clock },
   );
-  await fixture.runtime.refresh();
+  await fixture.runtime.apply(plan());
   await fixture.runtime.demand(capability, signal());
   const oldGeneration = fixture.runtime.snapshots()[0]?.generation.generationId;
   const caller = new TrackedSignal();
@@ -296,10 +302,8 @@ test("late timed-out provider cannot publish into a recovered scoped plugin gene
   expect(await pending).toEqual({ success: false, error: { code: "provider-failed" } });
   expect(fixture.runtime.snapshots()[0]?.state).toBe("ready");
   expect(await fixture.runtime.invoke(capability, "still-ready", request("bob", new TrackedSignal()))).toEqual(successful);
-  fixture.setPlan(plan([{ id: "base", entries: [extension()], enabled: false }], "disabled"));
-  await fixture.runtime.refresh();
-  fixture.setPlan(plan([{ id: "base", entries: [extension()] }], "recovered"));
-  await fixture.runtime.refresh();
+  await fixture.runtime.apply(plan([{ id: "base", entries: [extension()], enabled: false }], "disabled"));
+  await fixture.runtime.apply(plan([{ id: "base", entries: [extension()] }], "recovered"));
   await fixture.runtime.demand(capability, signal());
   expect(fixture.runtime.snapshots()[0]?.generation.generationId).not.toBe(oldGeneration);
   const recovered = fixture.runtime.snapshots();

@@ -1,6 +1,6 @@
 # Historical packed browser size evidence (armada-g3w4o)
 
-For the explicit-lifetime comparison, see
+For the historical #5/base and the pending integrated host-acquisition comparison, see
 [current size and pin qualification](validation.md#separate-size-and-pin-qualification).
 
 Run from the Pylons worktree, with `bun` 1.4.2 on `PATH`, Git, `tar`, GNU
@@ -39,8 +39,8 @@ the selected profile for each side.
 ## What is measured
 
 - **Core (trusted)** re-exports all ordinary Core values (`createRuntime`,
-  `RuntimeConfigurationError`, `createVersionOwnership`). The host supplies
-  an immutable coherent plan. **Core (checked)** keeps that whole API and adds
+  `RuntimeConfigurationError`, `createVersionOwnership`). In the current API
+  the host passes an immutable coherent plan to `runtime.apply`. **Core (checked)** keeps that whole API and adds
   the live installed Contracts `parseResolvedPlan` export for untrusted ingress.
 - The **adapter** is the actual `createBrowserLoader` export; the combined
   profiles use the same corresponding exports. **Bare MF2** re-exports

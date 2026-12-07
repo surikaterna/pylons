@@ -87,9 +87,9 @@ async function expiredBrowser(): Promise<void> {
     await page.locator("#lifecycle-filter").selectOption("selected");
     check(!(await page.locator("#lifecycle").textContent())?.includes("B plan:"), "diagnostics-source-filter-selected");
     await page.locator("#shutdown").click();
-    const before = await page.locator("#lifecycle").textContent();
-    await page.locator("#lifecycle-filter").selectOption("all");
-    check((await page.locator("#lifecycle").textContent()) === before, "diagnostics-filter-owned-disposal");
+    check(await page.locator("#lifecycle-filter").isDisabled(), "diagnostics-closed-filter");
+    await page.locator("#lifecycle-filter").dispatchEvent("change");
+    check((await page.locator("#lifecycle").textContent()) === "", "diagnostics-filter-owned-disposal");
   } finally {
     await browser.close();
     await fixture.stop();

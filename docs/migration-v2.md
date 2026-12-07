@@ -2,7 +2,7 @@
 
 > Historical migration for the earlier v2 plan wire. The examples and lifetime
 > behavior below are not current. For current producer and reader changes see
-> [Migrate the plan wire to v3](explicit-plan-lifetime.md).
+> [Host-owned acquisition and plan lifetime](explicit-plan-lifetime.md).
 
 Migrate producers and readers together. The public packages are still unpublished
 at `0.0.0`; wire versions are independent of package versions.

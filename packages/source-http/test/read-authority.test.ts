@@ -1,8 +1,8 @@
 import { expect, spyOn, test } from "bun:test";
 import { parseResolvedPlan } from "@pylons/contracts";
-import { createHttpDefinitionCatalog, createHttpPlanSource } from "../src/index.js";
+import { createHttpDefinitionCatalog, readHttpPlan } from "../src/index.js";
 import type { HttpSourceOptions, MetadataGrant, TransportFailure } from "../src/types.js";
-import { Cancel, context, deferred, definition, options, plan, TestClock } from "./fixtures.js";
+import { Cancel, context, deferred, definition, options, parsedPlan, plan, TestClock } from "./fixtures.js";
 
 const grant = { sourceId: "fixture", authorizedUntil: 1300, maxFreshnessMilliseconds: 300 };
 const success = { success: true, data: { status: 200, body: JSON.stringify(plan()) } } as const;
@@ -15,9 +15,7 @@ const limits = [
 ] as const;
 
 function read(kind: (typeof kinds)[number], settings: HttpSourceOptions, cancellation = new Cancel(), bound = context) {
-  return kind === "plan"
-    ? createHttpPlanSource(settings).read(bound, cancellation)
-    : createHttpDefinitionCatalog(settings, bound).read(definition, cancellation);
+  return kind === "plan" ? readHttpPlan(settings, bound, cancellation) : createHttpDefinitionCatalog(settings, bound).read(definition, cancellation);
 }
 
 function expectedDefinition() {
@@ -75,7 +73,7 @@ for (const kind of kinds) {
         const caller = new Cancel();
         const result = await read(kind, timedSettings(clock, authorizedUntil, maxFreshnessMilliseconds), caller);
         if (finish !== 1199) expect(result).toEqual(unavailable);
-        else if (kind === "plan") expect(result).toEqual({ success: true, data: plan() });
+        else if (kind === "plan") expect(result).toEqual({ success: true, data: parsedPlan() });
         else expect(result).toEqual({ success: true, data: expectedDefinition() });
         expect(clock.timers.size).toBe(0);
         expect(caller.subscriptions).toBe(0);
@@ -119,9 +117,8 @@ for (const kind of kinds) {
       },
     });
     const settings = { ...options("http://fixture.invalid", clock), transport: { read: async () => success } };
-    const source = createHttpPlanSource(settings);
     const catalog = createHttpDefinitionCatalog(settings, context);
-    const start = () => (kind === "plan" ? source.read(context, new Cancel()) : catalog.read(definition, new Cancel()));
+    const start = () => (kind === "plan" ? readHttpPlan(settings, context, new Cancel()) : catalog.read(definition, new Cancel()));
     const earlier = await start();
     expect(await later.promise).toBe(true);
     expect(earlier).toEqual(cancelled);
@@ -242,7 +239,7 @@ for (const kind of kinds) {
         wire.resolve(success);
         const outcome = await result;
         if (finish >= 1200) expect(outcome).toEqual(unavailable);
-        else if (kind === "plan") expect(outcome).toEqual({ success: true, data: plan() });
+        else if (kind === "plan") expect(outcome).toEqual({ success: true, data: parsedPlan() });
         else expect(outcome).toEqual({ success: true, data: expectedDefinition() });
         expect(clock.timers.size).toBe(0);
       }

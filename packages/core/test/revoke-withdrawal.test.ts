@@ -7,16 +7,17 @@ const invoked: Result<null, never> = { success: true, data: null };
 const secondary = { capabilityId: "secondary", contractVersion: "opaque" };
 const capabilities = [capability, secondary];
 const candidate = (revision: string) => plan([{ id: "base", entries: [extension("entry", [], capabilities)] }], revision);
+const rejected = candidate("r2");
 
 function controls() {
   const held = deferred<typeof ok>();
   const entered = deferred<void>();
-  const calls = { reads: 0, policy: 0, cleanup: 0, invoke: 0, replace: 0 };
+  const calls = { policy: 0, cleanup: 0, invoke: 0, replace: 0 };
   let reenter = () => {};
   const hooks: Hooks = {
-    async policy() {
+    async policy({ selection }) {
       calls.policy++;
-      return calls.reads === 1 ? { kind: "allow" } : { kind: "deny", code: "unauthorized" };
+      return selection === rejected.inventory.installations[0] ? { kind: "deny", code: "unauthorized" } : { kind: "allow" };
     },
     async activate({ providers }) {
       for (const provided of capabilities)
@@ -61,11 +62,6 @@ function fixture(phase: string) {
   const first: RuntimeSnapshot[] = [];
   const second: RuntimeSnapshot[] = [];
   const h = harness(candidate("r1"), c.hooks, {
-    source: {
-      async read() {
-        return { success: true, data: candidate(`r${++c.calls.reads}`) };
-      },
-    },
     observer: {
       observe(event) {
         events.push(event);
@@ -85,7 +81,7 @@ function fixture(phase: string) {
 test.each(["cleanup", "provider", "observer", "subscriber"])("reentrant revoke at %s delivers only truthful withdrawals", async (phase) => {
   const f = fixture(phase);
   const { runtime } = f;
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(candidate("r1"))).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   expect(await runtime.invoke(capability, null, request())).toEqual(invoked);
   const [ready] = runtime.snapshots();
@@ -98,11 +94,11 @@ test.each(["cleanup", "provider", "observer", "subscriber"])("reentrant revoke a
     fences.push(runtime.revoke());
     during.push([runtime.snapshots(), runtime.metadata()]);
   });
-  const refresh = runtime.refresh();
+  const applying = runtime.apply(rejected);
   await f.entered.promise;
   await expectPending(fences[0]);
   f.held.resolve(ok);
-  expect((await refresh).success).toBe(false);
+  expect((await applying).success).toBe(false);
   expect(fences).toHaveLength(phase === "provider" ? 3 : phase === "cleanup" ? 1 : 2);
   const revoke = runtime.revoke();
   for (const fence of fences) expect(fence).toBe(revoke);
@@ -111,7 +107,7 @@ test.each(["cleanup", "provider", "observer", "subscriber"])("reentrant revoke a
   expect(runtime.snapshots()).toEqual([denied]);
   expect(runtime.metadata()).toEqual([]);
   expectRequestsFenced(await runtime.demand(capability, signal()), await runtime.invoke(capability, null, request()));
-  expect(f.calls).toEqual({ reads: 2, policy: 7, cleanup: 1, invoke: 1, replace: 0 });
+  expect(f.calls).toEqual({ policy: 7, cleanup: 1, invoke: 1, replace: 0 });
   expect(f.counts()).toEqual({ loads: 1, activations: 1, cleanups: 0, calls: 0 });
   expectFeeds(f, ready, denied);
   await runtime.shutdown();
@@ -185,11 +181,13 @@ function replacementFixture() {
       },
     };
   };
-  const h = harness(pair("r1", 1), { activate });
+  const initial = pair("r1", 1);
+  const h = harness(initial, { activate });
   return {
     ...h,
     replaced,
     cleaned,
+    initial,
     next: pair("r2", 2),
     duringCleanup(callback: () => void) {
       reenter = callback;
@@ -202,7 +200,7 @@ test("revoking during retirement drops a buffered ready transition from an earli
   const { runtime } = f;
   const states: RuntimeSnapshot[] = [];
   runtime.onState((state) => states.push(state));
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(f.initial)).toEqual(ok);
   for (const provided of capabilities) expect(await runtime.demand(provided, signal())).toEqual(ok);
   const previousStates = states.length;
   const previousEvents = f.events.length;
@@ -210,8 +208,7 @@ test("revoking during retirement drops a buffered ready transition from an earli
   f.duringCleanup(() => {
     revoke = runtime.revoke();
   });
-  f.setPlan(f.next);
-  expect((await runtime.refresh()).success).toBe(false);
+  expect((await runtime.apply(f.next)).success).toBe(false);
   expect(revoke).toBe(runtime.revoke());
   expect(await revoke).toEqual(ok);
   expect(f.replaced).toEqual(["base", "other"]);
@@ -249,7 +246,7 @@ test("revoking at the first provider announcement withdraws only the visible pro
   revoke = () => {
     cleanup = runtime.revoke();
   };
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(candidate("r1"))).toEqual(ok);
   expect((await runtime.demand(capability, signal())).success).toBe(false);
   expect(await cleanup).toEqual(ok);
   expect(events.flatMap((event) => (event.kind === "provider-changed" ? [[event.capability, event.ready]] : []))).toEqual([

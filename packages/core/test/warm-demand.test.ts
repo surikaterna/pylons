@@ -24,7 +24,7 @@ test.each(lateDecisions)("warm demand cancels before late policy %s without affe
       return late === "deny" ? denied : allow;
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   expect(await h.runtime.demand(capability, signal())).toEqual(ok);
   const incumbent = h.runtime.snapshots();
   const caller = signal();
@@ -64,7 +64,7 @@ test("revoked warm demand reports epoch loss even when its caller also cancels",
       return { kind: "allow" };
     },
   });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   expect(await h.runtime.demand(capability, signal())).toEqual(ok);
   hold = true;
   const caller = signal();
@@ -105,7 +105,7 @@ test("warm demand checks caller cancellation after final host readiness sampling
       ],
     },
   );
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(initial)).toEqual(ok);
   expect(await h.runtime.demand(capability, signal())).toEqual(ok);
   armed = true;
   expect(await h.runtime.demand(capability, caller)).toEqual(cancelled);
@@ -117,7 +117,7 @@ test("warm policy deny does not retire the generation if caller unsubscribe canc
   const caller = signal();
   let deny = false;
   const h = harness(plan(), { policy: async () => (deny ? denied : allow) });
-  expect(await h.runtime.refresh()).toEqual(ok);
+  expect(await h.runtime.apply(plan())).toEqual(ok);
   expect(await h.runtime.demand(capability, signal())).toEqual(ok);
   deny = true;
   expect(

@@ -66,7 +66,15 @@ export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition
 import type { Scope } from "@pylons/contracts";
 // @ts-expect-error wire validity is no longer public
 import type { Validity } from "@pylons/contracts";
-import type { InvocationContext } from "@pylons/contracts";
+// @ts-expect-error ordinary Core no longer owns acquisition
+import type { PlanSource } from "@pylons/contracts";
+// @ts-expect-error source failures are not a Contracts port
+import type { SourceFailure } from "@pylons/contracts";
+import type { Diagnostic, InvocationContext, RuntimeSnapshot } from "@pylons/contracts";
+// @ts-expect-error acquisition failures do not come from Core diagnostics
+const acquisitionDiagnostic: Diagnostic["code"] = "source-unavailable";
+// @ts-expect-error applied generations do not expire
+const expiry: RuntimeSnapshot["failureCode"] = "expired";
 const definition: PluginDefinition = {schemaVersion:1,identity:{pluginId:"fixture",name:"Fixture",definitionVersion:"d"},contributions:[],extensions:[],dependencies:[]};
 const parsed = parsePluginDefinition(definition);
 const cancellation: Cancellation = {cancelled:false,onCancel:()=>({dispose(){}})};
@@ -144,7 +152,7 @@ installation satisfies JsonValue;
 binding satisfies JsonValue;
 sideband satisfies JsonValue;
 acceptRecord(plan);
-// @ts-expect-error the plan source owns routing, not the verified context
+// @ts-expect-error the host owns routing, not the verified context
 context.scope;
 // @ts-expect-error the generation is runtime-local, not a route
 generation.tenantId;

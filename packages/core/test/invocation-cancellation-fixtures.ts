@@ -10,7 +10,7 @@ import type {
   Provider,
   Result,
 } from "@pylons/contracts";
-import { capability, deferred, harness, plan, TestClock } from "./fixtures.js";
+import { capability, deferred, harness, TestClock } from "./fixtures.js";
 
 const securityProvider: Provider = {
   async invoke() {
@@ -93,18 +93,11 @@ export function pendingOperation<T>(clock: TestClock, cancelledValue?: T, onCanc
 
 export function invocationHarness(provider: Provider, clock = new TestClock()) {
   const security = { capabilityId: "credential-policy", contractVersion: "opaque" };
-  const initial = plan([]);
-  const sourceState = { authorized: true };
   const fixture = harness(
-    initial,
+    undefined,
     {},
     {
       clock,
-      source: {
-        async read() {
-          return sourceState.authorized ? { success: true, data: initial } : { success: false, error: { code: "unauthorized" } };
-        },
-      },
       securityStartupCapabilities: [security],
       hostCapabilities: [
         { capability, provider, isReady: () => true },
@@ -112,17 +105,7 @@ export function invocationHarness(provider: Provider, clock = new TestClock()) {
       ],
     },
   );
-  return {
-    ...fixture,
-    clock,
-    revoke: () => {
-      sourceState.authorized = false;
-    },
-  };
-}
-
-export async function start(fixture: ReturnType<typeof invocationHarness>): Promise<void> {
-  if (!(await fixture.runtime.refresh()).success || !(await fixture.runtime.startup()).success) throw new Error("fixture-startup-failed");
+  return { ...fixture, clock };
 }
 
 export function countedProvider(result: Result<JsonValue, InvocationFailure>) {

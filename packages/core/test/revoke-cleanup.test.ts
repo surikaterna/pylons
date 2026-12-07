@@ -65,13 +65,12 @@ function fixture() {
 
 async function beginReplacement(f: ReturnType<typeof fixture>) {
   const { runtime } = f;
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(plan())).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   const original = runtime.snapshots()[0]?.generation.generationId;
   const invoking = runtime.invoke(capability, null, request("hold"));
   const invocationSignal = await f.invoking.promise;
-  f.setPlan(plan([{ id: "base", entries: [extension()], value: 5 }], "next"));
-  const replacing = runtime.refresh();
+  const replacing = runtime.apply(plan([{ id: "base", entries: [extension()], value: 5 }], "next"));
   const replacementSignal = await f.replacing.promise;
   return { invoking, replacing, invocationSignal, replacementSignal, original };
 }
@@ -79,7 +78,7 @@ async function beginReplacement(f: ReturnType<typeof fixture>) {
 async function finish(
   f: ReturnType<typeof fixture>,
   mode: string,
-  recovery: ReturnType<typeof f.runtime.refresh> | undefined,
+  recovery: ReturnType<typeof f.runtime.apply> | undefined,
   shutdown: ReturnType<typeof f.runtime.shutdown> | undefined,
 ) {
   const { runtime } = f;
@@ -101,11 +100,11 @@ test.each(["recover", "shutdown"])("reentrant cleanup joins revoke, cancels repl
   runtime.onState((event) => events.push(event));
   const pending = await beginReplacement(f);
   let reentered: ReturnType<typeof runtime.revoke> | undefined;
-  let recovery: ReturnType<typeof runtime.refresh> | undefined;
+  let recovery: ReturnType<typeof runtime.apply> | undefined;
   let shutdown: ReturnType<typeof runtime.shutdown> | undefined;
   f.duringCleanup(() => {
     reentered = runtime.revoke();
-    recovery = runtime.refresh();
+    recovery = runtime.apply(plan(undefined, "recovered"));
     if (mode === "shutdown") shutdown = runtime.shutdown();
   });
   const revoking = runtime.revoke();
@@ -141,7 +140,7 @@ test.each(["recover", "shutdown"])("reentrant cleanup joins revoke, cancels repl
 test("explicit revoke synchronously cancels a held invocation and never replays it after recovery", async () => {
   const f = fixture();
   const { runtime } = f;
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(plan())).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   const original = runtime.snapshots()[0]?.generation.generationId;
   const held = runtime.invoke(capability, null, request("hold"));
@@ -153,7 +152,7 @@ test("explicit revoke synchronously cancels a held invocation and never replays 
   f.firstCleanup.resolve(ok);
   expect(await revoking).toEqual(ok);
   expect((await held).success).toBe(false);
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(plan(undefined, "recovered"))).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   f.output.resolve({ success: true, data: "late" });
   await flush();

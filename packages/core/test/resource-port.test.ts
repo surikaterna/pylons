@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ActivationContext, PlanSource, ResourceOwnership, Result } from "@pylons/contracts";
+import type { ActivationContext, ResourceOwnership, Result } from "@pylons/contracts";
 import { capability, deferred, extension, flush, harness, plan, signal } from "./fixtures.js";
 
 const ok: Result<undefined, never> = { success: true, data: undefined };
@@ -7,16 +7,16 @@ const ok: Result<undefined, never> = { success: true, data: undefined };
 function hostFixture() {
   const grant = "fixture-host-grant";
   const sibling = "fixture-sibling-configuration";
+  const locator = "https://fixture.invalid/fixture-host-artifact";
   const initial = plan(
     [
-      { id: "base", entries: [extension()] },
+      { id: "base", entries: [extension()], locator },
       { id: "sibling", values: sibling },
     ],
     "r1",
     grant,
   );
-  const source = { marker: "fixture-host-source", read: async (): ReturnType<PlanSource["read"]> => ({ success: true, data: initial }) };
-  return { initial, source, markers: [grant, sibling, source.marker] };
+  return { initial, markers: [grant, sibling, locator] };
 }
 
 function expectOpaque(resources: ResourceOwnership, markers: readonly string[]): void {
@@ -28,7 +28,7 @@ function expectOpaque(resources: ResourceOwnership, markers: readonly string[]):
 }
 
 test("the activation resource port hides host state and joins owned cleanup", async () => {
-  const { initial, source, markers } = hostFixture();
+  const { initial, markers } = hostFixture();
   const activated = deferred<ActivationContext>();
   const release = deferred<typeof ok>();
   let cleanups = 0;
@@ -38,18 +38,14 @@ test("the activation resource port hides host state and joins owned cleanup", as
       return release.promise;
     },
   };
-  const { runtime, clock } = harness(
-    initial,
-    {
-      async activate(context) {
-        context.providers.register(capability, { invoke: async () => ({ success: true, data: null }) });
-        activated.resolve(context);
-        return { success: true, data: { cleanup: async () => ok } };
-      },
+  const { runtime, clock } = harness(initial, {
+    async activate(context) {
+      context.providers.register(capability, { invoke: async () => ({ success: true, data: null }) });
+      activated.resolve(context);
+      return { success: true, data: { cleanup: async () => ok } };
     },
-    { source },
-  );
-  expect(await runtime.refresh()).toEqual(ok);
+  });
+  expect(await runtime.apply(initial)).toEqual(ok);
   expect(await runtime.demand(capability, signal())).toEqual(ok);
   const { resources } = await activated.promise;
   resources.own(owned);

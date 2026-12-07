@@ -1,15 +1,17 @@
 import type { DefinitionCatalog, VerifiedContext } from "@pylons/contracts";
-import { MetadataReader } from "./transport.js";
+import { type ReadLanes, readMetadata } from "./transport.js";
 import type { HttpSourceOptions } from "./types.js";
 
 export function createHttpDefinitionCatalog(options: HttpSourceOptions, context: VerifiedContext): DefinitionCatalog {
-  const reader = new MetadataReader(options);
+  const lanes: ReadLanes = new Map();
   const bound = Object.freeze({ authorizationId: context.authorizationId });
   return {
     read(definition, cancellation) {
       try {
         const requested = Object.freeze({ pluginId: definition.pluginId, definitionVersion: definition.definitionVersion });
-        return reader.read(
+        return readMetadata(
+          options,
+          lanes,
           { kind: "definition", context: bound, definition: requested },
           cancellation,
           (plan) =>

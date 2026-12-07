@@ -9,7 +9,7 @@ import { type Command, counterCapability } from "./protocol.ts";
 type Stage = Extract<Command, { kind: "stage" }>;
 const context = { authorizationId: "trusted-local-counter" };
 const versionOwnership = createVersionOwnership();
-const bounds = { source: 2000, policy: 2000, load: 2000, activation: 2000, invocation: 35_000, replacement: 2000, cleanup: 2000 };
+const bounds = { policy: 2000, load: 2000, activation: 2000, invocation: 35_000, replacement: 2000, cleanup: 2000 };
 export const cancellation: Cancellation = { cancelled: false, onCancel: () => ({ dispose() {} }) };
 
 function planFor(build: Stage, locator: string) {
@@ -108,11 +108,6 @@ export function candidate(build: Stage) {
     hostContractVersion: "1",
     versionOwnership,
     bounds,
-    source: {
-      async read() {
-        return { success: true, data: plan };
-      },
-    },
     loader: localLoader(build, locator, work),
     policy: {
       async evaluate(request) {
@@ -131,5 +126,5 @@ export function candidate(build: Stage) {
     securityStartupCapabilities: [],
     hostCapabilities: [],
   });
-  return { runtime, assertSettled: work.assertSettled };
+  return { runtime, plan, assertSettled: work.assertSettled };
 }

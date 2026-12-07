@@ -1,3 +1,4 @@
+import { writeSync } from "node:fs";
 import { url } from "node:inspector";
 import type { Runtime } from "@pylons/core";
 import { cancellation, candidate } from "./lifecycle.ts";
@@ -7,9 +8,10 @@ const generations = new Map<number, { runtime: Runtime; digest: string }>();
 
 async function stage(build: Extract<Command, { kind: "stage" }>): Promise<Reply> {
   const { epoch, digest } = build;
-  const { runtime, assertSettled } = candidate(build);
+  const { runtime, plan, assertSettled } = candidate(build);
   try {
-    if (!(await runtime.refresh()).success || !(await runtime.startup()).success) throw new Error("startup refused");
+    const applied = await runtime.apply(plan);
+    if (!applied.success || !(await runtime.startup()).success) throw new Error("startup refused");
     const revision = runtime.snapshots().find(({ state }) => state === "ready")?.generation.appliedRevision;
     if (!revision) throw new Error("startup did not apply");
     generations.set(epoch, { runtime, digest });
@@ -64,5 +66,3 @@ await serve().catch((error: unknown) => {
   console.error(error);
   process.exit(1);
 });
-
-import { writeSync } from "node:fs";

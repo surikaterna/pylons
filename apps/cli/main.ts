@@ -38,10 +38,15 @@ async function command(host: DemoHost, line: string): Promise<void> {
   try {
     const value: unknown = JSON.parse(line);
     const id = object(value) && typeof value.id === "number" ? value.id : 0;
-    console.log(JSON.stringify({ id, response: await host.command(value) }));
+    await host.respond(value, (response) => console.log(JSON.stringify({ id, response })));
   } catch {
     console.log(JSON.stringify({ id: 0, response: { error: "input-failed" } }));
   }
+}
+function reportFailure(host: DemoHost, detailed: boolean, phase: "discovery" | "startup"): void {
+  console.log(JSON.stringify({ code: 2, error: `${phase}-failed` }));
+  process.exitCode = 2;
+  printDiagnostics(host, detailed, `${phase} failed; before shutdown`);
 }
 async function main(): Promise<void> {
   bindLogging();
@@ -57,20 +62,23 @@ async function main(): Promise<void> {
   const host = await serverHost(origin, "cli");
   try {
     if (interactive) {
+      // Session transport readiness; discovery and startup are separate commands.
       console.log(JSON.stringify({ ready: true }));
       await session(host);
       return;
     }
     if (!credential) throw new Error("auth-failed");
     const discovery = await host.discover(credential.tenant);
-    if (!discovery.result.success || discovery.catalog.some((entry) => !entry)) {
-      console.log(JSON.stringify({ code: 2, error: "discovery-failed" }));
-      process.exitCode = 2;
-      printDiagnostics(host, detailed, "discovery failed; before shutdown");
+    const { result: acquired, catalog } = discovery.response();
+    if (!acquired.success || catalog.some((entry) => !entry)) {
+      reportFailure(host, detailed, "discovery");
       return;
     }
     host.initializeSecurity(true);
-    await host.scoped(credential.tenant).startup();
+    if (!discovery.current() || !(await host.startup(credential.tenant)).success || !discovery.current()) {
+      reportFailure(host, detailed, "startup");
+      return;
+    }
     const result = await host.validate(args[1], input);
     console.log(JSON.stringify(result));
     process.exitCode = result.code;

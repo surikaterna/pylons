@@ -83,10 +83,6 @@ function fixture() {
     first,
     second,
     subscription,
-    stage(revision: string, permit: boolean) {
-      c.permit(permit);
-      h.setPlan(candidate(revision, 2));
-    },
   };
 }
 
@@ -94,7 +90,7 @@ type Fixture = ReturnType<typeof fixture>;
 type Runtime = Fixture["runtime"];
 
 async function begin(f: Fixture): Promise<string> {
-  expect(await f.runtime.refresh()).toEqual(ok);
+  expect(await f.runtime.apply(candidate("r1", 1))).toEqual(ok);
   expect(await f.runtime.demand(capability, signal())).toEqual(ok);
   const id = f.runtime.snapshots()[0]?.generation.generationId;
   if (!id) throw new Error("Missing generation");
@@ -120,8 +116,8 @@ async function expectFenced(runtime: Runtime): Promise<void> {
 }
 
 async function recover(f: Fixture, prior: string): Promise<void> {
-  f.stage("r3", true);
-  expect(await f.runtime.refresh()).toEqual(ok);
+  f.permit(true);
+  expect(await f.runtime.apply(candidate("r3", 2))).toEqual(ok);
   expect((await f.runtime.invoke(capability, null, request())).success).toBe(false);
   expect(await f.runtime.demand(capability, signal())).toEqual(ok);
   expect(f.runtime.snapshots()[0]?.generation.generationId).not.toBe(prior);
@@ -153,8 +149,8 @@ test.each(terminalCases)("terminal callback %s / %s keeps ordered g1 fanout", as
     const fence = () => (action === "shutdown" ? runtime.shutdown() : runtime.revoke());
     fences.push(fence(), fence());
   });
-  f.stage("r2", false);
-  expect((await runtime.refresh()).success).toBe(action === "control");
+  f.permit(false);
+  expect((await runtime.apply(candidate("r2", 2))).success).toBe(action === "control");
   expect(fences).toHaveLength(action === "control" ? 0 : 2);
   if (fences.length) {
     expect(fences[0]).toBe(fences[1]);
@@ -198,8 +194,7 @@ test.each(["none", "observer", "first", "second"])("replacement READY callback %
     if (at !== origin || state?.state !== "ready") return;
     fences.push(runtime.revoke(), runtime.revoke());
   });
-  f.stage("r2", true);
-  expect((await runtime.refresh()).success).toBe(!wasFenced);
+  expect((await runtime.apply(candidate("r2", 2))).success).toBe(!wasFenced);
   const ready = `${id}:ready`;
   const final = `${id}:${wasFenced ? "denied" : "ready"}`;
   expect(states(f).slice(start).map(trace)).toEqual(wasFenced ? [ready, final] : [ready]);
@@ -229,8 +224,8 @@ test("terminal dispatch keeps the existing listener snapshot; later events use u
     f.runtime.onState((state) => late.push(state));
     void f.runtime.revoke();
   });
-  f.stage("r2", false);
-  expect((await f.runtime.refresh()).success).toBe(false);
+  f.permit(false);
+  expect((await f.runtime.apply(candidate("r2", 2))).success).toBe(false);
   expect(f.second.at(-1)).toEqual(f.first.find((state) => trace(state) === `${id}:denied`));
   expect(late).toEqual(f.first.slice(-1));
   expect(late[0]?.generation.generationId).not.toBe(id);
@@ -241,7 +236,8 @@ test("a displaced generation's terminal commits even when a later replacement ca
   const other = (value: number) => ({ id: "other", entries: [extension("entry", [], [provided])], value });
   let fence: ReturnType<Runtime["revoke"]> | undefined;
   let installed: string | undefined;
-  const { runtime, events, counts, setPlan } = harness(plan([{ id: "base", entries: [extension()] }, other(1)], "r1"), {
+  const incumbent = plan([{ id: "base", entries: [extension()] }, other(1)], "r1");
+  const { runtime, events, counts } = harness(incumbent, {
     async replace(revision) {
       installed = runtime.snapshots().find((state) => state.generation.definition.pluginId === "base")?.generation.generationId;
       fence = runtime.revoke();
@@ -250,12 +246,12 @@ test("a displaced generation's terminal commits even when a later replacement ca
   });
   const feeds: RuntimeSnapshot[][] = [[], []];
   for (const feed of feeds) runtime.onState((state) => feed.push(state));
-  expect(await runtime.refresh()).toEqual(ok);
+  expect(await runtime.apply(incumbent)).toEqual(ok);
   for (const cap of capabilities) expect(await runtime.demand(cap, signal())).toEqual(ok);
   const id = runtime.snapshots()[0]?.generation.generationId;
   const start = events.length;
-  setPlan(plan([{ id: "base", entries: [extension()], enabled: false }, other(2)], "r2"));
-  expect((await runtime.refresh()).success).toBe(false);
+  const disabling = plan([{ id: "base", entries: [extension()], enabled: false }, other(2)], "r2");
+  expect((await runtime.apply(disabling)).success).toBe(false);
   expect(await fence).toEqual(ok);
   // The replacement callback gets the old coherent public view, but the fence sees the new lookup.
   expect(installed).toBe(id);

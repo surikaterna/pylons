@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
-import { coreLocalRuntimeConsumer, coreLocalTypeConsumer, coreRuntimeConsumer, coreTypeConsumer } from "./core-consumer-fixture.js";
+import { coreLocalRuntimeConsumer, coreLocalTypeConsumer, corePackedRuntimeConsumer, corePlanWorker, coreTypeConsumer } from "./core-consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateTarContents } from "./pack-check.js";
 import { validateContractsManifest, validateCoreManifest } from "./package-policy.js";
@@ -56,6 +56,13 @@ async function declarations(root: string, cwd: string, local: boolean): Promise<
   }
 }
 
+async function installSeparateContracts(cwd: string, contracts: string): Promise<void> {
+  const separate = join(cwd, "separate");
+  await mkdir(separate);
+  await writeFile(join(separate, "package.json"), JSON.stringify({ private: true, dependencies: { "@pylons/contracts": contracts } }));
+  capture([process.execPath, "install", "--ignore-scripts"], separate);
+}
+
 async function consumer(root: string, temp: string): Promise<void> {
   const contracts = await pack(root, temp, "contracts");
   const core = await pack(root, temp, "core");
@@ -73,7 +80,9 @@ async function consumer(root: string, temp: string): Promise<void> {
   );
   console.log(capture([process.execPath, "install"], cwd));
   console.log(`Core installed graph ${JSON.stringify(await installedGraph(cwd, "core"))}`);
-  await writeFile(join(cwd, "consumer.mjs"), coreRuntimeConsumer);
+  await installSeparateContracts(cwd, contracts);
+  await writeFile(join(cwd, "worker.mjs"), corePlanWorker);
+  await writeFile(join(cwd, "consumer.mjs"), corePackedRuntimeConsumer);
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
   await declarations(root, cwd, false);
   const graph = await javascriptClosure(join(cwd, "node_modules/@pylons/core/dist/index.js"), cwd, "core");

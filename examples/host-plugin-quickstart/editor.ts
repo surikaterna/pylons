@@ -77,7 +77,9 @@ async function showTitleActions() {
   revoke.addEventListener("click", () => editor.revoke());
   role.addEventListener("change", () => editor.roleChanged());
   window.addEventListener("pagehide", ({ persisted }) => {
-    if (!persisted) editor.close();
+    // Keep the applied plan in BFCache, but don't admit a read started before navigation.
+    if (persisted) editor.cancelRefresh();
+    else editor.close();
   });
   await editor.refresh();
 }

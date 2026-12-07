@@ -8,10 +8,10 @@ import { type PreparedPlan, replaceConfiguration, sameExecutable, sameValues } f
 import type { Selection } from "./selection.js";
 import type { SelectedPlan } from "./selectionplan.js";
 import { capabilitySelections } from "./selectionplan.js";
-import type { HostCapability, Runtime, RuntimeServices } from "./types.js";
+import type { HostCapability, RuntimeLifecycle, RuntimeServices } from "./types.js";
 
-type Cleanup = ReturnType<Runtime["shutdown"]>;
-type Fence = () => () => void;
+type Cleanup = ReturnType<RuntimeLifecycle["shutdown"]>;
+export type Fence = () => () => void;
 interface DispatchTarget {
   readonly owner: HostCapability | Generation;
   readonly provider: Provider;
@@ -316,12 +316,14 @@ export class Coordinator implements GenerationOwner {
 
   snapshots(): readonly RuntimeSnapshot[] {
     if (this.#transitionView) return this.#transitionView;
+    const terminal = this.closed ? "stopped" : this.revoked ? "denied" : undefined;
     const admission = this.admission;
     const snapshots = Object.freeze(
       [...this.generations.values()]
         .filter((generation) => this.#selectedById.has(generation.selection.id))
         .map((generation) => {
           const snapshot = generation.snapshot();
+          if (terminal) return snapshot.state === terminal ? snapshot : Object.freeze({ ...snapshot, state: terminal });
           return snapshot.state === "ready" && !this.#snapshotReady(generation)
             ? Object.freeze({ ...snapshot, state: "blocked", failureCode: "dependency-missing" })
             : snapshot;
@@ -357,18 +359,19 @@ export class Coordinator implements GenerationOwner {
     // Install both fences and the cleanup join before cancellation, observers or disposers can reenter.
     const prior = this.#admissionCancellation;
     this.#admissionCancellation = new CancellationSource();
-    const cancelRead = fence();
+    const cancelCandidate = fence();
     let finish = (_success: boolean) => {};
     const cleanup = new Promise<boolean>((resolve) => {
       finish = resolve;
     }).then((success): Awaited<Cleanup> => (success ? { success: true, data: undefined } : { success: false, error: { code: "cleanup-failed" } }));
     if (terminal) this.#closing = cleanup;
     else this.#revocation = cleanup;
+    // Withdrawal is authoritative before callbacks, including for membership already changed by apply.
     this.#transitionView = undefined;
     this.#observation.discard();
     if (terminal) this.lifetime.cancel();
     prior.cancel();
-    cancelRead();
+    cancelCandidate();
     this.#observation.flushTerminal();
     for (const [id, generation] of this.generations) {
       if (!terminal && this.closed) break;

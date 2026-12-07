@@ -9,7 +9,7 @@ test("metadata is zero execution; demand is singleflight and invoke checks artif
       return allowed ? { kind: "allow" } : { kind: "deny", code: "untrusted" };
     },
   });
-  expect((await h.runtime.refresh()).success).toBe(true);
+  expect((await h.runtime.apply(plan())).success).toBe(true);
   expect(h.runtime.metadata()).toHaveLength(1);
   expect(h.counts().loads).toBe(0);
   await Promise.all([h.runtime.demand(capability, signal()), h.runtime.demand(capability, signal())]);
@@ -23,18 +23,18 @@ test("metadata is zero execution; demand is singleflight and invoke checks artif
 });
 
 test("declaration-only satisfies plugin presence but never capability readiness", async () => {
-  const h = harness(plan([{ id: "declaration" }, { id: "base", entries: [extension()], dependencies: [pluginDependency("declaration")] }]));
-  await h.runtime.refresh();
+  const present = plan([{ id: "declaration" }, { id: "base", entries: [extension()], dependencies: [pluginDependency("declaration")] }]);
+  const h = harness(present);
+  await h.runtime.apply(present);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   expect(h.counts().loads).toBe(1);
   await h.runtime.shutdown();
-  const absent = harness(
-    plan([
-      { id: "declaration" },
-      { id: "base", entries: [extension()], dependencies: [capabilityDependency({ capabilityId: "absent", contractVersion: "opaque" })] },
-    ]),
-  );
-  await absent.runtime.refresh();
+  const missingCapability = plan([
+    { id: "declaration" },
+    { id: "base", entries: [extension()], dependencies: [capabilityDependency({ capabilityId: "absent", contractVersion: "opaque" })] },
+  ]);
+  const absent = harness(missingCapability);
+  await absent.runtime.apply(missingCapability);
   expect((await absent.runtime.demand(capability, signal())).success).toBe(false);
   expect(absent.counts().loads).toBe(0);
   await absent.runtime.shutdown();
@@ -42,19 +42,19 @@ test("declaration-only satisfies plugin presence but never capability readiness"
 
 test("missing and self required dependencies block before load; optional does not force lazy activation", async () => {
   for (const dependency of [pluginDependency("missing"), pluginDependency("base"), capabilityDependency()]) {
-    const h = harness(plan([{ id: "base", entries: [extension()], dependencies: [dependency] }]));
-    await h.runtime.refresh();
+    const required = plan([{ id: "base", entries: [extension()], dependencies: [dependency] }]);
+    const h = harness(required);
+    await h.runtime.apply(required);
     expect((await h.runtime.demand(capability, signal())).success).toBe(false);
     expect(h.counts().loads).toBe(0);
     await h.runtime.shutdown();
   }
-  const h = harness(
-    plan([
-      { id: "base", entries: [extension()], dependencies: [pluginDependency("lazy", false)] },
-      { id: "lazy", entries: [extension("lazy", [], [])] },
-    ]),
-  );
-  await h.runtime.refresh();
+  const optional = plan([
+    { id: "base", entries: [extension()], dependencies: [pluginDependency("lazy", false)] },
+    { id: "lazy", entries: [extension("lazy", [], [])] },
+  ]);
+  const h = harness(optional);
+  await h.runtime.apply(optional);
   expect((await h.runtime.demand(capability, signal())).success).toBe(true);
   expect(h.counts().loads).toBe(1);
   await h.runtime.shutdown();
@@ -71,8 +71,9 @@ test("ambiguity fails independent of insertion order", async () => {
       { id: "a", entries: [extension()] },
     ],
   ]) {
-    const h = harness(plan(plugins));
-    await h.runtime.refresh();
+    const initial = plan(plugins);
+    const h = harness(initial);
+    await h.runtime.apply(initial);
     expect((await h.runtime.demand(capability, signal())).success).toBe(false);
     expect(h.counts().loads).toBe(0);
     await h.runtime.shutdown();
@@ -105,7 +106,7 @@ function delayed() {
 
 test("one cancelled caller does not cancel another activation lease", async () => {
   const h = delayed();
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const first = signal();
   const one = h.runtime.demand(capability, first);
   const two = h.runtime.demand(capability, signal());
@@ -123,7 +124,7 @@ test("one cancelled caller does not cancel another activation lease", async () =
 
 test("last lease abandonment cancels old identity and later demand gets a fresh generation", async () => {
   const h = delayed();
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const caller = signal();
   const old = h.runtime.demand(capability, caller);
   const context = await h.begun.promise;
@@ -141,7 +142,7 @@ test("last lease abandonment cancels old identity and later demand gets a fresh 
 
 test("shutdown closes admission synchronously and cleans late instance and late resources once", async () => {
   const h = delayed();
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const demand = h.runtime.demand(capability, signal());
   const context = await h.begun.promise;
   const stopping = h.runtime.shutdown();
@@ -183,7 +184,7 @@ test("partial initialization failure attempts every owned disposer despite throw
       throw new Error("private-config");
     },
   });
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   expect((await h.runtime.demand(capability, signal())).success).toBe(false);
   expect(calls).toEqual([1, 2, 3]);
   expect(JSON.stringify(h.events)).not.toContain("private-config");
@@ -194,7 +195,7 @@ test("partial initialization failure attempts every owned disposer despite throw
 
 test("controlled activation timeout withdraws provisional providers and cleans late success", async () => {
   const h = delayed();
-  await h.runtime.refresh();
+  await h.runtime.apply(plan());
   const pending = h.runtime.demand(capability, signal());
   await h.begun.promise;
   h.clock.advance(101);

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { ResolvedPlan, Result } from "@pylons/contracts";
+import type { ParsedResolvedPlan, Result } from "@pylons/contracts";
 import { Coordinator } from "../src/coordinator.js";
 import { createObservation } from "../src/observation.js";
 import { preparePlan } from "../src/reconciliation.js";
@@ -59,7 +59,7 @@ function fixture() {
     coordinator,
     cleaned,
     clock,
-    async apply(data: ResolvedPlan) {
+    async apply(data: ParsedResolvedPlan) {
       const prepared = await preparePlan({ data, evaluate: async () => ({ kind: "allow" }) }, options, observation, signal());
       if (prepared.kind !== "value") throw new Error(`Unexpected preparation: ${prepared.kind}`);
       expect(await coordinator.apply(prepared.value, () => true)).toBe(true);

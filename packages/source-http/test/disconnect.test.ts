@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { createFetchTransport } from "../src/fetch.js";
-import { createHttpPlanSource } from "../src/index.js";
+import { readHttpPlan } from "../src/index.js";
 import { Cancel, context, deferred, options, TestClock } from "./fixtures.js";
 
 test("real hanging HTTP stream aborts underlying connection on caller cancellation and timeout", async () => {
@@ -28,7 +28,7 @@ test("real hanging HTTP stream aborts underlying connection on caller cancellati
     const cancel = new Cancel();
     const clock = new TestClock();
     try {
-      const pending = createHttpPlanSource(options(server.url.href, clock)).read(context, cancel);
+      const pending = readHttpPlan(options(server.url.href, clock), context, cancel);
       await entered.promise;
       if (terminal === "cancel") cancel.cancel();
       else clock.expire();
@@ -85,7 +85,7 @@ test("real oversized never-ending stream is cancelled without unbounded consumpt
     },
   });
   try {
-    expect(await createHttpPlanSource(options(server.url.href)).read(context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
+    expect(await readHttpPlan(options(server.url.href), context, new Cancel())).toEqual({ success: false, error: { code: "invalid-plan" } });
     await disconnected.promise;
   } finally {
     server.stop(true);
@@ -104,7 +104,7 @@ test("real stream disconnect returns safe failure and natural completion cleans 
   const cancel = new Cancel();
   const clock = new TestClock();
   try {
-    expect(await createHttpPlanSource(options(`http://127.0.0.1:${server.port}`, clock)).read(context, cancel)).toEqual({
+    expect(await readHttpPlan(options(`http://127.0.0.1:${server.port}`, clock), context, cancel)).toEqual({
       success: false,
       error: { code: "unavailable" },
     });

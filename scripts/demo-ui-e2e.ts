@@ -2,6 +2,7 @@ import type { Page } from "playwright-core";
 import { startFixture } from "../apps/fixture-server/main.js";
 import { check, waitFor } from "./demo-assert.js";
 import { type Client, client } from "./demo-client.js";
+import { runStartupRegressions } from "./demo-startup-e2e.js";
 
 async function fields(page: Page) {
   return page.evaluate(() => ({
@@ -105,3 +106,4 @@ for (const mode of ["network", "http", "json", "shape", "shutdown-abort", "shutd
   if (!process.argv[2] || process.argv[2] === mode) await run(mode);
 }
 console.log("Compiled browser R1/R2 failure/lifetime regressions passed.");
+if (!process.argv[2]) await runStartupRegressions();

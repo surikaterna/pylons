@@ -44,9 +44,11 @@ needs its own catalog. There is no save or HMR.
    the portable declarations and turns exact release/extension approvals into an
    immutable v3 plan. Its opaque revision identifies the catalog contents;
    the server's absolute grant deadline only gates metadata acceptance, not
-   the installed plan. [`editor-host.ts`](editor-host.ts) binds each plan's
-   exact approved bindings to immutable loader entries and reuses an
-   unchanged entry. After `refresh()`,
+   the installed plan. The host checks catalog issuance, page session and
+   grant again at handoff; failed or stale reads never enter Core.
+   [`editor-host.ts`](editor-host.ts) binds each plan's exact approved bindings
+   to immutable loader entries and reuses an unchanged entry.
+   After `runtime.apply(plan)` succeeds,
    [`title-actions.ts`](title-actions.ts) projects admitted metadata and selection
    snapshots. The declaration-only
    `example:title-point` owns the `title-actions` point (v1), not a menu item.
@@ -272,7 +274,7 @@ and in-place back/forward-cache return. It also checks live staged approval,
 invalid new bytes, stale gestures, and explicit revocation during held demand
 and invocation. There is no Core tenant or routing label. Dev tooling
 installed but disabled must not enter the ordinary client import graph. See
-the [v3 migration](../../docs/explicit-plan-lifetime.md) and
+the [host acquisition guide](../../docs/explicit-plan-lifetime.md) and
 [packed size evidence](../../docs/size.md).
 
 ## Source provenance

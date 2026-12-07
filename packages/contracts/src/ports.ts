@@ -1,17 +1,12 @@
 import type { Cancellation } from "./cancellation.js";
 import type { DefinitionRef, Extension, Host, PluginDefinition } from "./definition.js";
 import type { Disposable } from "./disposable.js";
-import type { Event } from "./event.js";
 import type { ArtifactBinding, Installation } from "./installation.js";
 import type { Result } from "./parsing.js";
-import type { ResolvedPlan } from "./plan.js";
 import type { LifecycleEvent, PluginFactory } from "./runtime.js";
 
 export interface VerifiedContext {
   readonly authorizationId: string;
-}
-export interface SourceFailure {
-  readonly code: "cancelled" | "unavailable" | "unauthorized" | "invalid-plan";
 }
 export interface CatalogFailure {
   readonly code: "cancelled" | "not-found" | "unavailable" | "invalid-definition";
@@ -20,12 +15,6 @@ export interface LoadFailure {
   readonly code: "cancelled" | "denied" | "unsupported-host" | "integrity-mismatch" | "load-failed" | "invalid-factory";
 }
 
-export interface PlanSource {
-  // The host binds routing here. Success yields one detached, deeply immutable,
-  // coherent snapshot for the verified context. Validate untyped inputs before success.
-  read(context: VerifiedContext, cancellation: Cancellation): Promise<Result<ResolvedPlan, SourceFailure>>;
-  readonly onInvalidation?: Event<void>;
-}
 export interface DefinitionCatalog {
   read(definition: DefinitionRef, cancellation: Cancellation): Promise<Result<PluginDefinition, CatalogFailure>>;
 }
@@ -57,15 +46,7 @@ export interface RuntimeObserver {
 }
 export interface Diagnostic {
   readonly level: "debug" | "info" | "warn" | "error";
-  readonly code:
-    | "source-unavailable"
-    | "plan-invalid"
-    | "admission-denied"
-    | "unsupported-kind"
-    | "load-failed"
-    | "activation-failed"
-    | "cleanup-failed"
-    | "restart-required";
+  readonly code: "plan-invalid" | "admission-denied" | "unsupported-kind" | "load-failed" | "activation-failed" | "cleanup-failed" | "restart-required";
   readonly correlation?: string;
 }
 // Implementations must bound correlation length and use host-approved opaque IDs, never payload text.

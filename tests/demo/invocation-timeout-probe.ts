@@ -79,7 +79,7 @@ function cooperativeProvider() {
   };
 }
 
-function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocation: number): RuntimeOptions {
+function options(provider: Provider, invocation: number): RuntimeOptions {
   const capability = { capabilityId: "validation", contractVersion: "1" };
   const security = { capabilityId: "credential-policy", contractVersion: "1" };
   const securityProvider: Provider = {
@@ -91,11 +91,6 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     context: { authorizationId: "verified-probe" },
     host: "cli",
     hostContractVersion: "1",
-    source: {
-      async read() {
-        return { success: true, data: plan };
-      },
-    },
     loader: {
       async load() {
         return { success: false, error: { code: "denied" } };
@@ -109,7 +104,7 @@ function options(plan: ReturnType<typeof emptyPlan>, provider: Provider, invocat
     clock,
     observer: { observe() {} },
     diagnostics: { write() {} },
-    bounds: { source: 1000, policy: 1000, load: 1000, activation: 1000, invocation, replacement: 1000, cleanup: 1000 },
+    bounds: { policy: 1000, load: 1000, activation: 1000, invocation, replacement: 1000, cleanup: 1000 },
     supportedContributionKinds: [],
     securityStartupCapabilities: [security],
     hostCapabilities: [
@@ -149,12 +144,12 @@ async function exercise(mode: Mode, runtime: Runtime, caller: Signal, cooperativ
 async function probe(mode: Mode) {
   const cooperative = cooperativeProvider();
   const caller = new Signal();
-  const runtime = createRuntime(options(emptyPlan(), cooperative.provider, mode === "shutdown" ? 1000 : 20));
+  const runtime = createRuntime(options(cooperative.provider, mode === "shutdown" ? 1000 : 20));
   let receipt: Awaited<ReturnType<typeof exercise>> | undefined;
   try {
-    const refreshed = await runtime.refresh();
+    if (!(await runtime.apply(emptyPlan())).success) throw new Error("probe-apply-failed");
     const startup = await runtime.startup();
-    if (!refreshed.success || !startup.success) throw new Error("probe-startup-failed");
+    if (!startup.success) throw new Error("probe-startup-failed");
     receipt = await exercise(mode, runtime, caller, cooperative);
   } finally {
     cooperative.dispose();

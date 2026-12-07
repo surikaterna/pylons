@@ -1,7 +1,7 @@
 # Three-host, two-tenant private showcase — armada-0wq76.7
 
-Implementation candidate; independent integrated `.8` audit is required before
-source delivery. No registry/version/PR/merge/Ghost adoption. Base source is
+Independent integrated audit is required before source delivery. No
+registry/version/PR/merge/Ghost adoption. The original `.7` demo base was
 `9c1eb16d6f11361863ab1eaa2949fa23e74d0ab2`, plus verified armada-44vqo correction
 (Auditor `01a0f574-161a-79b5-9027-491b6199a410`). Canonical status/evidence live in
 Beads, not this runbook. Owned new source is MIT; existing provenance/specs retained.
@@ -31,8 +31,9 @@ stopping it. Automated checks use isolated loopback namespaces, not a port switc
 Do not expose this synthetic loopback fixture to production/network users.
 
 Tenant selection belongs to this application: it binds each route to its own
-source, grant and runtime. Its HTTP producers emit v3 plan/inventory with v2
-config and v1 definitions; Core does not receive the application's tenant labels.
+HTTP read options, grant, catalog and runtime. Its HTTP producers emit v3
+plan/inventory with v2 config and v1 definitions; Core does not receive the
+application's tenant labels.
 Host diagnostics add those labels separately from runtime-local generation IDs.
 
 ## Try the browser
@@ -166,11 +167,21 @@ There is no automatic renewal.
 ## Real APIs and authority
 
 All roots use `createRuntime`, shared per-root `createVersionOwnership`, actual
-`createHttpPlanSource`, `createHttpDefinitionCatalog`, `createFetchTransport` and the
+`readHttpPlan`, `createHttpDefinitionCatalog`, `createFetchTransport` and the
 chosen `createServerLoader`/`createBrowserLoader`. HTTP fixture metadata/catalog
 endpoints return canonical ResolvedPlan and NEVER execute plugins. Browser/CLI do
 not proxy validation to the server. Server independently reads its named document
 fixture or accepts a bounded JSON document and invokes its own downloaded providers.
+
+The host owns one acquisition lane per tenant. It cancels superseded reads and
+checks the current issuance, security state and read window before calling
+`runtime.apply(result.data)` with the HTTP adapter's exact parser result. A
+failed or stale read does not call Core. Discovery then
+uses the context-bound catalog for exact refs from admitted metadata; the read
+outcomes are reported separately from apply and lifecycle outcomes. Revocation
+and shutdown fence acquisition and Core work. Host response acceptance also
+checks currency, so an older asynchronous discovery cannot publish after a
+newer request or a session fence.
 
 Synthetic credentials are `a-alice`, `a-bob`, `b-alice`, `b-bob`. Authority verifies
 the token and derives tenant; body/query never grants authority. Server headers use
@@ -233,7 +244,7 @@ fresh process/browser realms; no unsafe version reservation clearing.
 Initial fixture read windows are 10s by default in automation and 60s in the
 managed demo. The host metadata authorization grant lasts 65s with
 a 1000ms read freshness bound; transport is bounded to 1000ms/100,000 bytes.
-Core source/load/activation are bounded to 1500ms each; policy, invocation,
+Core load/activation are bounded to 1500ms each; policy, invocation,
 replacement and cleanup to 1000ms each. These are lab choices, not production
 defaults or an SLA. HostClock uses monotonic epoch-coordinate native timers.
 Diagnostic regressions close the read window and check both cold discovery

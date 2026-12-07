@@ -81,7 +81,7 @@ export interface RuntimeSnapshot {
   readonly generation: Generation;
   readonly extensionId?: string;
   readonly state: RuntimeState;
-  readonly failureCode?: "dependency-missing" | "dependency-cycle" | "load-failed" | "activation-failed" | "expired" | "cleanup-failed";
+  readonly failureCode?: "dependency-missing" | "dependency-cycle" | "load-failed" | "activation-failed" | "cleanup-failed";
 }
 export type LifecycleEvent =
   | { readonly kind: "state-changed"; readonly snapshot: RuntimeSnapshot }
