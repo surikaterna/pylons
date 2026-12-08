@@ -4,6 +4,7 @@ import type { HttpTransport } from "@pylons/source-http";
 import { type AcquisitionReceipt, MetadataAcquisition } from "./acquisition.js";
 import { authenticate, type Credential, SecurityPolicy } from "./authority.js";
 import type { Artifact } from "./definitions.js";
+import { DiagnosticHistory } from "./diagnostic-history.js";
 import { diagnosticView } from "./diagnostic-view.js";
 import { DemoError, document, object, reference, security, type Tenant, tenant, tenants, validation, validResult } from "./domain.js";
 import { HostClock, Signal } from "./lifetime.js";
@@ -26,10 +27,11 @@ export class DemoHost {
   #browserStarted = false;
   #startupFailed = false;
   private metadataEnabled = true;
-  private readonly events: { host: Host; scope: Tenant; event: LifecycleEvent; at: number }[] = [];
-  private readonly sourceOutcomes: SourceOutcome[] = [];
+  private readonly events = new DiagnosticHistory<{ host: Host; scope: Tenant; event: LifecycleEvent; at: number }>();
+  private readonly sourceOutcomes = new DiagnosticHistory<SourceOutcome>();
   private readonly changed = new Set<() => void>();
-  private readonly remote: (RemoteEvent & { readonly host: Host; readonly order: number; readonly at: number })[] = [];
+  private readonly remote = new DiagnosticHistory<RemoteEvent & { readonly host: Host; readonly order: number; readonly at: number }>();
+  #remoteOrder = 0;
   private closing = false;
   private readonly disposers: (() => void)[] = [];
   private rootsOwned = 0;
@@ -62,8 +64,9 @@ export class DemoHost {
         desired: snapshot?.generation.desiredRevision ?? value.desired,
         applied: snapshot?.generation.appliedRevision ?? "none",
         host,
-        order: this.remote.length,
         at: this.clock.now(),
+        // Assign at append, after observation can no longer reenter.
+        order: this.#remoteOrder++,
       });
     });
     for (const scope of tenants) this.#runtimes.set(scope, this.#createRuntime(scope, transport));
@@ -73,7 +76,7 @@ export class DemoHost {
     this.#metadata.set(
       scope,
       new MetadataAcquisition(scope, ports, this.clock, (outcomes) => {
-        this.sourceOutcomes.push(...outcomes);
+        for (const outcome of outcomes) this.sourceOutcomes.push(outcome);
         this.notify();
       }),
     );
@@ -272,18 +275,27 @@ export class DemoHost {
     const results = await Promise.all(pending);
     return { results, subscriptions: first.pending + second.pending };
   }
-  report() {
+  diagnosticHistory() {
     return {
-      host: this.host,
       closing: this.closing,
       security: this.#policy.ready,
+      events: structuredClone(this.events.snapshot()),
+      sourceOutcomes: this.sourceOutcomes.snapshot().map((entry) => ({ ...entry })),
+    };
+  }
+  report() {
+    const { closing, security, events, sourceOutcomes } = this.diagnosticHistory();
+    return {
+      host: this.host,
+      closing,
+      security,
       timers: this.clock.pending,
       rootsOwned: this.rootsOwned,
       rootsCleaned: this.rootsCleaned,
       snapshots: Object.fromEntries(tenants.map((scope) => [scope, this.#runtime(scope).snapshots()])),
-      events: [...this.events],
-      sourceOutcomes: [...this.sourceOutcomes],
-      remote: [...this.remote],
+      events,
+      sourceOutcomes,
+      remote: this.remote.snapshot().map((entry) => ({ ...entry })),
       logging: loggingReport(),
     };
   }

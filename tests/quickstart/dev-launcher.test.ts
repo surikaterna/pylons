@@ -4,19 +4,23 @@ import { access, mkdtemp, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { loopbackOrigin } from "../../examples/host-plugin-quickstart/dev/peer.js";
 import { launchEditor } from "../../examples/host-plugin-quickstart/dev/run.js";
+import { type ReadyCase, readyCases } from "./launcher-ready-probe.js";
 import { refused, report, type Scenario, scratchPath, signalCases, workerOrigin } from "./launcher-signal-probe.js";
 
-const probe = join(import.meta.dir, "launcher-signal-probe.ts");
+function readyCase(scenario: Scenario | ReadyCase): scenario is ReadyCase {
+  return readyCases.some((candidate) => candidate === scenario);
+}
 
-function contained(directory: string, scenario: Scenario) {
+function contained(directory: string, scenario: Scenario | ReadyCase) {
+  const probe = join(import.meta.dir, readyCase(scenario) ? "launcher-ready-probe.ts" : "launcher-signal-probe.ts");
   return Bun.spawn(
     ["unshare", "--user", "--map-root-user", "--pid", "--fork", "--kill-child", "--mount-proc", "--", process.execPath, probe, directory, scenario],
     { stdout: "ignore", stderr: "pipe" },
   );
 }
 
-async function exercise(scenario: Scenario) {
-  const directory = await mkdtemp("/tmp/opencode/pylons-launcher-test.");
+async function exercise(scenario: Scenario | ReadyCase) {
+  const directory = await mkdtemp(readyCase(scenario) ? "/var/tmp/pylons-launcher-ready." : "/tmp/opencode/pylons-launcher-test.");
   try {
     const child = contained(directory, scenario);
     // Killing the owned unshare handle kills the namespace init and its descendants.
@@ -48,6 +52,10 @@ async function exercise(scenario: Scenario) {
 
 for (const scenario of signalCases) {
   test(`real CLI reaps its children and retires ports and scratch before ready: ${scenario}`, () => exercise(scenario), 15_000);
+}
+
+for (const scenario of readyCases) {
+  test(`real CLI reports the stop outcome and tears down after ready: ${scenario}`, () => exercise(scenario), 15_000);
 }
 
 test("fixture failure contains only the owned launcher tree", async () => {

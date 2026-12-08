@@ -2,11 +2,12 @@ import type { Diagnostic, DiagnosticSink } from "@pylons/contracts";
 import debug from "debug";
 import { type Event, LoggerFactory } from "slf";
 import slfDebug from "slf-debug";
+import { DiagnosticHistory } from "./diagnostic-history.js";
 import { DemoError, object } from "./domain.js";
 
 const safeCodes = new Set(["plan-invalid", "admission-denied", "unsupported-kind", "load-failed", "activation-failed", "cleanup-failed", "restart-required"]);
 let bound = false;
-const capture: { middleware: string[]; queued: string; backend: string[] } = { middleware: [], queued: "", backend: [] };
+const capture = { middleware: new DiagnosticHistory<string>(), queued: "", backend: new DiagnosticHistory<string>() };
 function driver(value: unknown): value is (...events: Event[]) => void {
   return typeof value === "function";
 }
@@ -38,7 +39,7 @@ export function bindLogging(): void {
   LoggerFactory.setFactory(actual);
 }
 export function loggingReport() {
-  return { ...capture, middleware: [...capture.middleware], backend: [...capture.backend] };
+  return { middleware: capture.middleware.snapshot(), queued: capture.queued, backend: capture.backend.snapshot() };
 }
 // Explicit test seam, never injected into an operational host's bootstrap.
 export function loggingPrivacyProbe(): void {

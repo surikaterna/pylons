@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import type { AdmissionDecision, JsonValue } from "@pylons/contracts";
-import { capability, deferred, extension, harness, plan, request, signal } from "./fixtures.js";
+import type { HostCapability } from "../src/types.js";
+import { capability, capabilityDependency, deferred, extension, harness, plan, pluginDependency, request, signal } from "./fixtures.js";
 
 test.each(["throw", "timeout"])("failed preparation (%s) does not touch the working generation", async (failure) => {
   const policyEntered = deferred<void>();
@@ -172,4 +173,77 @@ test("changed operator approval cannot reuse an executable even when values and 
   expect((await h.runtime.invoke(capability, null, request())).success).toBe(false);
   expect(h.counts()).toEqual({ activations: 1, loads: 1, cleanups: 1, calls: 0 });
   await h.runtime.shutdown();
+});
+
+function mixedSelections() {
+  const trace: string[] = [];
+  const host = (capabilityId: string): HostCapability => ({
+    capability: { capabilityId, contractVersion: "opaque" },
+    isReady: () => {
+      trace.push(`sample:${capabilityId}`);
+      return false;
+    },
+    provider: {
+      async invoke() {
+        return { success: true, data: null };
+      },
+    },
+  });
+  const first = host("first");
+  const second = host("second");
+  const disabled = host("disabled");
+  const optional = (entry: typeof first) => capabilityDependency(entry.capability, false);
+  const initial = plan([
+    { id: "down", dependencies: [pluginDependency("cycle-a")] },
+    { id: "cycle-a", dependencies: [optional(second), pluginDependency("absent"), pluginDependency("cycle-b")] },
+    { id: "disabled", entries: [extension("entry", [optional(disabled)])], enabled: false },
+    { id: "cycle-b", dependencies: [pluginDependency("cycle-a"), optional(first), optional(second)] },
+    { id: "declarations" },
+  ]);
+  const h = harness(
+    initial,
+    {
+      async policy({ definition }) {
+        trace.push(`policy:${definition.identity.pluginId}`);
+        return { kind: "allow" };
+      },
+    },
+    {
+      hostCapabilities: [first, second, disabled],
+      diagnostics: { write: ({ code }) => trace.push(code) },
+    },
+  );
+  h.runtime.onState(({ generation }) => trace.push(`state:${generation.definition.pluginId}`));
+  return { ...h, initial, trace };
+}
+
+test("prepared mixed selections preserve cycle precedence, ordered sampling and optional diagnostics", async () => {
+  const { runtime, initial, trace, counts } = mixedSelections();
+  expect(runtime.snapshots()).toEqual([]);
+  expect((await runtime.apply(initial)).success).toBe(true);
+  expect(runtime.snapshots().map(({ state, failureCode }) => [state, failureCode])).toEqual([
+    ["blocked", "dependency-missing"],
+    ["blocked", "dependency-cycle"],
+    ["disabled", undefined],
+    ["blocked", "dependency-cycle"],
+    ["declaration-only", undefined],
+  ]);
+  expect(trace).toEqual([
+    "policy:down",
+    "policy:cycle-a",
+    "policy:cycle-b",
+    "policy:declarations",
+    "sample:second",
+    "sample:first",
+    "sample:second",
+    "unsupported-kind",
+    "unsupported-kind",
+    "state:down",
+    "state:cycle-a",
+    "state:disabled",
+    "state:cycle-b",
+    "state:declarations",
+  ]);
+  expect(counts().loads).toBe(0);
+  await runtime.shutdown();
 });

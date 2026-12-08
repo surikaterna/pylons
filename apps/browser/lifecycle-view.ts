@@ -3,28 +3,73 @@ import { type Tenant, tenants } from "../shared/domain.js";
 import type { DemoHost } from "../shared/host.js";
 import { LifecycleLabels, type LifecycleRow } from "./lifecycle-model.js";
 
+interface Card {
+  readonly article: HTMLElement;
+  readonly details: HTMLDetailsElement;
+  readonly summary: HTMLElement;
+}
+
 export class LifecycleView {
   private readonly labels = { a: new LifecycleLabels(), b: new LifecycleLabels() };
+  private cards = new Map<string, Card>();
 
   render(host: DemoHost, form: HTMLFormElement): void {
     if (host.closed) return;
+    const target = document.getElementById("lifecycle");
+    if (!target) return;
     const scope = new FormData(form).get("tenant") === "b" ? "b" : "a";
     const filter = document.getElementById("lifecycle-filter");
     const scopes: readonly Tenant[] = filter instanceof HTMLSelectElement && filter.value === "selected" ? [scope] : tenants;
-    const rows = scopes.flatMap((tenant) => {
-      const { snapshots, metadata } = host.describe(tenant);
-      return this.labels[tenant].project(snapshots, metadata).map((row) => card(row, tenant));
-    });
-    const target = document.getElementById("lifecycle");
-    if (!target) return;
-    const heading = text("h3", `Tenant ${scopes.length === 2 ? "A + B" : scope.toUpperCase()} · browser host`);
+    const active = document.activeElement;
+    const heading = this.heading(target);
+    heading.textContent = `Tenant ${scopes.length === 2 ? "A + B" : scope.toUpperCase()} · browser host`;
     const note = text(
       "p",
       "Cards show selections in the current plan for each displayed tenant. Metadata labels describe the matching definition, not readiness.",
     );
-    target.replaceChildren(heading, note, ...rows);
-    if (rows.length === 0) target.append(text("p", "No current selections for the displayed tenants."));
+    const next = this.project(host, scopes);
+    const focused = [...this.cards].find(([, previous]) => previous.summary === active);
+    // Keep the fallback heading mounted through subsequent asynchronous redraws.
+    while (heading.nextSibling) heading.nextSibling.remove();
+    target.append(note, ...[...next.values()].map(({ article }) => article));
+    if (next.size === 0) target.append(text("p", "No current selections for the displayed tenants."));
     this.diagnostics(host, scopes, target);
+    this.cards = next;
+    if (focused) {
+      const retained = next.get(focused[0]);
+      if (retained) retained.summary.focus({ preventScroll: true });
+      else heading.focus();
+    }
+  }
+
+  close(): void {
+    this.cards.clear();
+    for (const tenant of tenants) this.labels[tenant].clear();
+    document.getElementById("lifecycle")?.replaceChildren();
+  }
+
+  private heading(target: HTMLElement): HTMLElement {
+    const current = target.firstElementChild;
+    if (current instanceof HTMLHeadingElement) return current;
+    const heading = document.createElement("h3");
+    heading.tabIndex = -1;
+    target.replaceChildren(heading);
+    return heading;
+  }
+
+  private project(host: DemoHost, scopes: readonly Tenant[]): Map<string, Card> {
+    const next = new Map<string, Card>();
+    for (const tenant of tenants) {
+      const { snapshots, metadata } = host.describe(tenant);
+      for (const row of this.labels[tenant].project(snapshots, metadata)) {
+        if (!scopes.includes(tenant)) continue;
+        const key = `${tenant}:${row.generationId}`;
+        const view = card(row, tenant);
+        view.details.open = this.cards.get(key)?.details.open ?? false;
+        next.set(key, view);
+      }
+    }
+    return next;
   }
 
   private diagnostics(host: DemoHost, scopes: readonly string[], target: HTMLElement): void {
@@ -32,7 +77,7 @@ export class LifecycleView {
     target.append(
       text("h3", "Discovery / source"),
       text("p", `Host-provided security capability: ${view.security ? "ready" : "not ready"} (not a remote plugin).`),
-      text("p", "Last 4 source outcomes per displayed tenant; complete captured history remains in the private diagnostics report."),
+      text("p", "Last 4 retained source outcomes per displayed tenant, in capture order. The private report retains up to 128 per stream."),
     );
     for (const scope of scopes) {
       const outcomes = view.sources.filter((entry) => entry.scope === scope);
@@ -67,7 +112,7 @@ function field(list: HTMLDListElement, label: string, value: string): void {
   list.append(text("dt", label), text("dd", value));
 }
 
-function card(row: LifecycleRow, tenant: Tenant): HTMLElement {
+function card(row: LifecycleRow, tenant: Tenant): Card {
   const { snapshot } = row;
   const { generation } = snapshot;
   const article = document.createElement("article");
@@ -80,7 +125,8 @@ function card(row: LifecycleRow, tenant: Tenant): HTMLElement {
   );
   if (snapshot.failureCode) article.append(text("p", `Failure code: ${snapshot.failureCode}`));
   const details = document.createElement("details");
-  details.append(text("summary", "Generation, extension and revisions"));
+  const summary = text("summary", "Generation, extension and revisions");
+  details.append(summary);
   const list = document.createElement("dl");
   field(list, "Definition version", generation.definition.definitionVersion);
   field(list, "Extension", snapshot.extensionId ?? "not available");
@@ -91,5 +137,5 @@ function card(row: LifecycleRow, tenant: Tenant): HTMLElement {
   field(list, "Tenant scope", tenant);
   details.append(list);
   article.append(details);
-  return article;
+  return { article, details, summary };
 }

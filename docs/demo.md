@@ -22,7 +22,11 @@ bun run demo -- --smoke
 bun run demo
 ```
 
-Managed smoke exits naturally after actual A-valid/B-invalid server-local calls.
+The launcher prints URLs only after server metadata, catalog and security startup
+checks pass for both tenants. These checks do not activate validation providers:
+each host still loads them on demand. A startup failure reports the failing stage
+and exits nonzero without publishing URLs. Managed smoke also checks actual
+A-valid/B-invalid server-local calls before printing URLs and exiting naturally.
 Interactive mode prints browser `http://127.0.0.1:4040/browser`, authoritative server
 ephemeral URL, and CLI fixture origin. Ctrl+C stops owned runtime/transport/fixture
 resources. Interactive supervision has NO automatic child kill deadline: the
@@ -71,9 +75,12 @@ and restart the fixture from this worktree and use its printed origin. A
 closed fixture read window can report `unavailable`, with read-grant guidance.
 Known authorization, unavailability and catalog failures retain their original
 safe codes, alongside generic Core warnings.
-The separate host timeline shows the last 40 observed public lifecycle state/provider
-changes in capture order, including stops and provider withdrawals with actual generation IDs.
-This display window does not remove host history. Host security is labelled host-provided.
+The browser shows the last 4 retained source outcomes per displayed tenant.
+The separate host timeline shows up to 40 retained public lifecycle state/provider
+changes for the displayed tenants, including stops and provider withdrawals with actual generation IDs.
+These display windows are narrower than the private diagnostics report, which keeps
+the newest 128 entries per stream across tenants in capture order (oldest retained first).
+Host security is labelled host-provided.
 
 The native labelled form selects tenant/session, title/reference and validates locally.
 Keyboard Tab/Home/End/Enter works at320/1280px; semantic

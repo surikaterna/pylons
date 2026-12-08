@@ -20,7 +20,9 @@ export async function initialize(context: ActivationContext, plugin: string): Pr
     const controller = new AbortController();
     const subscription = values.ignoreCancel === true ? undefined : context.cancellation.onCancel(() => controller.abort());
     try {
-      await fetch(new URL(`init/${plugin}/${tenant}`, values.origin), { signal: controller.signal });
+      const response = await fetch(new URL(`init/${plugin}/${tenant}`, values.origin), { signal: controller.signal });
+      await response.body?.cancel();
+      if (!response.ok) return false;
     } catch {
       return false;
     } finally {

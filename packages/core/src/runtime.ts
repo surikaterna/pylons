@@ -126,13 +126,19 @@ async function demand(coordinator: Coordinator, requested: Capability, cancellat
     if (!result.success) return result;
     if (!coordinator.admissionCurrent(admission)) return unavailable();
   }
-  const sampled = new Set<Generation>();
-  const owner = coordinator.target(capability, undefined, sampled)?.owner;
+  const readiness = coordinator.readiness(admission);
+  const owner = readiness.target(capability)?.owner;
   const callerCancelled = cancellation.cancelled;
   if (!coordinator.admissionCurrent(admission)) return unavailable();
   if (callerCancelled) return { success: false, error: { code: "cancelled" } };
-  if (!owner || (generation ? owner !== generation : owner instanceof Generation) || !coordinator.readinessCurrent(sampled)) return unavailable();
+  if (!owner || (generation ? owner !== generation : owner instanceof Generation) || !readiness.valid()) return unavailable();
   return { success: true, data: undefined };
+}
+
+function dispatchTarget(coordinator: Coordinator, admission: Cancellation, capability: Capability) {
+  const readiness = coordinator.readiness(admission);
+  const target = readiness.target(capability);
+  return readiness.valid() ? target : undefined;
 }
 
 async function invoke(
@@ -145,14 +151,25 @@ async function invoke(
 ): ReturnType<RuntimeLifecycle["invoke"]> {
   const capability: Capability = { capabilityId, contractVersion };
   const admission = coordinator.admission;
-  const target = context.cancellation.cancelled ? undefined : coordinator.target(capability);
+  const caller = context.cancellation;
+  const target = caller.cancelled ? undefined : dispatchTarget(coordinator, admission, capability);
   const generation = target?.owner instanceof Generation ? target.owner : undefined;
   const current = () => coordinator.admissionCurrent(admission);
-  // Host readiness is sampled, not atomic or observable between checks (including loss followed by regain).
-  const ready = () => !!target && current() && coordinator.securityReady() && !!coordinator.target(capability, target) && current();
   const result = await guardedInvoke(options.clock, input, context, {
+    caller,
     cancellations: generation ? [coordinator.lifetime, admission, generation.lifetime] : [coordinator.lifetime, admission],
-    ready,
+    check(cancellation, entering) {
+      const cancelled = () => cancellation.cancelled || caller.cancelled;
+      // At entry, sample live readiness after the caller callback. Otherwise an
+      // already-failed readiness sample takes precedence over caller cancellation.
+      const entryCancelled = entering && cancelled();
+      const readiness = coordinator.readiness(admission);
+      const ready = !!target && coordinator.securityReady(readiness) && !!readiness.target(capability, target);
+      if (!entering && (!ready || !readiness.valid())) return "unavailable";
+      const wasCancelled = entering ? entryCancelled : cancelled();
+      if (wasCancelled || cancellation.cancelled) return current() ? "cancelled" : "unavailable";
+      if (!ready || !readiness.valid()) return "unavailable";
+    },
     admit: (cancellation) => !!target && current() && coordinator.admit(target, cancellation),
     provider: target?.provider,
     providerTimeout,

@@ -3,23 +3,27 @@ import { authenticate, type Credential } from "../shared/authority.js";
 import { object } from "../shared/domain.js";
 import type { DemoHost } from "../shared/host.js";
 import { readJson } from "../shared/http-json.js";
+import { type ManagedStartup, notReady } from "./managed.js";
 import { readyPlan } from "./readiness.js";
 
-export async function handle(host: DemoHost, request: Request, stop: () => void): Promise<Response> {
+export async function handle(host: DemoHost, request: Request, stop: () => void, managed?: ManagedStartup): Promise<Response> {
   try {
     const url = new URL(request.url);
     if (url.pathname === "/__demo" && request.headers.get("authorization") === "Bearer demo-operator") {
       const value = await readJson(request);
-      return await host.respond(value, (result) => {
+      const respond = (result: unknown) => {
         if (object(value) && value.op === "exit") stop();
         return Response.json(result);
-      });
+      };
+      if (managed && !managed.ready) return object(value) ? await managed.command(value, respond) : notReady();
+      return await host.respond(value, respond);
     }
     const token = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
     const credential = authenticate(token);
     if (!credential) return Response.json({ error: "unauthorized" }, { status: 401 });
     const claimed = url.searchParams.get("tenant");
     if (claimed !== null && claimed !== credential.tenant) return Response.json({ error: "denied" }, { status: 403 });
+    if (managed && !managed.ready) return notReady();
     if (url.pathname === "/metadata") {
       const discovery = await host.discover(credential.tenant);
       return Response.json(discovery.response());

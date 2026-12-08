@@ -1,10 +1,16 @@
 import { expect, test } from "bun:test";
 import { capabilityKey, compatible } from "../src/compatibility.js";
-import { analyzeDependencies } from "../src/dependencyplan.js";
+import { analyzeDependencies, type DependencyBlock } from "../src/dependencyplan.js";
 import { createEventEmitter } from "../src/eventemitter.js";
 
-function node(id: string, required: readonly string[] = [], missing = false) {
-  return { id, required, missing };
+function node(id: string, required: readonly string[] = [], block?: DependencyBlock): [string, { required: readonly string[]; block?: DependencyBlock }] {
+  return [id, block ? { required, block } : { required }];
+}
+
+function blocks(...entries: ReturnType<typeof node>[]) {
+  const nodes = new Map(entries);
+  analyzeDependencies(nodes);
+  return [...nodes].map(([id, entry]) => [id, entry.block]);
 }
 
 test("emitter subscriptions, removal, fanout and terminal disposal", () => {
@@ -32,13 +38,30 @@ test("opaque versions are exact, not inferred ranges or normalized strings", () 
 });
 
 test("self edges are cycles; missing edges block dependents without poisoning unrelated graphs", () => {
-  const plan = analyzeDependencies([node("self", ["self"]), node("down", ["missing"]), node("missing", ["absent"]), node("unresolved", [], true), node("ok")]);
-  expect(plan.cycles).toEqual(new Set(["self"]));
-  expect(plan.blocked).toEqual(new Set(["missing", "down", "unresolved"]));
+  expect(
+    blocks(
+      node("self", ["self"], "dependency-missing"),
+      node("down", ["missing"]),
+      node("missing", ["absent"]),
+      node("unresolved", [], "dependency-missing"),
+      node("ok"),
+    ),
+  ).toEqual([
+    ["self", "dependency-cycle"],
+    ["down", "dependency-missing"],
+    ["missing", "dependency-missing"],
+    ["unresolved", "dependency-missing"],
+    ["ok", undefined],
+  ]);
 });
 
 test("multiple cycles distinguish actual members from downstream nodes", () => {
-  const plan = analyzeDependencies([node("a", ["b"]), node("b", ["a"]), node("c", ["c"]), node("d", ["b"]), node("p"), node("q", ["p"])]);
-  expect(plan.cycles).toEqual(new Set(["a", "b", "c"]));
-  expect(plan.blocked).toEqual(new Set(["d"]));
+  expect(blocks(node("a", ["b"]), node("b", ["a"]), node("c", ["c"]), node("d", ["b"]), node("p"), node("q", ["p"]))).toEqual([
+    ["a", "dependency-cycle"],
+    ["b", "dependency-cycle"],
+    ["c", "dependency-cycle"],
+    ["d", "dependency-missing"],
+    ["p", undefined],
+    ["q", undefined],
+  ]);
 });

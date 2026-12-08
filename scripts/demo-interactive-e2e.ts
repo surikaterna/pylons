@@ -1,4 +1,5 @@
-import { balanced, check, get } from "./demo-assert.js";
+import { balanced, check, count, get, snapshots } from "./demo-assert.js";
+import { managedFailures, unreachable } from "./demo-managed-failure-e2e.js";
 
 const executable = process.execPath;
 
@@ -19,13 +20,16 @@ async function remainder(reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuf
     text += new TextDecoder().decode(value.value);
   }
 }
-async function unreachable(url: string): Promise<boolean> {
-  try {
-    await fetch(url);
-    return false;
-  } catch {
-    return true;
-  }
+async function checkLazyStartup(url: string) {
+  const response = await fetch(new URL("__demo", url), {
+    method: "POST",
+    headers: { authorization: "Bearer demo-operator", "content-type": "application/json" },
+    body: JSON.stringify({ op: "report" }),
+  });
+  check(response.ok, "managed-startup-report");
+  const report: unknown = await response.json();
+  check(get(report, "security") === true && snapshots(report, "a").length === 1 && snapshots(report, "b").length === 2, "managed-both-tenants-discovered");
+  check(count(report, "evaluation") === 0 && count(report, "activation") === 0, "managed-healthy-startup-remains-lazy");
 }
 async function interactive(): Promise<void> {
   const process = Bun.spawn([executable, "scripts/demo-run.ts"], { stdout: "pipe", stderr: "pipe", timeout: 30000 });
@@ -36,6 +40,7 @@ async function interactive(): Promise<void> {
     const url = get(ready, "server");
     const browser = get(ready, "browser");
     check(typeof url === "string" && typeof browser === "string", "managed-ready-URLs");
+    await checkLazyStartup(url);
     const metadata = () => fetch(new URL("metadata", url), { headers: { authorization: "Bearer a-alice" } });
     check((await metadata()).status === 200, "managed-initial-alive");
     await Bun.sleep(12500);
@@ -71,3 +76,4 @@ async function smoke(): Promise<void> {
 }
 await interactive();
 await smoke();
+await managedFailures();

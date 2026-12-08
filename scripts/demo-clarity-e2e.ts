@@ -2,6 +2,7 @@ import type { Page } from "playwright-core";
 import { startFixture } from "../apps/fixture-server/main.js";
 import { check, count, get, list, snapshots, waitFor } from "./demo-assert.js";
 import { type Client, client } from "./demo-client.js";
+import { validationPresentation } from "./demo-validation-presentation-e2e.js";
 
 type Fixture = Awaited<ReturnType<typeof startFixture>>;
 
@@ -67,9 +68,13 @@ async function transitions(page: Page, consumer: Client, fixture: Fixture): Prom
   await waitFor(() => fixture.requests.includes(init));
   await page.waitForSelector('#lifecycle article[data-state="activating"]');
   await matchesReport(page, consumer, "a");
+  await openFocusedCard(page);
   fixture.release(init);
   check(get(await pending, "code") === 0, "clarity-demand-valid");
   await page.waitForSelector('#lifecycle article[data-state="ready"]');
+  check((await page.locator("#lifecycle details[open] > summary:focus").count()) === 1, "Q03-ready-keeps-focus-and-open");
+  await page.keyboard.press("Enter");
+  check((await page.locator("#lifecycle details[open]").count()) === 0, "Q03-retained-summary-remains-usable");
   await matchesReport(page, consumer, "a");
   await consumer.command({ op: "validate", token: "a-bob", document: { title: "four" } });
   check(count(await consumer.command({ op: "report" }), "activation", "basic-validation", "a") === 1, "clarity-warm-no-reactivation");
@@ -82,6 +87,7 @@ async function revisions(page: Page, consumer: Client, fixture: Fixture): Promis
   fixture.scopes.a.revision = "r2";
   await page.locator("#refresh").click();
   await page.locator('#lifecycle article[data-plugin="basic-validation"] dd').filter({ hasText: /^r2$/ }).waitFor({ state: "attached" });
+  check((await page.locator("#refresh:focus").count()) === 1, "Q03-ordinary-redraw-does-not-steal-focus");
   await matchesReport(page, consumer, "a");
   await page.locator("#tenant").selectOption("b");
   const original = await consumer.command({ op: "validate", token: "b-bob", document: { title: "A long document title", reference: "REF-1" } });
@@ -93,11 +99,13 @@ async function revisions(page: Page, consumer: Client, fixture: Fixture): Promis
   await matchesReport(page, consumer, "b");
   const previous = await cardGenerations(page);
   check(previous.length === 2 && new Set(previous).size === 2, "clarity-two-B-generations-before-replacement");
+  await openFocusedCard(page);
   fixture.scopes.b.version = "2";
   fixture.scopes.b.revision = "v2";
   await consumer.command({ op: "refresh", tenant: "b" });
   await consumer.command({ op: "validate", token: "b-alice", document: { title: "A long document title", reference: "REF-1" } });
   await checkReplacement(page, previous);
+  await checkCardFallback(page, "Q03-replaced");
   await matchesReport(page, consumer, "b");
   await timeline(page, consumer, "b");
   await page.locator("#lifecycle-filter").selectOption("all");
@@ -108,6 +116,32 @@ async function revisions(page: Page, consumer: Client, fixture: Fixture): Promis
 
 function cardGenerations(page: Page): Promise<string[]> {
   return page.locator('#lifecycle article dt:text-is("Generation") + dd').allTextContents();
+}
+
+async function openFocusedCard(page: Page): Promise<void> {
+  await page.locator("#lifecycle summary").first().focus();
+  await page.keyboard.press("Enter");
+  check((await page.locator("#lifecycle details[open] > summary:focus").count()) === 1, "Q03-native-focus-and-open");
+}
+
+async function checkCardFallback(page: Page, code: string): Promise<void> {
+  check((await page.locator("#lifecycle h3:focus").count()) === 1, `${code}-focus-falls-back-to-heading`);
+  check((await page.locator("#lifecycle details[open]").count()) === 0, `${code}-open-state-does-not-transfer`);
+}
+
+async function filterFocus(page: Page): Promise<void> {
+  await page.locator("#lifecycle-filter").selectOption("all");
+  await openFocusedCard(page);
+  // Change the real filter without moving focus first, as an external view update would.
+  await page.locator("#lifecycle-filter").evaluate((filter) => {
+    if (!(filter instanceof HTMLSelectElement)) throw new Error("Q03-filter-missing");
+    filter.value = "selected";
+    filter.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  await checkCardFallback(page, "Q03-filtered");
+  await page.locator("#lifecycle-filter").selectOption("all");
+  check((await page.locator("#lifecycle details[open]").count()) === 0, "Q03-filtered-state-not-cached");
+  await page.locator("#lifecycle-filter").selectOption("selected");
 }
 
 async function checkReplacement(page: Page, previous: readonly string[]): Promise<void> {
@@ -197,14 +231,18 @@ async function run(failure: boolean): Promise<void> {
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
   try {
+    page.setDefaultTimeout(2500);
     await initial(page, consumer, fixture);
     if (failure) await failed(page, consumer, fixture);
     else {
       await transitions(page, consumer, fixture);
       await revisions(page, consumer, fixture);
       await keyboard(page);
+      await filterFocus(page);
     }
+    await openFocusedCard(page);
     await consumer.command({ op: "shutdown" });
+    check((await page.locator("#status:focus").count()) === 1, "Q03-focused-card-falls-back-to-shutdown-status");
     check(await page.locator("#tenant").isDisabled(), "clarity-closed-tenant-control");
     await page.locator("#tenant").dispatchEvent("change");
     check((await page.locator("#lifecycle").textContent()) === "", "clarity-no-post-shutdown-tenant-write");
@@ -216,8 +254,9 @@ async function run(failure: boolean): Promise<void> {
   }
 }
 
-await run(false);
-await run(true);
-console.log(
-  "Compiled browser clarity: tenant filters, metadata, loading/activating/ready, warm revisions, replacement cards and terminal events, safe failure, keyboard/responsive and closed guards passed.",
-);
+if (process.argv[2] !== "validation") {
+  await run(false);
+  await run(true);
+}
+if (process.argv[2] !== "lifecycle") await validationPresentation();
+console.log("Compiled browser clarity: selected lifecycle and validation presentation checks passed.");

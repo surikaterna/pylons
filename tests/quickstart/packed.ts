@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { buildAuthor } from "../../examples/host-plugin-quickstart/build-author.js";
 import { materializeInstall } from "../../examples/host-plugin-quickstart/materialize-install.js";
 import { buildRemote } from "../../examples/host-plugin-quickstart/tools/build-remote.js";
 import { capture } from "../../scripts/pack-check.js";
 import { run } from "../../scripts/process.js";
+import { installFromCache, stageRegistryCache } from "./packed-cache.js";
+import { consumerLock } from "./packed-lock.js";
+import { stagePackedTarball, verifyInstalledTarball } from "./packed-members.js";
+import { type EditorObservation, fixedPinResult, type Mode, modes, states } from "./packed-pin.js";
 
 const root = resolve(import.meta.dir, "../..");
 const example = "examples/host-plugin-quickstart";
@@ -16,28 +20,16 @@ const packages = [
 ];
 const devTools = { "es-module-lexer": "2.3.2", vite: "5.4.21" };
 
-function packedDependencies() {
-  const dependencies: Record<string, string> = { "playwright-core": "1.63.0" };
+async function packedTarballs(cwd: string, scratch: string) {
+  await mkdir(join(cwd, "tarballs"), { recursive: true });
+  const tarballs: Record<string, Awaited<ReturnType<typeof stagePackedTarball>>> = {};
   for (const { name } of packages) {
-    dependencies[`@pylons/${name}`] = `./tarballs/pylons-${name}-0.0.0.tgz`;
+    tarballs[`@pylons/${name}`] = await stagePackedTarball(cwd, join(scratch, "tarballs", `pylons-${name}-0.0.0.tgz`));
   }
-  return dependencies;
+  return tarballs;
 }
 
-async function installPacked(cwd: string, withDev: boolean) {
-  const dependencies = packedDependencies();
-  await writeFile(
-    join(cwd, "package.json"),
-    JSON.stringify({
-      name: "packed-title-editor",
-      private: true,
-      type: "module",
-      dependencies,
-      ...(withDev ? { devDependencies: devTools } : {}),
-      overrides: { "@pylons/contracts": dependencies["@pylons/contracts"] },
-    }),
-  );
-  run([process.execPath, "install", "--ignore-scripts"], cwd);
+async function verifyDevTools(cwd: string, withDev: boolean) {
   for (const [name, version] of Object.entries(devTools)) {
     const manifest = Bun.file(join(cwd, "node_modules", name, "package.json"));
     assert.equal(await manifest.exists(), withDev, `Expected ${name} presence: ${withDev}`);
@@ -48,19 +40,43 @@ async function installPacked(cwd: string, withDev: boolean) {
     }
   }
   console.log(JSON.stringify({ devTooling: withDev ? devTools : "absent", devLauncherEnabled: false }));
-  await verifyPacked(cwd, dependencies);
 }
 
-async function verifyPacked(cwd: string, dependencies: Readonly<Record<string, string>>) {
+async function prepareConsumer(scratch: string, mode: Mode) {
+  const cwd = join(scratch, mode);
+  const withDev = mode === "with-dev-disabled";
+  const tarballs = await packedTarballs(cwd, scratch);
+  const workspaceLock: unknown = Bun.JSONC.parse(await Bun.file(join(root, "bun.lock")).text());
+  const { manifest, lock, registryResolutions } = consumerLock(workspaceLock, { "playwright-core": "1.63.0" }, withDev ? devTools : {}, tarballs);
+  const lockPath = join(cwd, "bun.lock");
+  const frozen = `${JSON.stringify(lock, null, 2)}\n`;
+  await writeFile(join(cwd, "package.json"), JSON.stringify(manifest));
+  await writeFile(lockPath, frozen);
+  const cache = join(cwd, "cache");
+  await stageRegistryCache(cwd, cache, registryResolutions);
+  const result = installFromCache(cwd, cache);
+  process.stdout.write(result.stdout);
+  process.stderr.write(result.stderr);
+  assert.equal(result.exitCode, 0, "Frozen offline packed install failed");
+  assert.equal(await Bun.file(lockPath).text(), frozen, "Packed install rewrote its seeded lock");
+  await verifyPacked(cwd, tarballs);
+  console.log(JSON.stringify({ event: "packed-provisioned", mode, lockRecords: Object.keys(lock.packages).sort() }));
+  await verifyDevTools(cwd, withDev);
+  await copyApp(cwd);
+  if (withDev) await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
+  return cwd;
+}
+
+async function verifyPacked(cwd: string, tarballs: Awaited<ReturnType<typeof packedTarballs>>) {
   for (const { name, specifier, entry } of packages) {
-    const tarball = dependencies[`@pylons/${name}`] ?? "";
+    const archive = tarballs[`@pylons/${name}`];
+    assert.ok(archive);
+    await verifyInstalledTarball(cwd, `@pylons/${name}`, archive);
     const expected = join(cwd, "node_modules/@pylons", name, "dist", `${entry}.js`);
     const resolved = capture([process.execPath, "-e", `console.log(import.meta.resolve(${JSON.stringify(specifier)}))`], cwd).trim();
     assert.equal(Bun.fileURLToPath(resolved), expected);
     assert.equal(await realpath(expected), expected);
-    assert.equal(await Bun.file(expected).text(), capture(["tar", "-xOf", tarball, `package/dist/${entry}.js`], cwd));
-    const digest = new Bun.CryptoHasher("sha256").update(await Bun.file(join(cwd, tarball)).bytes()).digest("hex");
-    console.log(JSON.stringify({ specifier, resolved, tarball, sha256: digest }));
+    console.log(JSON.stringify({ specifier, resolved, tarball: archive.path, sha256: archive.sha256, verifiedMembers: archive.members.size }));
   }
 }
 
@@ -87,11 +103,12 @@ async function copyApp(cwd: string) {
   }
 }
 
-async function compareInstalls(cwd: string, install: string, update: string, withDev: boolean) {
-  const mode = withDev ? "with-dev-disabled" : "without-dev";
-  const comparison = join(cwd, `${mode}-slug-first`);
+async function compareInstalls(cwd: string, install: string, update: string, mode: Mode) {
+  console.log(JSON.stringify({ event: "matrix-start", mode }));
+  const comparison = join(cwd, "slug-first");
   await cp(install, comparison, { recursive: true });
-  runBrowser(cwd, "install-browser.ts", comparison, update, join(cwd, `${mode}-title-case-first`));
+  runBrowser(cwd, "install-browser.ts", comparison, update, join(cwd, "title-case-first"));
+  console.log(JSON.stringify({ event: "matrix-pass", mode }));
 }
 
 async function stageUpdate(cwd: string) {
@@ -139,20 +156,18 @@ function runIdleBrowser(cwd: string, install: string) {
 
 export async function withPackedInstall(exercise: (cwd: string, install: string, update: string) => Promise<void>) {
   if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
-  const cwd = await mkdtemp("/tmp/opencode/pylons-packed-title-");
+  const scratch = await mkdtemp("/tmp/opencode/pylons-packed-title-");
   try {
-    const install = await materializeInstall(cwd, await buildAuthor(cwd));
-    await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(cwd, directory), { recursive: true })));
-    const update = await stageUpdate(cwd);
-    await mkdir(join(cwd, "tarballs"));
+    const install = await materializeInstall(scratch, await buildAuthor(scratch));
+    await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(scratch, directory), { recursive: true })));
+    const update = await stageUpdate(scratch);
+    await mkdir(join(scratch, "tarballs"));
     for (const { name } of packages) {
-      capture([process.execPath, "pm", "pack", "--destination", join(cwd, "tarballs")], join(root, "packages", name));
+      capture([process.execPath, "pm", "pack", "--destination", join(scratch, "tarballs")], join(root, "packages", name));
     }
-    await installPacked(cwd, false);
-    await copyApp(cwd);
-    await exercise(cwd, install, update);
+    await exercise(await prepareConsumer(scratch, "without-dev"), install, update);
   } finally {
-    await rm(cwd, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 
@@ -169,12 +184,40 @@ export async function exerciseLifetime(cwd: string, install: string, update: str
   runIdleBrowser(cwd, both);
 }
 
-if (import.meta.main) {
-  await withPackedInstall(async (cwd, install, update) => {
-    await compareInstalls(cwd, install, update, false);
-    await exerciseLifetime(cwd, install, update);
-    await cp(join(root, example, "dev"), join(cwd, example, "dev"), { recursive: true });
-    await installPacked(cwd, true);
-    await compareInstalls(cwd, install, update, true);
-  });
+async function collectEditorEvidence(scratch: string, mode: Mode, observations: EditorObservation[]) {
+  for (const state of states) {
+    const file = Bun.file(join(scratch, mode, "editor-evidence", `${state}.js`));
+    if (!(await file.exists())) continue;
+    const bytes = await file.bytes();
+    observations.push({ mode, state, bytes: bytes.length, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") });
+  }
 }
+
+async function qualifyPacked() {
+  const observations: EditorObservation[] = [];
+  try {
+    await withPackedInstall(async (cwd, install, update) => {
+      const scratch = dirname(cwd);
+      const dev = await prepareConsumer(scratch, "with-dev-disabled");
+      await compareInstalls(cwd, install, update, "without-dev");
+      await compareInstalls(dev, install, update, "with-dev-disabled");
+      console.log(JSON.stringify({ event: "lifetime-start" }));
+      await exerciseLifetime(cwd, install, update);
+      console.log(JSON.stringify({ event: "lifetime-pass" }));
+      for (const mode of modes) await collectEditorEvidence(scratch, mode, observations);
+      assert.equal(observations.length, modes.length * states.length, "Missing served editor observations");
+      assert.equal(new Set(observations.map(({ sha256 }) => sha256)).size, 1, "Served editor bytes differ across modes or install states");
+    });
+  } catch (error) {
+    console.error("Packed provisioning, behavior or integrity failed:", error);
+    console.log(JSON.stringify({ event: "packed-behavior", status: "fail" }));
+    process.exitCode = 1;
+    return;
+  }
+  const pin = fixedPinResult(observations);
+  console.log(JSON.stringify({ event: "packed-behavior", status: "pass" }));
+  console.log(JSON.stringify({ event: "packed-fixed-pin", ...pin }));
+  if (pin.status !== "pass") process.exitCode = 1;
+}
+
+if (import.meta.main) await qualifyPacked();

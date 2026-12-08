@@ -1,10 +1,8 @@
 import type {
   ActivatedInstance,
   Cancellation,
-  Capability,
   Generation as GenerationDescriptor,
   PluginFactory,
-  Provider,
   Result,
   RuntimeSnapshot,
   RuntimeState,
@@ -15,6 +13,7 @@ import { CancellationSource } from "./cancellation.js";
 import type { EvaluateSelection } from "./candidate.js";
 import type { Observation, Publication } from "./observation.js";
 import { ProvisionalProviders } from "./providerregistry.js";
+import type { Readiness } from "./readiness.js";
 import { OwnedResources, type RetirementOwner } from "./resourceownership.js";
 import { evaluateSelection, type Selection } from "./selection.js";
 import type { CoreFailure, RuntimeServices } from "./types.js";
@@ -25,7 +24,8 @@ export interface GenerationOwner extends RetirementOwner {
   owned(generation: Generation): boolean;
   admittingEpoch(): Cancellation | undefined;
   dependencies(generation: Generation, cancellation: Cancellation): Promise<boolean>;
-  requiredReady(generation: Generation, sampled?: Set<Generation>): boolean;
+  readiness(): Readiness;
+  requiredReady(generation: Generation): boolean;
   abandon(generation: Generation): void;
   reserve(generation: Generation): boolean;
 }
@@ -145,14 +145,10 @@ export class Generation {
     return this.state === "declaration-only" || (this.state === "ready" && this.providers.complete());
   }
 
-  ready(sampled?: Set<Generation>): boolean {
+  ready(): boolean {
     if (!this.locallyReady()) return false;
-    sampled?.add(this);
-    return this.#owner.requiredReady(this, sampled) && this.#current();
-  }
-
-  provider(capability: Capability, sampled?: Set<Generation>): Provider | undefined {
-    return this.ready(sampled) ? this.providers.get(capability) : undefined;
+    const readiness = this.#owner.readiness();
+    return readiness.generation(this) && readiness.valid();
   }
 
   async allowed(replacement?: Selection, caller?: Cancellation): Promise<boolean> {
