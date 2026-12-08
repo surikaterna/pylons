@@ -127,8 +127,12 @@ export class Coordinator implements GenerationOwner {
     return selected !== undefined ? this.generations.get(selected) : undefined;
   }
 
-  securityReady(readiness: Readiness): boolean {
-    return this.options.securityStartupCapabilities.every((capability) => readiness.target(capability));
+  securityReady(readiness: Readiness, security?: readonly (Generation | undefined)[]): boolean {
+    return this.options.securityStartupCapabilities.every((capability, index) => {
+      const owner = readiness.target(capability)?.owner;
+      const activated = security?.[index];
+      return !!owner && (!activated || owner === activated);
+    });
   }
 
   #admissionRoots(target: DispatchTarget, admission: Cancellation): Generation[] | undefined {
@@ -267,13 +271,13 @@ export class Coordinator implements GenerationOwner {
       const selected = [...this.generations.values()].filter(
         (generation) => generation.selection.eligible && generation.selection.extension?.activation.kind === "startup",
       );
-      const security = this.options.securityStartupCapabilities.map((capability) => this.resolve(capability)).filter((value) => value !== undefined);
-      const startups = [...new Set([...selected, ...security])];
+      const security = this.options.securityStartupCapabilities.map((capability) => this.resolve(capability));
+      const startups = [...new Set([...selected, ...security.filter((value) => value !== undefined)])];
       const results = await Promise.all(startups.map((generation) => generation.demand(signal, true)));
       if (!results.every((result) => result.success) || !this.admissionCurrent(admission)) return blocked;
-      // Earlier branches may be withdrawn while siblings settle or host readiness is sampled.
+      // Security capabilities are verified as routes, not as extra generation roots.
       const readiness = this.readiness(admission);
-      if (!startups.every((generation) => readiness.generation(generation)) || !this.securityReady(readiness) || !readiness.valid()) return blocked;
+      if (!selected.every((generation) => readiness.generation(generation)) || !this.securityReady(readiness, security) || !readiness.valid()) return blocked;
       return { success: true, data: undefined };
     } finally {
       signal.dispose();

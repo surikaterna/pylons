@@ -9,10 +9,10 @@ export interface DispatchTarget {
   readonly provider: Provider;
 }
 
-// One synchronous decision. Reuse completed generation descent, never a live edge lookup.
+// One synchronous decision: each top-level descent has its own memo, but
+// validation still fences every exact generation observed by earlier roots.
 export class Readiness {
-  readonly #active = new Set<Generation>();
-  readonly #succeeded = new Set<Generation>();
+  readonly #observed = new Set<Generation>();
 
   constructor(
     private readonly membership: Memberships,
@@ -23,32 +23,31 @@ export class Readiness {
 
   valid(): boolean {
     if (!this.current()) return false;
-    for (const generation of this.#succeeded) if (!generation.locallyReady()) return false;
+    for (const generation of this.#observed) if (!generation.locallyReady()) return false;
     return true;
   }
 
-  generation(generation: Generation): boolean {
-    if (!this.current() || !generation.locallyReady() || this.#active.has(generation)) return false;
-    if (this.#succeeded.has(generation)) return true;
-    this.#active.add(generation);
-    try {
-      if (!this.required(generation) || !generation.locallyReady()) return false;
-      this.#succeeded.add(generation);
-      return true;
-    } finally {
-      this.#active.delete(generation);
-    }
+  generation(generation: Generation, memo = new Map<Generation, boolean>()): boolean {
+    if (!this.current() || !generation.locallyReady()) return false;
+    const visited = memo.get(generation);
+    if (visited !== undefined) return visited;
+    // An in-progress visit cannot satisfy a cycle. A failed descent aborts the root.
+    memo.set(generation, false);
+    if (!this.required(generation, memo) || !generation.locallyReady()) return false;
+    memo.set(generation, true);
+    this.#observed.add(generation);
+    return true;
   }
 
-  required(generation: Generation): boolean {
+  required(generation: Generation, memo = new Map<Generation, boolean>()): boolean {
     const entry = this.membership.get(generation.selection.id);
     if (!this.current() || entry?.block) return false;
     for (const required of entry?.required ?? []) {
       const dependency = this.generations.get(required);
-      if (!dependency || !this.generation(dependency)) return false;
+      if (!dependency || !this.generation(dependency, memo)) return false;
     }
     for (const edge of [...generation.selection.definition.dependencies, ...(generation.selection.extension?.dependencies ?? [])]) {
-      if (edge.required && edge.kind === "capability" && !this.target(edge.capability)) return false;
+      if (edge.required && edge.kind === "capability" && !this.target(edge.capability, undefined, memo)) return false;
     }
     return true;
   }
@@ -68,13 +67,13 @@ export class Readiness {
     return host;
   }
 
-  target(capability: Capability, expected?: DispatchTarget): DispatchTarget | undefined {
+  target(capability: Capability, expected?: DispatchTarget, memo = new Map<Generation, boolean>()): DispatchTarget | undefined {
     if (!this.current()) return undefined;
     const [selected, extra] = capabilitySelections(capability, this.membership);
     if (extra !== undefined) return undefined;
     const generation = selected === undefined ? undefined : this.generations.get(selected);
     if (selected !== undefined && (!generation || (expected && expected.owner !== generation))) return undefined;
-    const plugin = generation && this.generation(generation) ? generation.providers.get(capability) : undefined;
+    const plugin = generation && this.generation(generation, memo) ? generation.providers.get(capability) : undefined;
     if (generation && !plugin) return undefined;
     const host = this.host(capability);
     if (host === false || (host && generation)) return undefined;
