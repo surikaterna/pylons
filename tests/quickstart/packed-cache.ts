@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { capture } from "../../scripts/pack-check.js";
 
 async function copyRegistryEntry(source: string, target: string, resolution: string) {
-  const match = /^((?:@[\w-]+\/)?[\w-]+)@(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.exec(resolution);
+  const match = /^((?:@[\w-]+\/)?[\w-][\w.-]*)@(\d+\.\d+\.\d+(?:-[\w.-]+)?)$/.exec(resolution);
   assert.ok(match, `Unsupported registry cache resolution: ${resolution}`);
   const [, name, version] = match;
   // Pinned Bun's unpacked registry entry; no package indexes, tarball aliases or cached resolution metadata.

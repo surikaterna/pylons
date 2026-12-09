@@ -132,7 +132,9 @@ Independent audit precedes substantive delivery of the reconciled docs.
   the experiment inspector. Prepare the required scratch parent and warm
   pinned dependencies as documented. Do not bootstrap via a CLI or implicit
   latest download. Run [size and pin qualification](validation.md#separate-size-and-pin-qualification)
-  separately on the same authorized SHA; passing individual tests is not qualification.
+  separately on the same authorized SHA; see [current vs historical size evidence](size.md#current-source-and-evidence).
+  Matching size receipts alone are not a budget pass, and passing individual
+  tests is not qualification.
 - The [three-host demo runbook](demo.md#build-and-run) builds before launch.
   `bun run demo` binds the browser/fixture to loopback **4040**. Use its printed
   **cliOrigin** for [CLI sessions and commands](demo.md#test-the-cli-in-a-second-terminal),
