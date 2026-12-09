@@ -36,7 +36,7 @@ async function matchesReport(page: Page, consumer: Client, ...scopes: string[]):
 
 async function initial(page: Page, consumer: Client, fixture: Fixture): Promise<void> {
   check((await page.locator("#lifecycle article").count()) === 3, "clarity-default-all-tenants");
-  await page.locator("#lifecycle-filter").selectOption("selected");
+  await checkRedraw(page);
   await matchesReport(page, consumer, "a");
   await timeline(page, consumer, "a");
   const titles = await page.locator("#lifecycle h4").allTextContents();
@@ -50,6 +50,33 @@ async function initial(page: Page, consumer: Client, fixture: Fixture): Promise<
   check(count(proof, "evaluation") === 0 && count(proof, "activation") === 0, "clarity-metadata-before-execution");
   check(!fixture.requests.some((path) => path.startsWith("artifacts/")), "clarity-zero-executable-requests");
   check((await page.locator("#lifecycle [aria-live], #lifecycle [role=status]").count()) === 0, "clarity-no-live-card-spam");
+}
+
+async function checkRedraw(page: Page): Promise<void> {
+  const cdp = await page.context().newCDPSession(page);
+  try {
+    await cdp.send("Profiler.enable");
+    // Count calls in the served host without adding an observation port to the demo.
+    await cdp.send("Profiler.startPreciseCoverage", { callCount: true });
+    await page.locator("#lifecycle-filter").selectOption("selected");
+    const { result } = await cdp.send("Profiler.takePreciseCoverage");
+    const host = result.find(({ url }) => url === new URL("/host/browser.js", page.url()).href);
+    const calls = host?.functions.find(({ functionName }) => functionName === "describe")?.ranges[0]?.count;
+    check(calls === 2, `clarity-one-describe-per-tenant-on-redraw: ${calls}`);
+  } finally {
+    await cdp.detach();
+  }
+}
+
+async function sourceWindow(page: Page, consumer: Client): Promise<void> {
+  for (let index = 0; index < 130; index++) await consumer.command({ op: "refresh", tenant: "b" });
+  const view = await consumer.command({ op: "diagnostics" });
+  const sources = list(get(view, "sources"));
+  check(sources.length === 128 && sources.every((entry) => get(entry, "scope") === "b"), "diagnostics-browser-source-retention");
+  const lines = await page.locator('#lifecycle p:text-matches("^B plan:")').allTextContents();
+  check(lines.length === 4, "diagnostics-browser-visible-source-window");
+  for (const [index, entry] of sources.slice(-4).entries())
+    check(lines[index]?.includes(` · ${get(entry, "operationId")} · `), "diagnostics-browser-visible-source-capture-order");
 }
 
 async function transitions(page: Page, consumer: Client, fixture: Fixture): Promise<void> {
@@ -239,6 +266,7 @@ async function run(failure: boolean): Promise<void> {
       await revisions(page, consumer, fixture);
       await keyboard(page);
       await filterFocus(page);
+      await sourceWindow(page, consumer);
     }
     await openFocusedCard(page);
     await consumer.command({ op: "shutdown" });
