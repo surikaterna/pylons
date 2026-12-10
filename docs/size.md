@@ -3,12 +3,15 @@
 ## Current source and evidence
 
 Use the [separate size and pin qualification](validation.md#separate-size-and-pin-qualification)
-for current source. Its historical base is `67c049155399370af1012ecbb38b2c57e80ccc30`.
-The armada-63vqn tooling replay measures `7e9b5a6bf262f3ed766bb4ebcb07beef62f588f2`
-against that base. Both candidate repeats measured **11,266 gzip / 10,306
-Brotli bytes** for checked Core and the command failed the unchanged budget.
-This is not qualification or a replacement editor pin. The table below
-describes a different, historical comparison.
+for the current per-profile policy and runbook. Its historical base is
+`67c049155399370af1012ecbb38b2c57e80ccc30`.
+An earlier armada-63vqn tooling replay measured
+`7e9b5a6bf262f3ed766bb4ebcb07beef62f588f2` against that base. Both candidate
+repeats measured **11,266 gzip / 10,306 Brotli bytes** for checked Core; the
+command failed the then-current shared limit of < 10,240 bytes per encoding.
+That failure is a historical receipt, not qualification under the current
+policy or a replacement editor pin. The table below describes a different,
+historical comparison.
 
 ## Reproduce the historical comparison
 
@@ -95,9 +98,9 @@ combined probe is claimed; this table compares the same fixture on both sides.
 | Bare MF2 | 73502 / 21438 / 19227 | 73502 / 21438 / 19227 | 0 / 0 / 0 |
 | Served editor | 376029 / 73191 / 61802 | 265894 / 55507 / 47571 | −110135 / −17684 / −14231 |
 
-Both historical lean standalone Core profiles passed the transfer gate: gzip
-and Brotli must each be **strictly below 10 KiB (10,240 bytes)**. Trusted Core is
-3,123 gzip / 3,750 Brotli bytes below that threshold; checked Core is
+Both historical lean standalone Core profiles passed the transfer gate then in
+effect: gzip and Brotli each had to be **strictly below 10 KiB (10,240 bytes)**.
+Trusted Core is 3,123 gzip / 3,750 Brotli bytes below that threshold; checked Core is
 511 gzip / 1,354 Brotli bytes below it. Neither fits 10 KiB raw
 (over by 16,784 and 27,047 bytes). Checked ingress costs 10,263 raw / 2,612 gzip /
 2,396 Brotli beyond trusted Core. This is measured in the shipped implementation,

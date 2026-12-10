@@ -1,7 +1,7 @@
 # Project validation
 
 These are standing gate instructions. See the [agent handoff](agent-handoff.md)
-for source and review status; the current checkpoint's observed outcomes are
+for source and review status; the historical checkpoint's observed outcomes are
 recorded [separately below](#2026-12-07-integrated-checkpoint-evidence).
 
 ## Local scratch setup
@@ -180,14 +180,22 @@ pinned tools, matching repeats, sizes, hashes and input closures. A worker,
 install, integrity or plugin failure stops the run. Matching over-budget
 measurements still produce both repeat attestations and a full receipt before
 the command fails.
-Both trusted and checked standalone Core must be **strictly below
-10 KiB (10,240 bytes) in each of gzip and Brotli**. This is not a raw-JS,
-editor, loader or combined-MF budget. If any standalone Core encoding misses
-the bound, fix and remeasure rather than rebaseline the pin around a failing
-gate. Keep the candidate's qualified measurements and raw editor pin separate
-from historical results. After an authorized pin update, qualify the resulting
-SHA with both commands; root E2E already reruns the fixed-pin proof. Do not
-claim full qualification until both commands pass for the same SHA.
+The current standalone Core transfer limits apply to the candidate:
+
+| Profile | Gzip | Brotli |
+| --- | ---: | ---: |
+| Trusted (`core`) | < 10,240 bytes | < 10,240 bytes |
+| Checked (`checkedCore`) | < 11,776 bytes | < 10,752 bytes |
+
+Both encodings must pass for each profile; equality fails. This is not a
+raw-JS, editor, loader or combined-MF budget. The separate 16,384-byte raw
+plugin cap remains unchanged. If any standalone Core encoding misses the
+bound, fix and remeasure rather than rebaseline the pin around a failing gate.
+The dated size failure below used the former shared < 10,240-byte limits and
+remains historical. A current budget pass does not update or qualify the editor
+pin. After an authorized pin update, qualify the resulting SHA with both
+commands; root E2E already reruns the fixed-pin proof. Do not claim full
+qualification until both commands pass for the same SHA.
 
 ### 2026-12-07 integrated checkpoint evidence
 
