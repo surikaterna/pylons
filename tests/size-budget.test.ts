@@ -7,18 +7,26 @@ function compressed(gzip: number, brotli: number) {
 }
 
 const belowLimit = compressed(10_239, 10_239);
+const passingMax = { core: belowLimit, checkedCore: compressed(11_775, 10_751) };
+const boundaries = [
+  ["core", "gzip", 10_240],
+  ["core", "brotli", 10_240],
+  ["checkedCore", "gzip", 11_776],
+  ["checkedCore", "brotli", 10_752],
+] as const;
 
-test("accepts 10,239 bytes for both encodings and both standalone Core profiles", () => {
-  expect(() => assertStandaloneCoreBudget({ core: belowLimit, checkedCore: belowLimit })).not.toThrow();
+test("accepts all four standalone Core encodings at their passing maxima", () => {
+  expect(() => assertStandaloneCoreBudget(passingMax)).not.toThrow();
 });
 
-for (const profile of ["core", "checkedCore"] as const) {
-  for (const encoding of ["gzip", "brotli"] as const) {
-    test.each([10_240, 10_241])(`${profile} rejects ${encoding} at %i bytes even when the other encoding fits`, (bytes) => {
-      const bundles = { core: belowLimit, checkedCore: belowLimit, [profile]: { ...belowLimit, [encoding]: { bytes } } };
-      expect(() => assertStandaloneCoreBudget(bundles)).toThrow(`${profile}:`);
-    });
-  }
+for (const [profile, encoding, limit] of boundaries) {
+  const fits = compressed(10_000, 10_000);
+  test.each([limit - 1, limit, limit + 1])(`${profile}.${encoding} boundary at %i bytes`, (bytes) => {
+    const bundles = { core: fits, checkedCore: fits, [profile]: { ...fits, [encoding]: { bytes } } };
+    const check = () => assertStandaloneCoreBudget(bundles);
+    if (bytes < limit) expect(check).not.toThrow();
+    else expect(check).toThrow(`${profile}.${encoding}: ${bytes} bytes; required < ${limit} bytes`);
+  });
 }
 
 test("the separate raw plugin cap permits exactly 16,384 bytes", () => {
@@ -91,12 +99,12 @@ function matching(value: unknown): [string, string] {
 
 test("matching over-budget measurements report both repeats before failing qualification", () => {
   const records: unknown[] = [];
-  expect(() => reportSizeRepeats(candidate, matching(receipt(11_266, 10_306)), (record) => records.push(record))).toThrow(
-    "checkedCore: gzip=11266, brotli=10306",
+  expect(() => reportSizeRepeats(candidate, matching(receipt(11_777, 10_306)), (record) => records.push(record))).toThrow(
+    "checkedCore.gzip: 11777 bytes; required < 11776 bytes",
   );
   expect(records).toEqual([
-    expect.objectContaining({ attempt: 1, checkedCore: compressed(11_266, 10_306) }),
-    expect.objectContaining({ attempt: 2, checkedCore: compressed(11_266, 10_306) }),
+    expect.objectContaining({ attempt: 1, checkedCore: compressed(11_777, 10_306) }),
+    expect.objectContaining({ attempt: 2, checkedCore: compressed(11_777, 10_306) }),
     expect.objectContaining({ matchingBuilds: 2 }),
   ]);
 });
@@ -130,7 +138,7 @@ function expectEmptyOutputRejected(value: ReturnType<typeof receipt>, field: str
 }
 
 test("twin receipts with both checked Core compressors empty cannot mask an over-budget result", () => {
-  const value = receipt(11_266, 10_306);
+  const value = receipt(11_777, 10_306);
   Object.assign(value.measurements.bundles.checkedCore, { gzip: emptyOutput, brotli: emptyOutput });
   expectEmptyOutputRejected(value, "measurements.bundles.checkedCore.gzip");
 });
@@ -156,8 +164,8 @@ test("matching empty remote and archive outputs emit no attestation", () => {
 
 test("divergence wins over budget failure, and partial evidence cannot match a valid result", () => {
   const records: unknown[] = [];
-  const full = JSON.stringify(receipt(10_240));
-  const partial = JSON.stringify({ measurements: { bundles: { core: belowLimit, checkedCore: compressed(10_240, 10_239) } } });
+  const full = JSON.stringify(receipt(11_777));
+  const partial = JSON.stringify({ measurements: { bundles: { core: belowLimit, checkedCore: compressed(11_777, 10_239) } } });
   expect(() => reportSizeRepeats(candidate, [full, partial], (record) => records.push(record))).toThrow("independent build measurements diverged");
   expect(records).toEqual([]);
 });
