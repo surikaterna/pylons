@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { verifyBundle } from "../tests/quickstart/bundle-inputs.js";
 
-type SizeProfile = "historical-zod-baseline" | "lean-baseline" | "candidate";
+export type SizeProfile = "historical-zod-baseline" | "lean-baseline" | "candidate";
 
 const historicalBaseline = "627f590d636a1d19270760e7badc049c747775db";
-export const mfVendors = ["runtime", "runtime-core", "sdk", "error-codes"].map((name) => `@module-federation/${name}`);
+export const installedPylons = ["contracts", "core", "loader-mf"] as const;
+export const measuredPackages = ["contracts", "core", "source-http", "loader-mf"] as const;
+const mfVendors = ["runtime", "runtime-core", "sdk", "error-codes"].map((name) => `@module-federation/${name}`);
 
 export function selectSizeProfile(side: "before" | "after", revision: string): SizeProfile {
   // Only the recorded pre-cutover commit can use the Zod-positive profile.
@@ -17,7 +19,11 @@ export function parseSizeProfile(value: string | undefined): SizeProfile {
 }
 
 export function expectedSizeGraph(profile: SizeProfile): ReadonlySet<string> {
-  return new Set(["@pylons/contracts", "@pylons/core", "@pylons/loader-mf", ...mfVendors, ...(profile === "historical-zod-baseline" ? ["zod"] : [])]);
+  return new Set([...installedPylons.map((name) => `@pylons/${name}`), ...mfVendors, ...(profile === "historical-zod-baseline" ? ["zod"] : [])]);
+}
+
+export function expectedSizeVersion(name: string): string {
+  return mfVendors.includes(name) ? "2.9.0" : name === "zod" ? "3.25.76" : "0.0.0";
 }
 
 export function assertSizeGraph(profile: SizeProfile, installed: readonly string[]): void {

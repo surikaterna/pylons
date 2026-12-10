@@ -1,16 +1,13 @@
 import assert from "node:assert/strict";
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
-import { assertPluginSize, assertStandaloneCoreBudget } from "./size-budget.js";
-import { assertSizeGraph, expectedSizeGraph, mfVendors, parseSizeProfile, verifySizeEditorInputs } from "./size-profile.js";
+import { assertPluginSize } from "./size-budget.js";
+import { assertSizeGraph, expectedSizeGraph, expectedSizeVersion, parseSizeProfile, verifySizeEditorInputs } from "./size-profile.js";
 
 const [install, slug, title, mode, extra] = process.argv.slice(2);
 assert(install && slug && title && !extra);
 const profile = parseSizeProfile(mode);
 const cwd = await realpath(process.cwd());
-const mf = "2.9.0";
-const packages = ["contracts", "core", "source-http", "loader-mf"];
-const tarball = (name: string) => `./tarballs/pylons-${name}-0.0.0.tgz`;
 const expected = expectedSizeGraph(profile);
 const core = 'export * from "@pylons/core";';
 const checked = 'export { parseResolvedPlan } from "@pylons/contracts";';
@@ -40,12 +37,17 @@ function command(args: string[], stdin?: Uint8Array) {
   return output.stdout;
 }
 
-function digest(bytes: Uint8Array) {
+function digest(bytes: Uint8Array, label: string) {
+  assert(bytes.byteLength > 0, `${label}: empty output`);
   return { bytes: bytes.byteLength, sha256: new Bun.CryptoHasher("sha256").update(bytes).digest("hex") };
 }
 
-function measures(bytes: Uint8Array) {
-  return { raw: digest(bytes), gzip: digest(command(["gzip", "-n", "-9", "-c"], bytes)), brotli: digest(command(["brotli", "-q", "11", "-c"], bytes)) };
+function measures(bytes: Uint8Array, label: string) {
+  return {
+    raw: digest(bytes, `${label}.raw`),
+    gzip: digest(command(["gzip", "-n", "-9", "-c"], bytes), `${label}.gzip`),
+    brotli: digest(command(["brotli", "-q", "11", "-c"], bytes), `${label}.brotli`),
+  };
 }
 
 async function installedGraph() {
@@ -61,43 +63,27 @@ async function installedGraph() {
       const path = join(cwd, "node_modules", name);
       assert.equal(await realpath(path), path);
       const { version, dependencies } = await Bun.file(join(path, "package.json")).json();
-      assert.equal(version, mfVendors.includes(name) ? mf : name === "zod" ? "3.25.76" : "0.0.0");
+      assert.equal(version, expectedSizeVersion(name));
       return { name, version, dependencies: dependencies ?? {} };
     }),
   );
 }
 
-async function verifyPacked() {
-  const files = [];
-  for (const name of packages) {
-    const path = tarball(name);
-    const contents = command(["tar", "-tzf", path]).toString().trim().split("\n");
-    const code = contents.filter((file) => file.endsWith(".js") || file.endsWith(".d.ts"));
-    assert(code.length > 0 && code.every((file) => /^package\/dist\/[\w-]+\.(?:js|d\.ts)$/.test(file)));
-    if (profile !== "historical-zod-baseline") {
-      for (const file of [...code, "package/package.json"]) {
-        assert.doesNotMatch(command(["tar", "-xOf", path, file]).toString(), /\bzod\b/i, `${name}: ${file}`);
-      }
-    }
-    files.push({ name, ...digest(await Bun.file(path).bytes()), code: code.length });
-  }
-  const specifiers = ["@pylons/contracts", "@pylons/core", "@pylons/loader-mf/browser"];
-  const entries = ["contracts/dist/index.js", "core/dist/index.js", "loader-mf/dist/browser.js"];
-  return {
-    files,
-    imports: await Promise.all(
-      specifiers.map(async (specifier, index) => {
-        const path = `node_modules/@pylons/${entries[index]}`;
-        const file = join(cwd, path);
-        assert.equal(Bun.fileURLToPath(import.meta.resolve(specifier)), file);
-        assert.equal(await realpath(file), file);
-        const [name, ...rest] = (entries[index] ?? "").split("/");
-        assert(name);
-        assert.deepEqual(await Bun.file(file).bytes(), new Uint8Array(command(["tar", "-xOf", tarball(name), `package/${rest.join("/")}`])));
-        return { specifier, path };
-      }),
-    ),
-  };
+async function verifyImports() {
+  const entries = [
+    ["@pylons/contracts", "contracts/dist/index.js"],
+    ["@pylons/core", "core/dist/index.js"],
+    ["@pylons/loader-mf/browser", "loader-mf/dist/browser.js"],
+  ] as const;
+  return Promise.all(
+    entries.map(async ([specifier, entry]) => {
+      const path = `node_modules/@pylons/${entry}`;
+      const file = join(cwd, path);
+      assert.equal(Bun.fileURLToPath(import.meta.resolve(specifier)), file);
+      assert.equal(await realpath(file), file);
+      return { specifier, path };
+    }),
+  );
 }
 
 async function bundle(entry: string, minify: boolean) {
@@ -128,7 +114,7 @@ async function probe(name: keyof typeof entries) {
   await Bun.write(entry, entries[name]);
   const { bytes, ...graph } = await bundle(entry, true);
   assert.deepEqual(graph.exports, [...exportsByEntry[name]].sort(), name);
-  return { ...measures(bytes), ...graph };
+  return { ...measures(bytes, name), ...graph };
 }
 
 async function editor(install: string) {
@@ -144,14 +130,14 @@ async function editor(install: string) {
     assert.deepEqual(bytes, rebuilt, "Metafile must describe the actual HTTP response");
     assert.deepEqual([...inputs].sort(), graph.inputs);
     await verifySizeEditorInputs(profile, graph.inputs);
-    return { ...measures(bytes), ...graph };
+    return { ...measures(bytes, "editor"), ...graph };
   } finally {
     await server.stop(true);
   }
 }
 
 const installed = await installedGraph();
-const packed = await verifyPacked();
+const imports = await verifyImports();
 const bundles = {
   core: await probe("core"),
   checkedCore: await probe("checkedCore"),
@@ -160,7 +146,6 @@ const bundles = {
   checkedCombined: await probe("checkedCombined"),
   mf: await probe("mf"),
 };
-const remotes = { slugify: digest(await Bun.file(slug).bytes()), titleCase: digest(await Bun.file(title).bytes()) };
-console.log(JSON.stringify({ installed, packed, bundles, editor: await editor(install), remotes }));
+const remotes = { slugify: digest(await Bun.file(slug).bytes(), "slugify"), titleCase: digest(await Bun.file(title).bytes(), "titleCase") };
 for (const [name, { bytes }] of Object.entries(remotes)) assertPluginSize(name, bytes);
-if (profile === "candidate") assertStandaloneCoreBudget(bundles);
+console.log(JSON.stringify({ installed, imports, bundles, editor: await editor(install), remotes }));

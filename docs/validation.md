@@ -132,11 +132,10 @@ qualification.
 
 The [packed size report](size.md) compares the historical Zod baseline
 `627f590` and the earlier lean cutover `76606d3`. Neither column measures the
-host-acquisition candidate. At the historical #5/base `67c0491`, checked Core
-measured 11,218 gzip and 10,235 Brotli bytes and missed the strict gzip gate.
-See the dated checkpoint evidence below for the integrated result. The fixed
-editor pin is unchanged and unqualified for the integrated checkpoint. A
-functional trace or a repeatable observed hash does not qualify a new pin.
+current source. The current documented comparison uses `67c0491` as its
+historical base. See the [source and evidence notes](size.md#current-source-and-evidence)
+and the dated checkpoint evidence below. A functional trace or a repeatable
+observed hash does not qualify a new size or editor pin.
 
 With the same clean, authorized candidate SHA used for the local qualification
 script, use the [scratch setup](#local-scratch-setup) and the pinned tools in the
@@ -147,25 +146,40 @@ separately:
 (
   set -eu
   export GIT_OPTIONAL_LOCKS=0
+  export PATH="$HOME/.local/share/mise/installs/bun/1.4.2/bin:$PATH"
   candidate=${PYLONS_CANDIDATE_REV:?set the full candidate commit SHA}
   test "$(git rev-parse --verify HEAD)" = "$candidate"
   status=$(git status --porcelain --untracked-files=all)
   test -z "$status"
   scratch=$(mktemp -d /var/tmp/pylons-size.XXXXXXXX)
   trap 'rm -rf -- "$scratch"' EXIT
-  timeout --kill-after=10s 15m unshare -Urmn --pid --fork --kill-child --mount-proc \
+  mkdir "$scratch/home" "$scratch/tmp"
+  registry=$(realpath "$(bun pm cache)")
+  env -i PATH="$PATH" GIT_OPTIONAL_LOCKS=0 BUN_INSTALL_CACHE_DIR="$registry" \
+    timeout --kill-after=10s 15m unshare -Urmn --pid --fork --kill-child --mount-proc \
     sh -ec '
-      mount --bind "$1" /tmp/opencode
-      export TMPDIR="$1" TMP="$1" TEMP="$1" PYLONS_SIZE_SCRATCH="$1"
+      mount --bind "$1/tmp" /tmp/opencode
+      mount --bind "$BUN_INSTALL_CACHE_DIR" "$BUN_INSTALL_CACHE_DIR"
+      mount -o remount,bind,ro "$BUN_INSTALL_CACHE_DIR"
+      export HOME="$1/home" XDG_CACHE_HOME="$1/home/cache" XDG_CONFIG_HOME="$1/home/config"
+      export TMPDIR="$1/tmp" TMP="$1/tmp" TEMP="$1/tmp" BUN_TMPDIR="$1/tmp"
+      export PYLONS_SIZE_SCRATCH="$1/tmp" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$1/tmp/transpiler"
       ip link set lo up
+      test "$(ip -o link show | wc -l)" -eq 1
       exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2"
     ' sh "$scratch" "$candidate"
 )
 ```
 
 The command builds and packs revision archives twice per side, not dirty
-working files. Both sides must have the exact Zod-free graph. Report the exact
-revisions, pinned tools, matching repeats, sizes, hashes and input closures.
+working files. Both sides must have the exact Zod-free graph. Provision the
+registry entries pinned by both archived lockfiles before running. The tool
+installs offline into disposable caches and verifies the installed local
+package inventories and hashes before bundling. Report the exact revisions,
+pinned tools, matching repeats, sizes, hashes and input closures. A worker,
+install, integrity or plugin failure stops the run. Matching over-budget
+measurements still produce both repeat attestations and a full receipt before
+the command fails.
 Both trusted and checked standalone Core must be **strictly below
 10 KiB (10,240 bytes) in each of gzip and Brotli**. This is not a raw-JS,
 editor, loader or combined-MF budget. If any standalone Core encoding misses

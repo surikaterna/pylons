@@ -1,29 +1,47 @@
 # Historical packed browser size evidence (armada-g3w4o)
 
-For the historical #5/base and the pending integrated host-acquisition comparison, see
-[current size and pin qualification](validation.md#separate-size-and-pin-qualification).
+## Current source and evidence
+
+Use the [separate size and pin qualification](validation.md#separate-size-and-pin-qualification)
+for current source. Its historical base is `67c049155399370af1012ecbb38b2c57e80ccc30`.
+The armada-63vqn tooling replay measures `7e9b5a6bf262f3ed766bb4ebcb07beef62f588f2`
+against that base. Both candidate repeats measured **11,266 gzip / 10,306
+Brotli bytes** for checked Core and the command failed the unchanged budget.
+This is not qualification or a replacement editor pin. The table below
+describes a different, historical comparison.
+
+## Reproduce the historical comparison
 
 Run from the Pylons worktree, with `bun` 1.4.2 on `PATH`, Git, `tar`, GNU
 `gzip` 1.15 and `brotli` 1.2.0 available. The compression programs are external
 measurement tools, not runtime dependencies. The command uses `gzip -n -9 -c`
 and `brotli -q 11 -c` on stdin; the editor serves the raw bytes, not these encodings.
 
-```sh
-export PATH=/home/sprawl/.local/share/mise/installs/bun/1.4.2/bin:$PATH
-bun scripts/measure-size.ts \
-  627f590d636a1d19270760e7badc049c747775db \
-  76606d303cd78749d061156cac8f1932a967ea26
-```
+Use the same [private namespace and disk scratch procedure](validation.md#separate-size-and-pin-qualification),
+with both archived dependency graphs already warm. For the historical replay
+only, invoke `bun scripts/measure-size.ts 627f590d636a1d19270760e7badc049c747775db
+76606d303cd78749d061156cac8f1932a967ea26` as one command inside that namespace.
 
 Default scratch parent: `/tmp/opencode` (see [setup](validation.md#local-scratch-setup)).
 Set `PYLONS_SIZE_SCRATCH` to an existing private directory on a larger filesystem
 if needed. Each run cleans only the child it creates. The command uses revision
 archives, not working files or existing `dist` output. Each side uses two fresh
-checkouts from those archives, frozen lockfile installs, pinned TypeScript 5.9.3
-compilation and actual Bun-packed installs into sibling consumers. It asserts
-identical sizes, SHA-256, imports and graphs between each pair. The JSON
-`measurements` records include full hashes for **every** encoding and profile,
-metafile input paths, package attribution in raw bytes, and exact installed graph.
+checkouts from those archives, frozen offline workspace installs, pinned
+TypeScript 5.9.3 compilation and actual Bun-packed installs into sibling
+consumers. Consumer locks use SHA-256-addressed tarballs and the exact reachable
+registry records of the measured archive. Only pinned registry entries are
+staged from `BUN_INSTALL_CACHE_DIR` (or Bun's normal cache) into private caches;
+local tarball cache entries are never copied. The tool verifies the full
+inventory and every member's SHA-256 for each installed Pylons package. It
+measures the HTTP source tarball separately without installing or claiming to
+verify an installed copy.
+
+The driver compares both receipts before checking the candidate budget.
+Matching results print both attempt digests and compressed Core sizes plus a
+full receipt, even on a budget failure. The full receipt includes the archive
+hashes, workspace and consumer lock hashes, installed-member counts, import
+paths and installed graph, plus full bundle and encoding hashes, metafile input
+paths and raw-byte attribution. The CLI exit status is authoritative.
 The archived author compiler also stages small files under `/tmp/opencode`
 independently of `PYLONS_SIZE_SCRATCH`; when that filesystem is over quota,
 restore scratch capacity before retrying or bind a private disk-backed directory

@@ -56,7 +56,13 @@ function packedEntry(name: string, tarball: PackedTarball): TarEntry {
   return [`${name}@${tarball.path}`, Object.keys(edges).length ? { dependencies: edges } : {}, tarball.integrity];
 }
 
-export function consumerLock(workspaceLock: unknown, registryRoots: Dependencies, devRoots: Dependencies, tarballs: Readonly<Record<string, PackedTarball>>) {
+export function consumerLock(
+  workspaceLock: unknown,
+  registryRoots: Dependencies,
+  devRoots: Dependencies,
+  tarballs: Readonly<Record<string, PackedTarball>>,
+  consumerName = "packed-title-editor",
+) {
   const lock = record(workspaceLock, "workspace lock");
   assert.equal(lock.lockfileVersion, 2);
   assert.equal(lock.configVersion, 1);
@@ -88,7 +94,7 @@ export function consumerLock(workspaceLock: unknown, registryRoots: Dependencies
   }
   for (const [name, range] of Object.entries({ ...registryRoots, ...devRoots })) include("", name, range);
   const manifest = {
-    name: "packed-title-editor",
+    name: consumerName,
     dependencies: { ...registryRoots, ...Object.fromEntries(Object.entries(tarballs).map(([name, tarball]) => [name, tarball.path])) },
     ...(Object.keys(devRoots).length ? { devDependencies: devRoots } : {}),
   };

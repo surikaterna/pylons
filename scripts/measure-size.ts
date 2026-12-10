@@ -3,10 +3,11 @@ import { copyFile, mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promise
 import { join, resolve } from "node:path";
 import { capture } from "./pack-check.js";
 import { run } from "./process.js";
-import { selectSizeProfile } from "./size-profile.js";
+import { installSizeConsumer, installSizeWorkspace } from "./size-install.js";
+import { measuredPackages, type SizeProfile, selectSizeProfile } from "./size-profile.js";
+import { reportSizeRepeats } from "./size-receipt.js";
 
 const root = resolve(import.meta.dir, "..");
-const packages = ["contracts", "core", "source-http", "loader-mf"];
 const example = "examples/host-plugin-quickstart";
 const tools = [process.execPath, "node_modules/typescript/bin/tsc"];
 const [before, after, extra] = process.argv.slice(2);
@@ -21,31 +22,35 @@ async function checkout(revision: string, cwd: string) {
   run(["git", "archive", "--output", archive, revision], root);
   run(["tar", "-xf", archive], cwd);
   await rm(archive);
-  run([process.execPath, "install", "--frozen-lockfile", "--ignore-scripts"], cwd);
+  const workspace = await installSizeWorkspace(cwd);
   assert.equal(capture([...tools, "--version"], cwd).trim(), "Version 5.9.3");
+  return workspace;
 }
 
-async function pack(cwd: string, consumer: string) {
-  const tarballs = join(consumer, "tarballs");
-  await mkdir(tarballs, { recursive: true });
-  for (const name of packages) {
+async function pack(cwd: string, tarballs: string) {
+  await mkdir(tarballs);
+  for (const name of measuredPackages) {
     run([...tools, "--project", `packages/${name}/tsconfig.build.json`], cwd);
     capture([process.execPath, "pm", "pack", "--destination", tarballs], join(cwd, "packages", name));
   }
 }
 
-async function build(revision: string, side: "before" | "after", attempt: number) {
+async function build(revision: string, side: "before" | "after", attempt: number, profile: SizeProfile) {
   const label = `${side}-${attempt}`;
   const cwd = join(scratch, `${label}-source`);
   const consumer = join(scratch, `${label}-consumer`);
   await mkdir(cwd);
-  await checkout(revision, cwd);
-  await pack(cwd, consumer);
+  const { workspaceLock, workspaceLockSha256 } = await checkout(revision, cwd);
+  const tarballs = join(cwd, "tarballs");
+  await pack(cwd, tarballs);
+  await mkdir(consumer);
   const install = join(consumer, "install");
   const [slug, title] = await prepareApp(cwd, consumer, install);
-  await installPacked(consumer);
+  const packed = await installSizeConsumer(consumer, tarballs, workspaceLock, profile);
   await copyMeasurementTools(consumer);
-  return capture([process.execPath, "scripts/size-consumer.ts", install, slug, title, selectSizeProfile(side, revision)], consumer);
+  const output = capture([process.execPath, "scripts/size-consumer.ts", install, slug, title, profile], consumer);
+  const measurements: unknown = JSON.parse(output);
+  return JSON.stringify({ workspaceLockSha256, packed, measurements });
 }
 
 async function copyMeasurementTools(consumer: string) {
@@ -53,22 +58,6 @@ async function copyMeasurementTools(consumer: string) {
   for (const file of ["scripts/size-consumer.ts", "scripts/size-budget.ts", "scripts/size-profile.ts", "tests/quickstart/bundle-inputs.ts"]) {
     await copyFile(join(import.meta.dir, "..", file), join(consumer, file));
   }
-}
-
-async function installPacked(consumer: string) {
-  const tarball = (name: string) => `./tarballs/pylons-${name}-0.0.0.tgz`;
-  const vendors = ["runtime", "runtime-core", "sdk", "error-codes"];
-  await Bun.write(
-    join(consumer, "package.json"),
-    JSON.stringify({
-      name: "pylons-size-consumer",
-      private: true,
-      type: "module",
-      dependencies: Object.fromEntries(["contracts", "core", "loader-mf"].map((name) => [`@pylons/${name}`, tarball(name)])),
-      overrides: { ...Object.fromEntries(vendors.map((name) => [`@module-federation/${name}`, "2.9.0"])), "@pylons/contracts": tarball("contracts") },
-    }),
-  );
-  capture([process.execPath, "install", "--production", "--ignore-scripts"], consumer);
 }
 
 async function prepareApp(cwd: string, consumer: string, install: string) {
@@ -108,10 +97,10 @@ try {
   );
   for (const [index, revision] of revisions.entries()) {
     const side = index === 0 ? "before" : "after";
-    const first = await build(revision, side, 1);
-    const second = await build(revision, side, 2);
-    assert.equal(first, second, `${side}: independent build measurements diverged`);
-    console.log(JSON.stringify({ side, revision, profile: selectSizeProfile(side, revision), matchingBuilds: 2, measurements: JSON.parse(first) }));
+    const profile = selectSizeProfile(side, revision);
+    const first = await build(revision, side, 1, profile);
+    const second = await build(revision, side, 2, profile);
+    reportSizeRepeats({ side, revision, profile }, [first, second], (record) => console.log(JSON.stringify(record)));
   }
 } finally {
   await rm(scratch, { recursive: true, force: true });

@@ -1,4 +1,4 @@
-import { diagnosticView, eventLine } from "../shared/diagnostic-view.js";
+import { eventLine, historyView } from "../shared/diagnostic-view.js";
 import { type Tenant, tenants } from "../shared/domain.js";
 import type { DemoHost } from "../shared/host.js";
 import { LifecycleLabels, type LifecycleRow } from "./lifecycle-model.js";
@@ -23,16 +23,14 @@ export class LifecycleView {
     const active = document.activeElement;
     const heading = this.heading(target);
     heading.textContent = `Tenant ${scopes.length === 2 ? "A + B" : scope.toUpperCase()} · browser host`;
-    const note = text(
-      "p",
-      "Cards show selections in the current plan for each displayed tenant. Metadata labels describe the matching definition, not readiness.",
-    );
     const next = this.project(host, scopes);
     const focused = [...this.cards].find(([, previous]) => previous.summary === active);
     // Keep the fallback heading mounted through subsequent asynchronous redraws.
     while (heading.nextSibling) heading.nextSibling.remove();
-    target.append(note, ...[...next.values()].map(({ article }) => article));
-    if (next.size === 0) target.append(text("p", "No current selections for the displayed tenants."));
+    target.append(
+      text("p", "Cards show selections in the current plan for each displayed tenant. Metadata labels describe the matching definition, not readiness."),
+      ...(next.size ? Array.from(next.values(), ({ article }) => article) : [text("p", "No current selections for the displayed tenants.")]),
+    );
     this.diagnostics(host, scopes, target);
     this.cards = next;
     if (focused) {
@@ -72,32 +70,32 @@ export class LifecycleView {
     return next;
   }
 
-  private diagnostics(host: DemoHost, scopes: readonly string[], target: HTMLElement): void {
-    const view = diagnosticView(host);
+  private diagnostics(host: DemoHost, scopes: readonly Tenant[], target: HTMLElement): void {
+    const { security, sources, events } = historyView(host);
     target.append(
       text("h3", "Discovery / source"),
-      text("p", `Host-provided security capability: ${view.security ? "ready" : "not ready"} (not a remote plugin).`),
+      text("p", `Host-provided security capability: ${security ? "ready" : "not ready"} (not a remote plugin).`),
       text("p", "Last 4 retained source outcomes per displayed tenant, in capture order. The private report retains up to 128 per stream."),
     );
     for (const scope of scopes) {
-      const outcomes = view.sources.filter((entry) => entry.scope === scope);
-      if (!outcomes.length) target.append(text("p", `${scope.toUpperCase()}: no source outcome observed yet.`));
+      const label = scope.toUpperCase();
+      const outcomes = sources.filter((entry) => entry.scope === scope);
+      if (!outcomes.length) target.append(text("p", `${label}: no source outcome observed yet.`));
       for (const entry of outcomes.slice(-4))
-        target.append(
-          text(
-            "p",
-            `${scope.toUpperCase()} ${entry.operation}: ${entry.code} · ${entry.operationId} · ${new Date(entry.at).toISOString()} · ${entry.guidance}`,
-          ),
-        );
+        target.append(text("p", `${label} ${entry.operation}: ${entry.code} · ${entry.operationId} · ${new Date(entry.at).toISOString()} · ${entry.guidance}`));
     }
     target.append(
       text("h3", "Lifecycle timeline"),
       text("p", "Last 40 host events for displayed tenants, in capture order, including stops and provider withdrawals."),
     );
-    const events = view.events.filter((entry) => scopes.includes(entry.scope));
     const list = document.createElement("ol");
     list.id = "lifecycle-timeline";
-    list.append(...events.slice(-40).map((entry) => text("li", eventLine(entry))));
+    list.append(
+      ...events
+        .filter((entry) => scopes.includes(entry.scope))
+        .slice(-40)
+        .map((entry) => text("li", eventLine(entry))),
+    );
     target.append(list);
   }
 }
