@@ -8,13 +8,16 @@ import { reportSizeRepeats } from "../scripts/size-receipt.js";
 import { stagePackedTarball } from "./quickstart/packed-members.js";
 
 const target = { profile: "candidate", version: "0.1.0-rc.0" } as const;
-const contracts = { name: "@pylons/contracts", version: target.version };
+const entry = (file: string) => ({ types: `./dist/${file}.d.ts`, import: `./dist/${file}.js` });
+type Fixture = { name: string; version: string; exports: Record<string, ReturnType<typeof entry>>; dependencies?: Readonly<Record<string, string>> };
+const contracts = { name: "@pylons/contracts", version: target.version, exports: { ".": entry("index") } };
 const coreDeps = { [contracts.name]: target.version };
-const core = { name: "@pylons/core", version: target.version, dependencies: coreDeps };
-const source = { ...core, name: "@pylons/source-http" };
+const core = { ...contracts, name: "@pylons/core", dependencies: coreDeps, exports: { ".": entry("index"), "./local-debug": entry("local-debug") } };
+const source = { ...core, name: "@pylons/source-http", exports: { ".": entry("index"), "./fetch": entry("fetch") } };
 const loader = {
   ...core,
   name: "@pylons/loader-mf",
+  exports: { "./browser": entry("browser"), "./server": entry("server") },
   dependencies: { ...coreDeps, "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
 };
 
@@ -43,9 +46,12 @@ test("the profile independently rejects wrong local identity, nonexact edges and
   expect(() => verifySizePackage({ ...source, optionalDependencies: { zod: "3.25.76" } }, "source-http", target)).toThrow("unsupported optionalDependencies");
 });
 
-async function pack(cwd: string, tarballs: string, manifest: typeof contracts & { dependencies?: Readonly<Record<string, string>> }) {
+async function pack(cwd: string, tarballs: string, manifest: Fixture, missing?: string) {
   await Bun.write(join(cwd, "package.json"), JSON.stringify({ ...manifest, files: ["dist"] }));
-  await Bun.write(join(cwd, "dist/index.js"), "export const example = 1;");
+  for (const { import: js, types } of Object.values(manifest.exports)) {
+    if (js !== missing) await Bun.write(join(cwd, js), "export const example = 1;");
+    if (types !== missing) await Bun.write(join(cwd, types), "export declare const example: 1;");
+  }
   capture([process.execPath, "pm", "pack", "--destination", tarballs], cwd);
 }
 
@@ -70,6 +76,13 @@ test("all four exact RC archives are checked, including the uninstalled HTTP sou
     await rename(httpArchive, mislabeled);
     await expect(installSizeConsumer(join(scratch, "wrong-filename"), tarballs, lock, target, manifests)).rejects.toThrow("archive inventory");
     await rm(mislabeled);
+    for (const [kind, missing] of Object.entries(source.exports["./fetch"])) {
+      await pack(join(scratch, `fixture-${kind}`), tarballs, source, missing);
+      await expect(installSizeConsumer(join(scratch, `missing-${kind}`), tarballs, lock, target, manifests)).rejects.toThrow(
+        `source-http export ./fetch: missing packed target ${missing}`,
+      );
+      await rm(httpArchive);
+    }
     await pack(join(scratch, "replacement"), tarballs, { ...source, dependencies: { [contracts.name]: "0.0.0" } });
     await expect(installSizeConsumer(join(scratch, "wrong-manifest"), tarballs, lock, target, manifests)).rejects.toThrow(
       "Packed manifest does not match archived package: source-http",

@@ -36,6 +36,7 @@ async function pack(cwd: string, tarballs: string) {
   await mkdir(tarballs);
   for (const name of measuredPackages) {
     run([...tools, "--project", `packages/${name}/tsconfig.build.json`], cwd);
+    if (name === "source-http") run([...tools, "--project", "packages/source-http/tsconfig.fetch.json"], cwd);
     capture([process.execPath, "pm", "pack", "--destination", tarballs], join(cwd, "packages", name));
   }
 }

@@ -65,6 +65,7 @@ export async function readSizeManifests(cwd: string, target: SizeTarget) {
 async function measureArchive(cwd: string, source: string, name: MeasuredPackage, target: SizeTarget, archived: unknown) {
   const archive = await stagePackedTarball(cwd, join(source, archiveFilename(name, target.version)), { name: `@pylons/${name}`, version: target.version });
   assert.deepEqual(archive.manifest, archived, `Packed manifest does not match archived package: ${name}`);
+  verifyPackedExports(archive, name);
   const file = Bun.file(join(cwd, archive.path));
   const members = await new Bun.Archive(await file.bytes()).files();
   const code = [...members.keys()].filter((member) => /\.(?:js|d\.ts)$/.test(member));
@@ -77,6 +78,23 @@ async function measureArchive(cwd: string, source: string, name: MeasuredPackage
     }
   }
   return { archive, file: { name, bytes: file.size, sha256: archive.sha256, code: code.length } };
+}
+
+function verifyPackedExports({ manifest, members }: Archive, name: MeasuredPackage) {
+  assert(manifest && typeof manifest === "object" && "exports" in manifest, `Missing exports in packed ${name}`);
+  const exports = manifest.exports;
+  assert(exports && typeof exports === "object" && !Array.isArray(exports), `Expected export map in packed ${name}`);
+  const entries: [string, unknown][] = Object.entries(exports);
+  assert(entries.length > 0, `Empty export map in packed ${name}`);
+  for (const [subpath, conditions] of entries) {
+    const label = `${name} export ${subpath}`;
+    assert(conditions && typeof conditions === "object" && "import" in conditions && "types" in conditions, `${label}: expected import and types`);
+    const { import: js, types } = conditions;
+    assert(typeof js === "string" && /^\.\/dist\/[\w-]+\.js$/.test(js), `${label}: invalid import target`);
+    assert(typeof types === "string" && /^\.\/dist\/[\w-]+\.d\.ts$/.test(types), `${label}: invalid types target`);
+    assert(members.has(js.slice(2)), `${label}: missing packed target ${js}`);
+    assert(members.has(types.slice(2)), `${label}: missing packed target ${types}`);
+  }
 }
 
 async function verifyLocalInventory(cwd: string, tarballs: Readonly<Record<string, Archive>>) {
