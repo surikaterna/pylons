@@ -38,13 +38,13 @@
     },
     "packages/contracts": {
       "name": "@pylons/contracts",
-      "version": "0.0.0",
+      "version": "0.1.0-rc.0",
     },
     "packages/core": {
       "name": "@pylons/core",
-      "version": "0.0.0",
+      "version": "0.1.0-rc.0",
       "dependencies": {
-        "@pylons/contracts": "0.0.0",
+        "@pylons/contracts": "0.1.0-rc.0",
       },
     },
     "packages/dev": {
@@ -57,18 +57,18 @@
     },
     "packages/loader-mf": {
       "name": "@pylons/loader-mf",
-      "version": "0.0.0",
+      "version": "0.1.0-rc.0",
       "dependencies": {
         "@module-federation/runtime": "2.9.0",
         "@module-federation/sdk": "2.9.0",
-        "@pylons/contracts": "0.0.0",
+        "@pylons/contracts": "0.1.0-rc.0",
       },
     },
     "packages/source-http": {
       "name": "@pylons/source-http",
-      "version": "0.0.0",
+      "version": "0.1.0-rc.0",
       "dependencies": {
-        "@pylons/contracts": "0.0.0",
+        "@pylons/contracts": "0.1.0-rc.0",
       },
     },
     "plugins/basic-validation": {
