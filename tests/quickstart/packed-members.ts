@@ -4,6 +4,7 @@ import { join } from "node:path";
 import type { PackedTarball } from "./packed-lock.js";
 
 type Archive = PackedTarball & { sha256: string; members: ReadonlyMap<string, string> };
+type ExpectedPackage = Readonly<{ name: string; version: string }>;
 const memberPath = /^package\/(?:package\.json|LICENSE|README\.md|dist\/[\w-]+\.(?:js|d\.ts))$/;
 
 function digest(bytes: Uint8Array) {
@@ -27,7 +28,7 @@ function archiveNames(bytes: Uint8Array, source: string) {
   return names;
 }
 
-export async function stagePackedTarball(cwd: string, source: string): Promise<Archive> {
+export async function stagePackedTarball(cwd: string, source: string, expected?: ExpectedPackage): Promise<Archive> {
   const bytes = await Bun.file(source).bytes();
   const names = archiveNames(bytes, source);
   const files = await new Bun.Archive(bytes).files();
@@ -35,6 +36,10 @@ export async function stagePackedTarball(cwd: string, source: string): Promise<A
   const metadata = files.get("package/package.json");
   assert.ok(metadata, `Missing package.json in ${source}`);
   const manifest: unknown = JSON.parse(await metadata.text());
+  // Two-argument callers are the historical 0.0.0 packed consumer.
+  const version = expected?.version ?? "0.0.0";
+  assert(manifest && typeof manifest === "object" && "version" in manifest && manifest.version === version, `Expected version ${version} in ${source}`);
+  if (expected) assert("name" in manifest && manifest.name === expected.name, `Expected package ${expected.name} in ${source}`);
   const members = new Map<string, string>();
   for (const [name, file] of files) members.set(name.slice("package/".length), digest(await file.bytes()));
   const sha256 = digest(bytes);
@@ -42,7 +47,7 @@ export async function stagePackedTarball(cwd: string, source: string): Promise<A
   // Bun 1.4.2 can reuse a local archive by relative path even when its lock integrity changed.
   const path = `./tarballs/${sha256}.tgz`;
   await writeFile(join(cwd, path), bytes, { flag: "wx" });
-  return { path, manifest, version: "0.0.0", integrity, sha256, members };
+  return { path, manifest, version, integrity, sha256, members };
 }
 
 async function installedMembers(cwd: string, name: string) {

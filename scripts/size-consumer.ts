@@ -2,11 +2,21 @@ import assert from "node:assert/strict";
 import { readdir, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { assertPluginSize } from "./size-budget.js";
-import { assertSizeGraph, expectedSizeGraph, expectedSizeVersion, parseSizeProfile, verifySizeEditorInputs } from "./size-profile.js";
+import {
+  assertSizeGraph,
+  expectedSizeGraph,
+  expectedSizeRegistryVersion,
+  installedPylons,
+  parseSizeProfile,
+  parseSizeVersion,
+  verifySizeEditorInputs,
+  verifySizePackage,
+} from "./size-profile.js";
 
-const [install, slug, title, mode, extra] = process.argv.slice(2);
-assert(install && slug && title && !extra);
+const [install, slug, title, mode, localVersion, extra] = process.argv.slice(2);
+assert(install && slug && title && extra === undefined);
 const profile = parseSizeProfile(mode);
+const target = { profile, version: parseSizeVersion(profile, localVersion) };
 const cwd = await realpath(process.cwd());
 const expected = expectedSizeGraph(profile);
 const core = 'export * from "@pylons/core";';
@@ -62,8 +72,13 @@ async function installedGraph() {
     paths.sort().map(async (name) => {
       const path = join(cwd, "node_modules", name);
       assert.equal(await realpath(path), path);
-      const { version, dependencies } = await Bun.file(join(path, "package.json")).json();
-      assert.equal(version, expectedSizeVersion(name));
+      const local = installedPylons.find((pkg) => name === `@pylons/${pkg}`);
+      const manifest: unknown = await Bun.file(join(path, "package.json")).json();
+      if (local) return { name, version: target.version, dependencies: verifySizePackage(manifest, local, target) };
+      assert(manifest && typeof manifest === "object" && "name" in manifest && manifest.name === name, `Unexpected installed package name: ${name}`);
+      const version = expectedSizeRegistryVersion(name);
+      assert("version" in manifest && manifest.version === version, `Unexpected installed package version: ${name}`);
+      const dependencies = "dependencies" in manifest ? manifest.dependencies : undefined;
       return { name, version, dependencies: dependencies ?? {} };
     }),
   );
