@@ -1,6 +1,6 @@
 {
   "name": "@pylons/source-http",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "type": "module",
   "description": "Authorized bounded HTTP metadata reads for Pylons",
   "license": "MIT",
@@ -10,5 +10,5 @@
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./fetch": { "types": "./dist/fetch.d.ts", "import": "./dist/fetch.js" }
   },
-  "dependencies": { "@pylons/contracts": "0.0.0" }
+  "dependencies": { "@pylons/contracts": "0.1.0-rc.0" }
 }

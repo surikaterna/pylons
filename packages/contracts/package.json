@@ -1,6 +1,6 @@
 {
   "name": "@pylons/contracts",
-  "version": "0.0.0",
+  "version": "0.1.0-rc.0",
   "type": "module",
   "description": "Portable data contracts and injected runtime boundaries for Pylons",
   "license": "MIT",
