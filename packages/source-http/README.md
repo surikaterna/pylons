@@ -1,8 +1,8 @@
 # @pylons/source-http
 
-Unpublished **0.0.0** ESM metadata adapter for `@pylons/contracts` **0.0.0**.
-The initial minor changeset records future 0.1.0 intent; no registry availability
-is claimed. Owned source is MIT Copyright (c) Surikaterna.
+First release candidate **0.1.0-rc.0**: ESM metadata adapter with an exact
+`@pylons/contracts` **0.1.0-rc.0** dependency. No registry availability is claimed.
+Owned source is MIT Copyright (c) Surikaterna.
 
 ## Composition and wire contract
 
