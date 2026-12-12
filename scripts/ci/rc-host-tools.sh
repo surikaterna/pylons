@@ -42,11 +42,17 @@ install_gzip() {
 }
 
 install_brotli() {
+  # Digest from Kitware's v3.31.6 SHA-256 manifest; resolve CMake independently of the runner PATH.
+  fetch https://github.com/Kitware/CMake/releases/download/v3.31.6/cmake-3.31.6-linux-x86_64.tar.gz \
+    cmake-3.31.6-linux-x86_64.tar.gz 5a1133ff103c71eb5120e2cc3de922733e7d8a26a98ae716397e8676adb367bf
+  tar -xf cmake-3.31.6-linux-x86_64.tar.gz
+  cmake="$PWD/cmake-3.31.6-linux-x86_64/bin/cmake"
+  "$cmake" --version
   fetch https://github.com/google/brotli/archive/refs/tags/v1.2.0.tar.gz \
     brotli-1.2.0.tar.gz 816c96e8e8f193b40151dad7e8ff37b1221d019dbcb9c35cd3fadbfe6477dfec
   tar -xf brotli-1.2.0.tar.gz
-  cmake -S brotli-1.2.0 -B brotli-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBROTLI_DISABLE_TESTS=ON
-  cmake --build brotli-build --parallel 2 --target brotli
+  "$cmake" -S brotli-1.2.0 -B brotli-build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DBROTLI_DISABLE_TESTS=ON
+  "$cmake" --build brotli-build --parallel 2 --target brotli
   cp brotli-build/brotli bin/
 }
 

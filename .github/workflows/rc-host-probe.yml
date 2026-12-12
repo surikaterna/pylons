@@ -9,7 +9,8 @@ permissions:
 
 jobs:
   host-probe:
-    runs-on: ubuntu-24.04
+    # Probe a standard image after 24.04 denied the unprivileged UID mapping.
+    runs-on: ubuntu-22.04
     timeout-minutes: 15
     steps:
       - name: Check out the exact PR head and historical size base
