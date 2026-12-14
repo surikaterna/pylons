@@ -7,7 +7,7 @@ import { capture } from "./pack-check.js";
 import { measuredPackages, type SizeProfile } from "./size-profile.js";
 import type { reportSizeRepeats } from "./size-receipt.js";
 
-export const retainedSizeVersion = "0.1.0-rc.0";
+export const retainedSizeVersion = "0.1.0-rc.1";
 type ValidatedRepeats = ReturnType<typeof reportSizeRepeats>;
 type RetentionEvidence = {
   source: ReturnType<typeof readRetentionSource>;

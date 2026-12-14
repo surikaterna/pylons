@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { verifyBundle } from "../tests/quickstart/bundle-inputs.js";
 
 export type SizeProfile = "historical-zod-baseline" | "lean-baseline" | "candidate";
-export type SizeVersion = "0.0.0" | "0.1.0-rc.0";
+export type SizeVersion = "0.0.0" | "0.1.0-rc.0" | "0.1.0-rc.1";
 export type SizeTarget = { profile: SizeProfile; version: SizeVersion };
 
 const historicalBaseline = "627f590d636a1d19270760e7badc049c747775db";
@@ -23,7 +23,8 @@ export function parseSizeProfile(value: string | undefined): SizeProfile {
 }
 
 export function parseSizeVersion(profile: SizeProfile, value: string | undefined): SizeVersion {
-  assert(value === baselineSizeVersion || (profile === "candidate" && value === "0.1.0-rc.0"), `${profile}: unsupported size version: ${value}`);
+  const releaseReplay = value === "0.1.0-rc.0" || value === "0.1.0-rc.1";
+  assert(value === baselineSizeVersion || (profile === "candidate" && releaseReplay), `${profile}: unsupported size version: ${value}`);
   return value;
 }
 

@@ -9,7 +9,7 @@ const baselineCommit = "67c049155399370af1012ecbb38b2c57e80ccc30";
 const hash = (text: string, algorithm: "sha256" | "sha512") => new Bun.CryptoHasher(algorithm).update(text);
 
 function packageFixture(name: string) {
-  const version = "0.1.0-rc.0";
+  const version = "0.1.0-rc.1";
   const filename = `pylons-${name}-${version}.tgz`;
   const content = `fixture for ${name}`;
   const sha512 = hash(content, "sha512");
@@ -101,7 +101,7 @@ test.each([
     "wrong version",
     (manifest) => {
       const item = manifest.packages[0];
-      if (item) item.version = "0.1.0-rc.1";
+      if (item) item.version = "0.1.0-rc.0";
     },
     "Unexpected package metadata",
   ],

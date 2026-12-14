@@ -1,7 +1,7 @@
 # @pylons/source-http
 
-First release candidate **0.1.0-rc.0**: ESM metadata adapter with an exact
-`@pylons/contracts` **0.1.0-rc.0** dependency. No registry availability is claimed.
+Release candidate **0.1.0-rc.1**: ESM metadata adapter with an exact
+`@pylons/contracts` **0.1.0-rc.1** dependency. No registry availability is claimed.
 Owned source is MIT Copyright (c) Surikaterna.
 
 ## Composition and wire contract

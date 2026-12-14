@@ -2,7 +2,7 @@
 
 **Packages** (`.github/workflows/release.yml`) defaults to qualification only.
 It does not configure npm trust, change versions, create releases or promote
-stable tags. The publisher is wired for a future approved RC; **RC0 is
+stable tags. The qualification target is **0.1.0-rc.1**; **RC0 is
 immutable and cannot use it**. A green check is not authorization to merge or
 publish. This guide is not evidence of a successful hosted publish.
 
@@ -22,7 +22,7 @@ publish. This guide is not evidence of a successful hosted publish.
   in-progress run.
 
 ```text
-@pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0 @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0
+@pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1 @pylons/source-http@0.1.0-rc.1 @pylons/loader-mf@0.1.0-rc.1
 ```
 
 The preflight rejects missing, repeated, or unexpected names/versions and
@@ -109,10 +109,10 @@ diff -u - "$work/members.sorted" <<'MEMBERS'
 SHA256SUMS
 SHA512SUMS
 release-manifest.json
-tarballs/pylons-contracts-0.1.0-rc.0.tgz
-tarballs/pylons-core-0.1.0-rc.0.tgz
-tarballs/pylons-loader-mf-0.1.0-rc.0.tgz
-tarballs/pylons-source-http-0.1.0-rc.0.tgz
+tarballs/pylons-contracts-0.1.0-rc.1.tgz
+tarballs/pylons-core-0.1.0-rc.1.tgz
+tarballs/pylons-loader-mf-0.1.0-rc.1.tgz
+tarballs/pylons-source-http-0.1.0-rc.1.tgz
 MEMBERS
 unzip -q "$work/artifact.zip" -d "$work/release"
 bun scripts/ci/rc-release-artifacts.ts "$work/release" "$manifest_sha" \
@@ -135,11 +135,12 @@ build, run hooks or repack.
 **Do not configure npm trust or dispatch with `publish: true` for RC0.**
 `0.1.0-rc.0` is already published and its packed metadata lacks the required
 repository URL. Its version, bytes and tags are not to be repaired in place.
-The current source approval policy is intentionally RC0-only. In a separate
-owner-authorized change, approve a fresh RC version across all four packages,
-update the qualification policy and exact sibling edges, and add and review
-the packed repository URL `git+https://github.com/surikaterna/pylons.git`.
-Requalify and audit the new tree and archives before authorizing a publish.
+The current approval policy accepts only RC1 across all four packages. Its
+manifests specify `git+https://github.com/surikaterna/pylons.git` with the
+corresponding package directory and exact sibling edges. Qualify and
+independently audit the new tree and archives before requesting separate owner
+approval to publish. The [RC1 notes](releases/0.1.0-rc.1/README.md) explain
+why its metadata Changeset must not be used to bump versions again.
 
 Live `develop` is unprotected. Before enabling trust, the owner must protect
 it against unreviewed changes, including changes to this workflow and its

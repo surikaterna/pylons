@@ -7,7 +7,7 @@ import { measuredPackages, parseSizeVersion, verifySizePackage } from "../script
 import { reportSizeRepeats } from "../scripts/size-receipt.js";
 import { stagePackedTarball } from "./quickstart/packed-members.js";
 
-const target = { profile: "candidate", version: "0.1.0-rc.0" } as const;
+const target = { profile: "candidate", version: "0.1.0-rc.1" } as const;
 const entry = (file: string) => ({ types: `./dist/${file}.d.ts`, import: `./dist/${file}.js` });
 type Fixture = { name: string; version: string; exports: Record<string, ReturnType<typeof entry>>; dependencies?: Readonly<Record<string, string>> };
 const contracts = { name: "@pylons/contracts", version: target.version, exports: { ".": entry("index") } };
@@ -21,14 +21,17 @@ const loader = {
   dependencies: { ...coreDeps, "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
 };
 
-test("the RC version must be explicit, exact and confined to the candidate profile", () => {
-  expect(parseSizeVersion("candidate", target.version)).toBe(target.version);
+test("only RC0 replay and RC1 are supported RC versions, confined to the candidate profile", () => {
+  const releaseVersions = ["0.1.0-rc.0", target.version] as const;
   for (const profile of ["historical-zod-baseline", "lean-baseline", "candidate"] as const) {
     expect(parseSizeVersion(profile, "0.0.0")).toBe("0.0.0");
-    for (const invalid of [undefined, "0.1.0", "^0.1.0-rc.0", "0.1.0-rc.1"]) {
+    for (const invalid of [undefined, "0.1.0", "^0.1.0-rc.1", "0.1.0-rc.2"]) {
       expect(() => parseSizeVersion(profile, invalid)).toThrow("unsupported size version");
     }
-    if (profile !== "candidate") expect(() => parseSizeVersion(profile, target.version)).toThrow("unsupported size version");
+    for (const version of releaseVersions) {
+      if (profile === "candidate") expect(parseSizeVersion(profile, version)).toBe(version);
+      else expect(() => parseSizeVersion(profile, version)).toThrow("unsupported size version");
+    }
   }
 });
 
@@ -36,7 +39,7 @@ test("the profile independently rejects wrong local identity, nonexact edges and
   expect(verifySizePackage(core, "core", target)).toEqual(coreDeps);
   expect(() => verifySizePackage(source, "core", target)).toThrow("unexpected manifest name");
   expect(() => verifySizePackage({ ...core, version: "0.0.0" }, "core", target)).toThrow("expected manifest version");
-  for (const range of [undefined, "0.0.0", "^0.1.0-rc.0", "workspace:*", "file:../contracts"]) {
+  for (const range of [undefined, "0.0.0", "0.1.0-rc.0", "^0.1.0-rc.1", "workspace:*", "file:../contracts"]) {
     expect(() => verifySizePackage({ ...source, dependencies: { [contracts.name]: range } }, "source-http", target)).toThrow("unexpected runtime dependencies");
   }
   expect(() => verifySizePackage({ ...loader, dependencies: { ...loader.dependencies, "@module-federation/sdk": "2.9.1" } }, "loader-mf", target)).toThrow(

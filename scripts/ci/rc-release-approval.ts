@@ -11,7 +11,7 @@ import {
 } from "../package-policy.js";
 import { FoundationError, record } from "../policy.js";
 
-const candidateVersion = "0.1.0-rc.0";
+const candidateVersion = "0.1.0-rc.1";
 const packages = [
   { directory: "contracts", manifest: contractsManifest, validate: validateContractsManifest },
   { directory: "core", manifest: coreManifest, validate: validateCoreManifest },
@@ -23,7 +23,7 @@ export async function checkApprovedVersions(approval: string, readManifest: (dir
   const pairs = approval.trim().split(/\s+/);
   const expected = new Set(packages.map(({ manifest }) => `${manifest.name}@${candidateVersion}`));
   if (pairs.length !== expected.size || new Set(pairs).size !== expected.size || pairs.some((pair) => !expected.has(pair))) {
-    throw new FoundationError("approved_versions must name exactly four distinct scoped Pylons packages at 0.1.0-rc.0");
+    throw new FoundationError(`approved_versions must name exactly four distinct scoped Pylons packages at ${candidateVersion}`);
   }
   for (const { directory, manifest, validate } of packages) {
     if (manifest.version !== candidateVersion) throw new FoundationError(`Approved version does not match policy for ${manifest.name}`);
