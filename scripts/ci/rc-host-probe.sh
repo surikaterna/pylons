@@ -71,7 +71,7 @@ if [ "$bun" = yes ] && check 'Pinned Bun on PATH' tool_on_path bun; then
   check 'Warm exact historical lock (online, no scripts)' \
     warm_lock "$size_base" historical && historical=yes
   if [ "$selected" = yes ]; then
-    check 'Warm exact loader closure metadata (online, no scripts)' warm_loader_manifests && loader_metadata=yes
+    check 'Persist exact loader manifests with serial installs (online, no scripts)' warm_loader_manifests && loader_metadata=yes
   fi
 fi
 if [ "$node" = yes ] && check 'Pinned Node on PATH' tool_on_path node && [ "$outer" = yes ]; then

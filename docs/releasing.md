@@ -37,14 +37,18 @@ The final check revalidates the manifest against its retention-time SHA-256,
 the exact source commit/tree/lock, historical baseline, size repeat pairs,
 lengths, SHA-256 and SHA-512 SRI.
 
-During networked preparation, a throwaway lockfile-only resolution seeds the
-fresh private registry cache with metadata for the full Module Federation
-2.9.0 loader closure: runtime, SDK, runtime-core and error-codes. A frozen
-workspace install alone does not populate that metadata for fresh packed
-consumers. The launcher and host probe check a lockless install declaring
-only the runtime and SDK roots, with a copy of the seed, a fresh HOME/XDG,
-and isolated loopback. Missing metadata, tarballs or incorrect versions fail
-the preflight; the full packed verification still runs in qualification.
+During networked preparation, the launcher and host probe install the four
+exact Module Federation 2.9.0 packages serially (error-codes, SDK, runtime-core,
+then runtime), each in a fresh project without scripts. Bun 1.4.2 writes
+registry manifests asynchronously; a successful lockfile-only resolution
+does not guarantee they reached disk. The warmup starts with a separate cold
+cache so each new manifest is followed by a real tarball download and install.
+It requires one additional nonempty Bun manifest file per step and copies only
+those manifest files into the frozen-lock cache. A separate lockless install
+declaring only the runtime and SDK roots checks a copy of that merged seed
+with a fresh HOME/XDG and isolated loopback. Missing metadata, tarballs or
+incorrect versions fail the preflight; qualification still runs the full
+packed verification.
 
 The workflow uses `ubuntu-22.04` with an explicit host preflight, not
 `ubuntu-latest`. GitHub [plans to retire this image on April 17, 2027](https://github.com/actions/runner-images/issues/14254).

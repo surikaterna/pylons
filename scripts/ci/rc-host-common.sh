@@ -80,26 +80,35 @@ warm_lock() (
   sha256sum --check "$label_dir/lock.sha256"
 )
 
+install_loader_metadata_root() (
+  package=$1
+  project=$scratch/loader-metadata/$package
+  mkdir "$project" "$project/home" || return
+  cd "$project" || return
+  printf '{"private":true,"dependencies":{"@module-federation/%s":"2.9.0"}}\n' "$package" > package.json || return
+  env -i PATH="$PATH" HOME="$project/home" XDG_CACHE_HOME="$project/home/cache" \
+    XDG_CONFIG_HOME="$project/home/config" TMPDIR="$scratch/tmp" BUN_INSTALL_CACHE_DIR="$2" \
+    timeout --kill-after=10s 120s bun install --ignore-scripts --backend=copy \
+      --registry=https://registry.npmjs.org --prefer-offline --network-concurrency=1
+)
+
 warm_loader_manifests() (
-  # A frozen install seeds tarballs, not all manifests needed for lockless resolution.
-  # Request the exact full closure directly so none of its metadata is inferred from tarballs.
-  mkdir "$scratch/loader-metadata" "$scratch/loader-online-home" || return
-  cd "$scratch/loader-metadata" || return
-  cat > package.json <<'MANIFEST' || return
-{
-  "private": true,
-  "dependencies": {
-    "@module-federation/error-codes": "2.9.0",
-    "@module-federation/runtime": "2.9.0",
-    "@module-federation/runtime-core": "2.9.0",
-    "@module-federation/sdk": "2.9.0"
-  }
-}
-MANIFEST
-  printf 'Warming registry metadata for the exact Module Federation 2.9.0 loader closure\n'
-  env -i PATH="$PATH" HOME="$scratch/loader-online-home" XDG_CACHE_HOME="$scratch/loader-online-home/cache" \
-    XDG_CONFIG_HOME="$scratch/loader-online-home/config" TMPDIR="$scratch/tmp" BUN_INSTALL_CACHE_DIR="$cache" \
-    timeout --kill-after=10s 120s bun install --lockfile-only --ignore-scripts --registry=https://registry.npmjs.org
+  umask 077
+  metadata_cache=$scratch/loader-metadata/registry
+  mkdir "$scratch/loader-metadata" "$metadata_cache" || return
+  # Bun 1.4.2 does not wait for async manifest writes at exit. Install one new
+  # package at a time with its tarball still cold; reuse leaves for later roots.
+  expected=0
+  for package in error-codes sdk runtime-core runtime; do
+    install_loader_metadata_root "$package" "$metadata_cache" || return
+    expected=$((expected + 1))
+    marks=$(find "$metadata_cache" -maxdepth 1 -type f -name '*.npm' -size +0c -printf x) || return
+    printf 'Loader manifests persisted after %s@2.9.0: %s/%s\n' "$package" "${#marks}" "$expected"
+    test "${#marks}" -eq "$expected" || return 1
+  done
+  # Preserve the tarballs from the frozen locks; only promote Bun's manifest
+  # files. The isolated lockless preflight checks their identity and usability.
+  cp -- "$metadata_cache"/*.npm "$cache/"
 )
 
 preflight_loader_cache() (
