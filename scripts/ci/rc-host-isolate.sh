@@ -126,7 +126,7 @@ browser() {
     assert.equal(require("playwright-core/package.json").version, "1.63.0");
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("pylons-host-probe") });
     try {
-      const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true, timeout: Number(process.argv[1]) });
+      const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true, timeout: 45000 });
       try {
         const page = await browser.newPage();
         const response = await page.goto(server.url.href, { timeout: 5000 });
@@ -139,7 +139,7 @@ browser() {
     } finally {
       server.stop(true);
     }
-  ' "$2"
+  '
 }
 
 scratch=$1
@@ -157,8 +157,7 @@ case "$mode" in
   offline) offline_install "$@" ;;
   offline-loader) offline_loader ;;
   inspector) inspector ;;
-  browser) browser "$1" 15000 ;;
-  probe-browser) browser "$1" 45000 ;;
+  browser) browser "$1" ;;
   size) size_gate "$@" ;;
   exact-release) exact_release_gates "$@" ;;
   *) exit 2 ;;

@@ -89,7 +89,7 @@ if [ "$outer" = yes ]; then
   fi
 fi
 if [ "$selected_offline" = yes ] && [ "$chromium" = yes ]; then
-  check 'Pinned Playwright loading a real Chromium loopback page' isolated 120s probe-browser "$scratch/selected/offline" || :
+  check 'Pinned Playwright loading a real Chromium loopback page' isolated 120s browser "$scratch/selected/offline" || :
 else
   echo 'SKIPPED browser: requires native Chromium and successful selected offline install in the exact namespace.'
 fi
