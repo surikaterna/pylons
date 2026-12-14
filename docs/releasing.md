@@ -1,25 +1,25 @@
-# Qualifying Pylons packages
+# Qualifying and publishing Pylons RC packages
 
-**Packages** (`.github/workflows/release.yml`) is qualification only. It does
-not configure npm trust, change versions or tags, create releases, publish,
-or request an OIDC token. A green check is not authorization to merge or
-publish. This guide describes the hosted workflow; it does not establish a
-successful hosted run.
+**Packages** (`.github/workflows/release.yml`) defaults to qualification only.
+It does not configure npm trust, change versions, create releases or promote
+stable tags. The publisher is wired for a future approved RC; **RC0 is
+immutable and cannot use it**. A green check is not authorization to merge or
+publish. This guide is not evidence of a successful hosted publish.
 
 ## Rehearsal and approval
 
 - PRs into `develop` rehearse on the exact PR head with the fixed RC version
   set below. They run the full qualification, including the exact retained
   archives, but never upload them. Do not use a privileged PR trigger.
-- Only `workflow_dispatch` on `develop` can upload. Before dispatch, confirm
-  independent approval of the **full** current `develop` SHA and all four
-  scoped `name@version` pairs from that exact tree. Supply both inputs:
-  `approved_sha` and `approved_versions`. The event SHA, approved SHA and clean
-  checkout HEAD must match; no short SHAs, moving refs, tags, or stale approval.
-  If `develop` moves before dispatch, stop and get a new approval.
-- Both paths use `contents: read` with checkout credentials disabled. There
-  is no deployment job, publish input, npm token, or `id-token: write`.
-  Work is serialized per ref without cancelling an in-progress run.
+- Only `workflow_dispatch` on canonical `surikaterna/pylons` `develop` can
+  upload. Enter the four exact scoped `name@version` pairs from the reviewed
+  release in `approved_versions`. GitHub supplies the immutable event SHA;
+  qualification and publication use that commit, not a later branch tip.
+  Leave the boolean `publish` input **false** to qualify and upload only.
+  The publication tag is fixed at `rc`.
+- Qualification uses `contents: read` with checkout credentials disabled and
+  no OIDC permission. Work is serialized per ref without cancelling an
+  in-progress run.
 
 ```text
 @pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0 @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0
@@ -55,26 +55,28 @@ The workflow uses `ubuntu-22.04` with an explicit host preflight, not
 Before replacing it, separately prove namespace/bind support and native
 `/usr/bin/chromium` using the host probe and repeat full qualification. Do not
 weaken the gates or substitute a browser to get a green run.
-Only the separate host probe allows up to 45 seconds for Chromium startup;
-the page check and qualification timeouts are unchanged.
+Both launchers allow up to 45 seconds for hosted Chromium startup; the page
+check and overall qualification timeouts are unchanged.
 
 ### Local rehearsal of the approved path
 
-From a clean disposable checkout of the full reviewed SHA, use the same
-launcher. It provisions the checksum-pinned tools and fresh isolated caches.
-Set `sha` and `versions` to the approved inputs before running:
+From a clean disposable checkout of the candidate, use the same launcher.
+It provisions the checksum-pinned tools and fresh isolated caches.
+Set `versions` to the four reviewed version pairs before running:
 
 ```sh
 set -eu
+sha=$(git rev-parse --verify HEAD)
 parent=$(mktemp -d /var/tmp/pylons-rc-artifact.XXXXXXXX)
 sh scripts/ci/rc-release.sh workflow_dispatch refs/heads/develop \
-  "$sha" "$sha" "$versions" "$parent/release"
+  "$sha" "$versions" "$parent/release"
 ```
 
-This command performs no upload. For PR rehearsal pass `pull_request develop`
-and an empty approved SHA instead. Record both strict-size repeat receipts
-and compare all four retained tarball hashes with the independently approved
-bytes. Matching package versions are not evidence of matching bytes.
+This command performs no upload. For PR rehearsal use the PR head checkout,
+pass `pull_request develop`, and use the fixed rehearsal versions above.
+Record both strict-size repeat receipts and compare all four retained tarball
+hashes with the independently approved bytes. Matching package versions are
+not evidence of matching bytes.
 
 ## Verify a hosted artifact by ID
 
@@ -82,12 +84,11 @@ A successful approved dispatch uploads one seven-day
 `checked-packages-<run-id>-<attempt>` artifact: four `tarballs/*.tgz`,
 `SHA256SUMS`, `SHA512SUMS` and `release-manifest.json`. The run summary records
 the release manifest digest, artifact ID and service ZIP digest independently
-of those files. Verify a successful dispatch on `develop` for the expected
-approved SHA and run attempt, then copy `run`, `attempt`, `sha`, `id`,
-`manifest_sha` and `zip_sha` from the reviewed run record and summary. Use an
-authenticated `gh` session with read access; fetch the artifact by **ID**, not
-by name or from the latest run. From a clean checkout of `sha` with pinned Bun
-on `PATH`:
+of those files. Verify a successful dispatch on `develop`, then copy
+`run`, `attempt`, `sha` (the event SHA), `id`, `manifest_sha` and `zip_sha`
+from the reviewed run record and summary. Use an authenticated `gh` session
+with read access; fetch the artifact by **ID**, not by name or from the latest
+run. From a clean checkout of `sha` with pinned Bun on `PATH`:
 
 ```sh
 set -eu
@@ -124,13 +125,62 @@ source requires fresh review; never replace the approved bytes by repacking.
 
 ## Deliberate differences from Redemeine
 
-Pylons uses `develop`, also requires `approved_sha`, uses Bun rather than pnpm,
-and ships RC versions (`rc`, not Redemeine's `pre`). There is no tag selector or
-versioning/publish job. Any release-policy, versioning, tag promotion or
-publishing change needs separate owner approval and audit.
-Only when ready and separately authorized, configure npm Trusted Publishing
-for GitHub Actions, repository **`surikaterna/pylons`**, workflow
-**`release.yml`**, optional environment **blank**, with direct publish allowed.
-Do not configure it now or add a token fallback. A future publisher must
-consume the checked artifact by ID and verify its original bytes rather than
-rebuild or repack.
+Pylons uses `develop` and Bun rather than pnpm, and only publishes to `rc`,
+not Redemeine's `pre` or a stable channel. There is no tag selector or
+versioning job, and the publisher does not install workspace dependencies,
+build, run hooks or repack.
+
+## Owner prerequisites for a future publication
+
+**Do not configure npm trust or dispatch with `publish: true` for RC0.**
+`0.1.0-rc.0` is already published and its packed metadata lacks the required
+repository URL. Its version, bytes and tags are not to be repaired in place.
+The current source approval policy is intentionally RC0-only. In a separate
+owner-authorized change, approve a fresh RC version across all four packages,
+update the qualification policy and exact sibling edges, and add and review
+the packed repository URL `git+https://github.com/surikaterna/pylons.git`.
+Requalify and audit the new tree and archives before authorizing a publish.
+
+Live `develop` is unprotected. Before enabling trust, the owner must protect
+it against unreviewed changes, including changes to this workflow and its
+scripts. Verify those protections in GitHub; if they are unavailable, leave
+trust off.
+
+npm Trusted Publishing is **not configured by this change**. Only after
+separate authorization and verification of the GitHub settings, configure all
+four existing packages for GitHub Actions, repository **`surikaterna/pylons`**,
+workflow **`release.yml`**, direct publish allowed. Leave the npm environment
+field **blank**, as in Redemeine, and do not add a token fallback. With no
+GitHub environment on the job, there is no independent environment gate or
+ref enforcement from the npm trust configuration. Protecting `develop`
+alone is not sufficient: the workflow guards only apply to copies that
+retain them. Verify that only people trusted to publish can change and run a
+matching `release.yml` on **any ref** of the canonical repository. If that
+cannot be verified, leave trust off.
+
+Use a fresh manual dispatch on `develop` with the exact reviewed version
+pairs, and explicitly select `publish: true`.
+
+The publish job alone grants `id-token: write` (with contents/actions read).
+It takes the artifact ID, ZIP digest and manifest digest from successful
+qualification in the same run and attempt. The download checks those against
+GitHub metadata and the ZIP and validates the retained files before npm runs.
+The GitHub read token is passed only to the download step and never to the
+ZIP's signed URL or to npm. Bun **1.4.2**, Node **26.13.0** and npm
+**11.21.0** are verified by full archive digest before execution. npm receives
+only the verified retained tarballs, fixed `rc` tag, provenance, ignored
+scripts, isolated blank npm configuration and job OIDC credentials. The
+publisher checks all four packed manifests and registry version absences
+before the first write.
+
+### Recovery
+
+Do not rerun a publication job or retry a failed write. Writes are sequential,
+not atomic; a failure stops the batch and may leave an attempted version
+published even when npm did not confirm it. Use the batch's confirmed,
+uncertain and unattempted lists (or treat a cancelled/timed-out job as
+uncertain), the run summary and independent read-only registry checks.
+Reconcile all four versions, `rc` tags, tarball integrity and provenance
+before deciding what to do. Do not republish, unpublish, retag, promote, or
+resume a partial batch automatically. Escalate to the owner for a separately
+reviewed recovery or new RC with a fresh dispatch.

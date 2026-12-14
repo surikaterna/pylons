@@ -33,10 +33,10 @@ exact_gate() (
 scripts=$PWD/scripts/ci
 . "$scripts/rc-release-source.sh"
 . "$scripts/rc-host-common.sh"
-test "$#" -eq 6 || reject_source 'expected event, target ref, event SHA, approved SHA, approved versions and fresh absolute retention path'
-check_event_source "$1" "$2" "$3" "$4"
+test "$#" -eq 5 || reject_source 'expected event, target ref, event SHA, approved versions and fresh absolute retention path'
+check_event_source "$1" "$2" "$3"
 candidate=$3
-release=$6
+release=$5
 if [ "$(uname -s):$(uname -m)" != Linux:x86_64 ] || [ "$(id -u)" -eq 0 ]; then
   echo 'Need a Linux x64 host and a normal, non-root runner user.' >&2
   exit 1
@@ -60,7 +60,8 @@ provision_tool bun
 export PATH="$tools/bin:$PATH"
 tool_on_path bun
 candidate_version=$(env -i PATH="$PATH" HOME="$scratch/provision-home" TMPDIR="$scratch/tmp" \
-  BUN_RUNTIME_TRANSPILER_CACHE_PATH="$scratch/tmp/transpiler" bun scripts/ci/rc-release-approval.ts "$5")
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH="$scratch/tmp/transpiler" bun scripts/ci/rc-release-approval.ts "$4")
+check_publish_request "${PUBLISH_REQUESTED:-false}" "$1" "${GITHUB_REPOSITORY:-}" "${GITHUB_RUN_ATTEMPT:-}" "$candidate_version"
 
 chromium_path
 for tool in node gzip brotli; do provision_tool "$tool"; done
@@ -88,6 +89,6 @@ exact_gate
 check_clean_checkout "$candidate"
 bun scripts/ci/rc-release-artifacts.ts "$release" "$manifest_digest" "$candidate" "$size_base"
 if [ "$1" = workflow_dispatch ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
-  require_upload_source "$1" "$2" "$3" "$4"
+  require_upload_source "$1" "$2" "$candidate"
   printf 'release=%s\nmanifest_sha256=%s\n' "$release" "$manifest_digest" >> "$GITHUB_OUTPUT"
 fi

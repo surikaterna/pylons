@@ -48,7 +48,7 @@ function expectRejection(cwd: string, args: string[], message: string): void {
   expect(result.error).toContain(message);
 }
 
-test("binds dispatch approval and PR rehearsal to the exact clean checked-out SHA", () => {
+test("binds dispatch qualification and PR rehearsal to the exact clean checked-out event SHA", () => {
   const cwd = mkdtempSync(join(tmpdir(), "pylons-rc-source-"));
   try {
     git(cwd, "init", "--quiet");
@@ -57,22 +57,22 @@ test("binds dispatch approval and PR rehearsal to the exact clean checked-out SH
     const wrong = "1".repeat(40);
     const source = "check_event_source";
     const dispatch = [source, "workflow_dispatch", "refs/heads/develop"];
-    expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
-    expect(checkSource(cwd, source, "pull_request", "develop", sha, "").status).toBe(0);
-    expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
-    expectRejection(cwd, [...dispatch, sha, wrong], "approved_sha does not equal");
-    expectRejection(cwd, [...dispatch, sha.slice(0, 7), sha.slice(0, 7)], "full 40-character");
-    expectRejection(cwd, [...dispatch, wrong, wrong], "checkout HEAD does not equal");
-    expectRejection(cwd, [source, "workflow_dispatch", "refs/tags/develop", sha, sha], "dispatch on develop");
-    expectRejection(cwd, [source, "pull_request", "develop", sha, sha], "cannot use a manual approval");
+    expect(checkSource(cwd, ...dispatch, sha).status).toBe(0);
+    expect(checkSource(cwd, source, "pull_request", "develop", sha).status).toBe(0);
+    expectRejection(cwd, [...dispatch, ""], "full 40-character");
+    expectRejection(cwd, [...dispatch, sha.slice(0, 7)], "full 40-character");
+    expectRejection(cwd, [...dispatch, "g".repeat(40)], "lowercase hexadecimal");
+    expectRejection(cwd, [...dispatch, wrong], "checkout HEAD does not equal");
+    expectRejection(cwd, [source, "pull_request", "develop", wrong], "checkout HEAD does not equal");
+    expectRejection(cwd, [source, "workflow_dispatch", "refs/tags/develop", sha], "dispatch on develop");
     writeFileSync(join(cwd, "dirty"), "");
-    expectRejection(cwd, [...dispatch, sha, sha], "checkout is dirty");
+    expectRejection(cwd, [...dispatch, sha], "checkout is dirty");
   } finally {
     rmSync(cwd, { force: true, recursive: true });
   }
 });
 
-test("the upload gate cannot be entered from a PR, a tag or an unapproved dispatch", () => {
+test("the upload gate requires a develop dispatch and its clean exact checkout", () => {
   const cwd = mkdtempSync(join(tmpdir(), "pylons-rc-upload-"));
   try {
     git(cwd, "init", "--quiet");
@@ -80,11 +80,26 @@ test("the upload gate cannot be entered from a PR, a tag or an unapproved dispat
     const sha = git(cwd, "rev-parse", "HEAD");
     const upload = "require_upload_source";
     const dispatch = [upload, "workflow_dispatch", "refs/heads/develop"];
-    expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
-    expectRejection(cwd, [upload, "pull_request", "develop", sha, ""], "upload requires a manual develop dispatch");
-    expectRejection(cwd, [upload, "workflow_dispatch", "refs/tags/develop", sha, sha], "upload requires a manual develop dispatch");
-    expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
+    expect(checkSource(cwd, ...dispatch, sha).status).toBe(0);
+    expectRejection(cwd, [upload, "pull_request", "develop", sha], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [upload, "workflow_dispatch", "refs/tags/develop", sha], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [...dispatch, "1".repeat(40)], "checkout HEAD does not equal");
+    writeFileSync(join(cwd, "dirty"), "");
+    expectRejection(cwd, [...dispatch, sha], "checkout is dirty");
   } finally {
     rmSync(cwd, { force: true, recursive: true });
   }
+});
+
+test("rejects RC0 publish and reruns before retaining or requesting OIDC; still allows RC0 qualification", () => {
+  const gate = "check_publish_request";
+  const approved = ["workflow_dispatch", "surikaterna/pylons", "1", "0.1.0-rc.1"];
+  expect(checkSource(root, gate, "false", "pull_request", "", "", "0.1.0-rc.0").status).toBe(0);
+  expect(checkSource(root, gate, "false", ...approved.slice(0, 3), "0.1.0-rc.0").status).toBe(0);
+  expect(checkSource(root, gate, "true", ...approved).status).toBe(0);
+  expectRejection(root, [gate, "true", ...approved.slice(0, 3), "0.1.0-rc.0"], "immutable RC0");
+  expectRejection(root, [gate, "true", "workflow_dispatch", "surikaterna/pylons", "2", "0.1.0-rc.1"], "fresh manual dispatch");
+  expectRejection(root, [gate, "true", "workflow_dispatch", "fork/pylons", "1", "0.1.0-rc.1"], "canonical repository");
+  expectRejection(root, [gate, "true", "pull_request", ...approved.slice(1)], "fresh manual dispatch");
+  expectRejection(root, [gate, "yes", ...approved], "must be true or false");
 });
