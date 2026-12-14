@@ -1,4 +1,4 @@
-name: RC source qualification
+name: Packages
 
 on:
   pull_request:
@@ -17,6 +17,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: packages-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   qualify:
     runs-on: ubuntu-22.04
@@ -31,7 +35,8 @@ jobs:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Qualify source and check strict revision size
+      - name: Qualify source, strict revision size and exact retained archives
+        id: qualification
         env:
           EVENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET_REF: ${{ github.base_ref || github.ref }}
@@ -47,4 +52,38 @@ jobs:
             workflow_dispatch) versions=$APPROVED_VERSIONS ;;
             *) exit 1 ;;
           esac
-          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_SHA" "$versions"
+          parent=$(mktemp -d /var/tmp/pylons-rc-artifact.XXXXXXXX)
+          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_SHA" "$versions" "$parent/release"
+      - name: Upload the qualified RC archives
+        id: upload
+        if: >-
+          success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' &&
+          inputs.approved_sha == github.sha && steps.qualification.outputs.manifest_sha256 != ''
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: checked-packages-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ steps.qualification.outputs.release }}/tarballs/*
+            ${{ steps.qualification.outputs.release }}/SHA256SUMS
+            ${{ steps.qualification.outputs.release }}/SHA512SUMS
+            ${{ steps.qualification.outputs.release }}/release-manifest.json
+          retention-days: 7
+          if-no-files-found: error
+          compression-level: 0
+      - name: Record the artifact identity outside the archive
+        if: steps.upload.outcome == 'success'
+        env:
+          ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
+          MANIFEST_DIGEST: ${{ steps.qualification.outputs.manifest_sha256 }}
+        run: |
+          printf '%s\n' "$ARTIFACT_ID" | grep -Eq '^[0-9]+$'
+          printf '%s\n' "$ARTIFACT_DIGEST" | grep -Eq '^[a-f0-9]{64}$'
+          {
+            printf '### RC qualification artifact (not publication)\n\n'
+            printf -- '- Source SHA: `%s`\n' "$GITHUB_SHA"
+            printf -- '- Run ID / attempt: `%s` / `%s`\n' "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            printf -- '- Manifest SHA-256: `%s`\n' "$MANIFEST_DIGEST"
+            printf -- '- Artifact ID: `%s`\n' "$ARTIFACT_ID"
+            printf -- '- Artifact ZIP SHA-256: `%s`\n' "$ARTIFACT_DIGEST"
+          } >> "$GITHUB_STEP_SUMMARY"

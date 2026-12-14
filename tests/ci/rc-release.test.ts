@@ -38,7 +38,7 @@ function git(cwd: string, ...args: string[]): string {
 
 function checkSource(cwd: string, ...args: string[]): { status: number; error: string } {
   const helper = join(root, "scripts/ci/rc-release-source.sh");
-  const result = Bun.spawnSync(["sh", "-ec", '. "$1"; shift; check_event_source "$@"', "sh", helper, ...args], { cwd });
+  const result = Bun.spawnSync(["sh", "-ec", '. "$1"; shift; "$@"', "sh", helper, ...args], { cwd });
   return { status: result.exitCode, error: result.stderr.toString() };
 }
 
@@ -55,17 +55,35 @@ test("binds dispatch approval and PR rehearsal to the exact clean checked-out SH
     git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
     const sha = git(cwd, "rev-parse", "HEAD");
     const wrong = "1".repeat(40);
-    const dispatch = ["workflow_dispatch", "refs/heads/develop"];
+    const source = "check_event_source";
+    const dispatch = [source, "workflow_dispatch", "refs/heads/develop"];
     expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
-    expect(checkSource(cwd, "pull_request", "develop", sha, "").status).toBe(0);
+    expect(checkSource(cwd, source, "pull_request", "develop", sha, "").status).toBe(0);
     expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
     expectRejection(cwd, [...dispatch, sha, wrong], "approved_sha does not equal");
     expectRejection(cwd, [...dispatch, sha.slice(0, 7), sha.slice(0, 7)], "full 40-character");
     expectRejection(cwd, [...dispatch, wrong, wrong], "checkout HEAD does not equal");
-    expectRejection(cwd, ["workflow_dispatch", "refs/tags/develop", sha, sha], "dispatch on develop");
-    expectRejection(cwd, ["pull_request", "develop", sha, sha], "cannot use a manual approval");
+    expectRejection(cwd, [source, "workflow_dispatch", "refs/tags/develop", sha, sha], "dispatch on develop");
+    expectRejection(cwd, [source, "pull_request", "develop", sha, sha], "cannot use a manual approval");
     writeFileSync(join(cwd, "dirty"), "");
     expectRejection(cwd, [...dispatch, sha, sha], "checkout is dirty");
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
+
+test("the upload gate cannot be entered from a PR, a tag or an unapproved dispatch", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "pylons-rc-upload-"));
+  try {
+    git(cwd, "init", "--quiet");
+    git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
+    const sha = git(cwd, "rev-parse", "HEAD");
+    const upload = "require_upload_source";
+    const dispatch = [upload, "workflow_dispatch", "refs/heads/develop"];
+    expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
+    expectRejection(cwd, [upload, "pull_request", "develop", sha, ""], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [upload, "workflow_dispatch", "refs/tags/develop", sha, sha], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
   } finally {
     rmSync(cwd, { force: true, recursive: true });
   }

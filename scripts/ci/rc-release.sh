@@ -21,12 +21,22 @@ size_gate() (
   isolated 15m size "$size_base" "$candidate" --candidate-version "$candidate_version" "$@"
 )
 
+exact_gate() (
+  seed=$cache
+  scratch=$scratch/exact
+  cache=$scratch/verifier-cache
+  mkdir -p "$scratch/iso-home" "$scratch/tmp" "$cache"
+  cp -a --reflink=auto "$seed/." "$cache/"
+  isolated 10m exact-release "$release" "$manifest_digest" "$candidate" "$size_base"
+)
+
 scripts=$PWD/scripts/ci
 . "$scripts/rc-release-source.sh"
 . "$scripts/rc-host-common.sh"
-test "$#" -eq 5 || reject_source 'expected event, target ref, event SHA, approved SHA and approved versions'
+test "$#" -eq 6 || reject_source 'expected event, target ref, event SHA, approved SHA, approved versions and fresh absolute retention path'
 check_event_source "$1" "$2" "$3" "$4"
 candidate=$3
+release=$6
 if [ "$(uname -s):$(uname -m)" != Linux:x86_64 ] || [ "$(id -u)" -eq 0 ]; then
   echo 'Need a Linux x64 host and a normal, non-root runner user.' >&2
   exit 1
@@ -67,5 +77,15 @@ isolated 120s browser "$PWD"
 check_clean_checkout "$candidate"
 qualify
 check_clean_checkout "$candidate"
-size_gate
+size_gate --retain-artifacts "$release"
+# Keep the retention-time identity in the parent shell, never in the release directory.
+manifest_digest=$(sha256sum < "$release/release-manifest.json")
+manifest_digest=${manifest_digest%% *}
+printf 'Retention-time manifest SHA-256: %s\n' "$manifest_digest"
+exact_gate
 check_clean_checkout "$candidate"
+bun scripts/ci/rc-release-artifacts.ts "$release" "$manifest_digest" "$candidate" "$size_base"
+if [ "$1" = workflow_dispatch ] && [ -n "${GITHUB_OUTPUT:-}" ]; then
+  require_upload_source "$1" "$2" "$3" "$4"
+  printf 'release=%s\nmanifest_sha256=%s\n' "$release" "$manifest_digest" >> "$GITHUB_OUTPUT"
+fi

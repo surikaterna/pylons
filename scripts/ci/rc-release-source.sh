@@ -24,3 +24,8 @@ check_event_source() {
   case "$3" in *[!0-9a-f]*) reject_source 'expected a lowercase hexadecimal event SHA' ;; esac
   check_clean_checkout "$3"
 }
+
+require_upload_source() {
+  test "$1:$2" = workflow_dispatch:refs/heads/develop || reject_source 'upload requires a manual develop dispatch'
+  check_event_source "$@"
+}

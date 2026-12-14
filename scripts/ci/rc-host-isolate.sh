@@ -52,6 +52,16 @@ size_gate() {
   exec bun scripts/measure-size.ts "$@"
 }
 
+exact_release_gates() {
+  release=$1
+  read_only_bind "$release"
+  bun scripts/ci/rc-release-artifacts.ts "$@"
+  for verifier in verify-packages verify-core-package verify-source-package verify-loader-package; do
+    bun "scripts/$verifier.ts" --release-tarballs "$release/tarballs" "$release/SHA256SUMS"
+  done
+  bun tests/quickstart/packed.ts --release-tarballs "$release/tarballs" "$release/SHA256SUMS"
+}
+
 inspector() {
   "$PYLONS_INSPECTOR_NODE" --inspect=127.0.0.1:0 --input-type=module -e '
     import assert from "node:assert/strict";
@@ -116,5 +126,6 @@ case "$mode" in
   inspector) inspector ;;
   browser) browser "$@" ;;
   size) size_gate "$@" ;;
+  exact-release) exact_release_gates "$@" ;;
   *) exit 2 ;;
 esac
