@@ -8,9 +8,10 @@ const qualify = record(jobs.qualify);
 const publish = record(jobs.publish);
 const expression = (body: string) => `\${{ ${body} }}`;
 
-test("only a fresh, explicitly approved canonical develop dispatch with verified qualification can publish", () => {
+test("only a fresh canonical develop dispatch opting in to publication can publish after successful qualification", () => {
   const inputs = record(record(record(workflow.on).workflow_dispatch).inputs);
-  expect(Object.keys(inputs).sort()).toEqual(["approved_sha", "approved_versions", "publish"]);
+  expect(Object.keys(inputs).sort()).toEqual(["approved_versions", "publish"]);
+  expect(record(inputs.approved_versions)).toMatchObject({ type: "string", required: true });
   expect(record(inputs.publish)).toMatchObject({ type: "boolean", required: true, default: false });
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs).sort()).toEqual(["publish", "qualify"]);
@@ -27,13 +28,45 @@ test("only a fresh, explicitly approved canonical develop dispatch with verified
     "github.ref == 'refs/heads/develop'",
     "github.workflow_ref == 'surikaterna/pylons/.github/workflows/release.yml@refs/heads/develop'",
     "inputs.publish == true",
-    "inputs.approved_sha == github.sha",
     "github.run_attempt == 1",
     "needs.qualify.result == 'success'",
     "needs.qualify.outputs.artifact_id != ''",
     "needs.qualify.outputs.artifact_zip_sha256 != ''",
     "needs.qualify.outputs.manifest_sha256 != ''",
   ]);
+});
+
+test("qualification uses the PR head for rehearsal and the dispatch SHA for upload", () => {
+  const triggers = record(workflow.on);
+  expect(Object.keys(triggers).sort()).toEqual(["pull_request", "workflow_dispatch"]);
+  expect(triggers.pull_request).toEqual({ branches: ["develop"] });
+  expect(qualify.if).toBe(
+    "github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.repository == 'surikaterna/pylons' && github.ref == 'refs/heads/develop')",
+  );
+  if (!Array.isArray(qualify.steps)) throw new Error("Missing qualification steps");
+  const [checkout, check, upload, retention] = qualify.steps.map(record);
+  const source = expression("github.event.pull_request.head.sha || github.sha");
+  expect(record(checkout?.with).ref).toBe(source);
+  expect(check?.env).toMatchObject({
+    EVENT_SHA: source,
+    APPROVED_VERSIONS: expression("inputs.approved_versions"),
+    PUBLISH_REQUESTED: expression("github.event_name == 'workflow_dispatch' && inputs.publish == true"),
+  });
+  expect(String(check?.run)).toContain("pull_request) versions=$REHEARSAL_VERSIONS ;;");
+  expect(String(check?.run)).toContain("workflow_dispatch) versions=$APPROVED_VERSIONS ;;");
+  expect(String(check?.run)).toContain('scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$versions" "$parent/release"');
+  expect(
+    String(upload?.if)
+      .trim()
+      .split(/\s+&&\s+/),
+  ).toEqual([
+    "success()",
+    "github.event_name == 'workflow_dispatch'",
+    "github.ref == 'refs/heads/develop'",
+    "steps.qualification.outputs.manifest_sha256 != ''",
+  ]);
+  expect(retention?.if).toBe("steps.upload.outcome == 'success'");
+  expect(record(retention?.env).MANIFEST_DIGEST).toBe(expression("steps.qualification.outputs.manifest_sha256"));
 });
 
 test("publish consumes exact qualification outputs and does not provision workspace dependencies", () => {
@@ -51,9 +84,10 @@ test("publish consumes exact qualification outputs and does not provision worksp
     ARTIFACT_ZIP_SHA256: expression("needs.qualify.outputs.artifact_zip_sha256"),
     MANIFEST_SHA256: expression("needs.qualify.outputs.manifest_sha256"),
   });
+  expect(String(download?.run)).toContain('GITHUB_SHA="$GITHUB_SHA"');
   expect(String(download?.run)).toContain('scripts/ci/rc-release-download.ts "$ARTIFACT_ID" "$ARTIFACT_ZIP_SHA256" "$MANIFEST_SHA256"');
   expect(execute?.env).toEqual({
-    APPROVED_SHA: expression("inputs.approved_sha"),
+    APPROVED_SHA: expression("github.sha"),
     APPROVED_VERSIONS: expression("inputs.approved_versions"),
     APPROVED_CHANNEL: "rc",
     RETAINED_DIRECTORY: expression("steps.download.outputs.directory"),

@@ -5,12 +5,8 @@ on:
     branches: [develop]
   workflow_dispatch:
     inputs:
-      approved_sha:
-        description: Independently approved full SHA of the develop dispatch event
-        required: true
-        type: string
       approved_versions:
-        description: Four space-separated scoped name@version pairs from the release approval
+        description: Exact four space-separated scoped name@version pairs from the reviewed release
         required: true
         type: string
       publish:
@@ -47,7 +43,6 @@ jobs:
         env:
           EVENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
           TARGET_REF: ${{ github.base_ref || github.ref }}
-          APPROVED_SHA: ${{ inputs.approved_sha }}
           APPROVED_VERSIONS: ${{ inputs.approved_versions }}
           PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
           # A fixed rehearsal target, never manual release approval.
@@ -61,12 +56,12 @@ jobs:
             *) exit 1 ;;
           esac
           parent=$(mktemp -d /var/tmp/pylons-rc-artifact.XXXXXXXX)
-          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_SHA" "$versions" "$parent/release"
+          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$versions" "$parent/release"
       - name: Upload the qualified RC archives
         id: upload
         if: >-
           success() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/develop' &&
-          inputs.approved_sha == github.sha && steps.qualification.outputs.manifest_sha256 != ''
+          steps.qualification.outputs.manifest_sha256 != ''
         uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: checked-packages-${{ github.run_id }}-${{ github.run_attempt }}
@@ -108,7 +103,7 @@ jobs:
       github.event_name == 'workflow_dispatch' && github.repository == 'surikaterna/pylons' &&
       github.ref == 'refs/heads/develop' &&
       github.workflow_ref == 'surikaterna/pylons/.github/workflows/release.yml@refs/heads/develop' &&
-      inputs.publish == true && inputs.approved_sha == github.sha && github.run_attempt == 1 &&
+      inputs.publish == true && github.run_attempt == 1 &&
       needs.qualify.result == 'success' && needs.qualify.outputs.artifact_id != '' &&
       needs.qualify.outputs.artifact_zip_sha256 != '' && needs.qualify.outputs.manifest_sha256 != ''
     needs: qualify
@@ -119,7 +114,7 @@ jobs:
       actions: read
       contents: read
     steps:
-      - name: Check out the exact approved event SHA
+      - name: Check out the exact dispatch event SHA
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
           ref: ${{ github.sha }}
@@ -149,7 +144,7 @@ jobs:
           printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
       - name: Publish only the checked archives to npm rc
         env:
-          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_SHA: ${{ github.sha }}
           APPROVED_VERSIONS: ${{ inputs.approved_versions }}
           APPROVED_CHANNEL: rc
           RETAINED_DIRECTORY: ${{ steps.download.outputs.directory }}

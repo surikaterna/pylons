@@ -131,8 +131,13 @@ qualification.
 ### Verify existing release archives
 
 For the same-job hosted rehearsal and qualification path, see the
-[release guide](releasing.md). It retains the strict size repeat output, then
-runs these exact-archive checks in addition to the ordinary gates.
+[release guide](releasing.md). PRs qualify the exact PR head without upload.
+A manual `develop` dispatch supplies `approved_versions` and defaults to
+`publish: false`; qualification checks out GitHub's exact dispatch SHA and
+uploads only the verified archives. Both paths retain the strict size repeat
+output and run these exact-archive checks in addition to the ordinary gates.
+Only a fresh dispatch opting into publication can use its own qualified
+artifact, and the publication channel is fixed at `rc`.
 
 Use the pinned tools, built checkout, and disposable loopback-only namespace
 described above. This is a separate handoff check, not a substitute for clean

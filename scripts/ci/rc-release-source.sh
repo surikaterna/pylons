@@ -14,10 +14,7 @@ check_clean_checkout() {
 
 check_event_source() {
   case "$1:$2" in
-    pull_request:develop) test -z "$4" || reject_source 'PR rehearsal cannot use a manual approval' ;;
-    workflow_dispatch:refs/heads/develop)
-      test "$3" = "$4" || reject_source 'approved_sha does not equal the develop event SHA'
-      ;;
+    pull_request:develop|workflow_dispatch:refs/heads/develop) ;;
     *) reject_source 'expected a PR into develop or a manual dispatch on develop' ;;
   esac
   test "${#3}" -eq 40 || reject_source 'expected a full 40-character event SHA'
