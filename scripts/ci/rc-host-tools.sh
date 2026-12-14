@@ -2,32 +2,62 @@
 set -eu
 
 fetch() {
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --connect-timeout 15 --max-time 120 --retry 2 --output "$2" "$1"
+  curl -q --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+    --connect-timeout 15 --max-time 120 --retry "$retries" --output "$2" "$1"
   printf '%s  %s\n' "$3" "$2" | sha256sum --check
 }
 
-install_bun() {
+download_bun() {
   # Digest from the Bun release's SHASUMS256.txt and GitHub asset metadata.
   fetch https://github.com/oven-sh/bun/releases/download/bun-v1.4.2/bun-linux-x64.zip \
     bun-linux-x64.zip 36368faef7527875d5ffa52e53cd48021741f2a83eb6208a8dd64068d422a913
-  unzip -q bun-linux-x64.zip
-  mv bun-linux-x64/bun bin/
+}
+
+check_bun() {
   revision=$(bin/bun --revision)
   printf 'Bun revision: %s\n' "$revision"
   test "$revision" = 1.4.2+744846f84
   test "$(bin/bun --version)" = 1.4.2
 }
 
-install_node() {
+download_node() {
   # Digest from https://nodejs.org/dist/v26.13.0/SHASUMS256.txt.
   fetch https://nodejs.org/dist/v26.13.0/node-v26.13.0-linux-x64.tar.xz \
     node-v26.13.0-linux-x64.tar.xz d28a96af6c38596f6d9d97c0ee531c13d238d757742387d1928de822d959e997
-  tar -xf node-v26.13.0-linux-x64.tar.xz node-v26.13.0-linux-x64/bin/node
-  mv node-v26.13.0-linux-x64/bin/node bin/
+}
+
+check_node() {
   version=$(bin/node --version)
   printf 'Node version: %s\n' "$version"
   test "$version" = v26.13.0
+}
+
+extract_bun() {
+  unzip -q bun-linux-x64.zip
+  mv bun-linux-x64/bun bin/
+}
+
+extract_node() {
+  tar -xf node-v26.13.0-linux-x64.tar.xz node-v26.13.0-linux-x64/bin/node
+  mv node-v26.13.0-linux-x64/bin/node bin/
+}
+
+install_publish_tools() {
+  retries=0
+  download_bun
+  download_node
+  # Full npm distribution (including bundled dependencies); digest checked against npm's dist.integrity.
+  fetch https://registry.npmjs.org/npm/-/npm-11.21.0.tgz \
+    npm-11.21.0.tgz 783e7c92bf73b442fb800c2d6ef3921e86da8894a700fed45140e37916877482
+  extract_bun
+  extract_node
+  mkdir npm
+  tar -xf npm-11.21.0.tgz -C npm
+  test ! -e npm/package/npmrc && test ! -L npm/package/npmrc
+  check_bun
+  check_node
+  test "$(bin/node npm/package/bin/npm-cli.js --version)" = 11.21.0
+  printf 'npm version: 11.21.0\n'
 }
 
 install_gzip() {
@@ -57,9 +87,11 @@ install_brotli() {
 }
 
 cd "$1"
+retries=2
 case "$2" in
-  bun) install_bun ;;
-  node) install_node ;;
+  bun) download_bun; extract_bun; check_bun ;;
+  node) download_node; extract_node; check_node ;;
+  publish) install_publish_tools ;;
   gzip) install_gzip ;;
   brotli) install_brotli ;;
   *) exit 2 ;;

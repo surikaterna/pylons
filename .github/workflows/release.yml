@@ -13,6 +13,11 @@ on:
         description: Four space-separated scoped name@version pairs from the release approval
         required: true
         type: string
+      publish:
+        description: 'false qualifies/uploads only; true requests npm publication to rc for the exact approved versions'
+        type: boolean
+        required: true
+        default: false
 
 permissions:
   contents: read
@@ -23,6 +28,7 @@ concurrency:
 
 jobs:
   qualify:
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && github.repository == 'surikaterna/pylons' && github.ref == 'refs/heads/develop')
     runs-on: ubuntu-22.04
     timeout-minutes: 50
     outputs:
@@ -30,9 +36,6 @@ jobs:
       artifact_zip_sha256: ${{ steps.retention.outputs.artifact_zip_sha256 }}
       manifest_sha256: ${{ steps.retention.outputs.manifest_sha256 }}
     steps:
-      - name: Require manual dispatch on develop
-        if: github.event_name == 'workflow_dispatch'
-        run: test "$GITHUB_REF" = refs/heads/develop
       - name: Check out the exact event source and historical size base
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
@@ -46,6 +49,7 @@ jobs:
           TARGET_REF: ${{ github.base_ref || github.ref }}
           APPROVED_SHA: ${{ inputs.approved_sha }}
           APPROVED_VERSIONS: ${{ inputs.approved_versions }}
+          PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
           # A fixed rehearsal target, never manual release approval.
           REHEARSAL_VERSIONS: >-
             @pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0
@@ -98,3 +102,63 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           printf 'artifact_id=%s\nartifact_zip_sha256=%s\nmanifest_sha256=%s\n' \
             "$ARTIFACT_ID" "$ARTIFACT_DIGEST" "$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"
+
+  publish:
+    if: >-
+      github.event_name == 'workflow_dispatch' && github.repository == 'surikaterna/pylons' &&
+      github.ref == 'refs/heads/develop' &&
+      github.workflow_ref == 'surikaterna/pylons/.github/workflows/release.yml@refs/heads/develop' &&
+      inputs.publish == true && inputs.approved_sha == github.sha && github.run_attempt == 1 &&
+      needs.qualify.result == 'success' && needs.qualify.outputs.artifact_id != '' &&
+      needs.qualify.outputs.artifact_zip_sha256 != '' && needs.qualify.outputs.manifest_sha256 != ''
+    needs: qualify
+    runs-on: ubuntu-22.04
+    timeout-minutes: 30
+    environment: npm-rc
+    permissions:
+      id-token: write
+      actions: read
+      contents: read
+    steps:
+      - name: Check out the exact approved event SHA
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - name: Verify the full pinned publishing tool distributions
+        run: |
+          umask 077
+          tools="$RUNNER_TEMP/pylons-rc-tools"
+          /usr/bin/mkdir "$tools" "$tools/bin" "$tools/home" "$tools/tmp"
+          : > "$tools/bunfig.toml"
+          /usr/bin/env -i PATH=/usr/bin:/bin HOME="$tools/home" TMPDIR="$tools/tmp" \
+            /bin/sh scripts/ci/rc-host-tools.sh "$tools" publish
+      - name: Retrieve and verify the same-run qualified artifact
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARTIFACT_ID: ${{ needs.qualify.outputs.artifact_id }}
+          ARTIFACT_ZIP_SHA256: ${{ needs.qualify.outputs.artifact_zip_sha256 }}
+          MANIFEST_SHA256: ${{ needs.qualify.outputs.manifest_sha256 }}
+        run: |
+          tools="$RUNNER_TEMP/pylons-rc-tools"
+          directory=$(/usr/bin/env -i PATH=/usr/bin:/bin HOME="$tools/home" TMPDIR="$tools/tmp" \
+            GH_TOKEN="$GH_TOKEN" GITHUB_REPOSITORY="$GITHUB_REPOSITORY" GITHUB_RUN_ID="$GITHUB_RUN_ID" \
+            GITHUB_RUN_ATTEMPT="$GITHUB_RUN_ATTEMPT" GITHUB_SHA="$GITHUB_SHA" \
+            "$tools/bin/bun" --no-install --no-env-file --config="$tools/bunfig.toml" \
+            scripts/ci/rc-release-download.ts "$ARTIFACT_ID" "$ARTIFACT_ZIP_SHA256" "$MANIFEST_SHA256")
+          printf 'directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+      - name: Publish only the checked archives to npm rc
+        env:
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_VERSIONS: ${{ inputs.approved_versions }}
+          APPROVED_CHANNEL: rc
+          RETAINED_DIRECTORY: ${{ steps.download.outputs.directory }}
+          MANIFEST_SHA256: ${{ needs.qualify.outputs.manifest_sha256 }}
+        run: |
+          tools="$RUNNER_TEMP/pylons-rc-tools"
+          HOME="$tools/home" TMPDIR="$tools/tmp" \
+            "$tools/bin/bun" --no-install --no-env-file --config="$tools/bunfig.toml" \
+            scripts/ci/rc-publish.ts "$RETAINED_DIRECTORY" "$MANIFEST_SHA256" \
+            "$tools/bin/node" 0adde40d1b7dfa57c8bc83cbc319758c3ec6ebba21363bb2fa752ea6b267ad1b \
+            "$tools/npm/package/bin/npm-cli.js" 8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7

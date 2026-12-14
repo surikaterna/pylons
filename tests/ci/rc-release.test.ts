@@ -88,3 +88,16 @@ test("the upload gate cannot be entered from a PR, a tag or an unapproved dispat
     rmSync(cwd, { force: true, recursive: true });
   }
 });
+
+test("rejects RC0 publish and reruns before retaining or requesting OIDC; still allows RC0 qualification", () => {
+  const gate = "check_publish_request";
+  const approved = ["workflow_dispatch", "surikaterna/pylons", "1", "0.1.0-rc.1"];
+  expect(checkSource(root, gate, "false", "pull_request", "", "", "0.1.0-rc.0").status).toBe(0);
+  expect(checkSource(root, gate, "false", ...approved.slice(0, 3), "0.1.0-rc.0").status).toBe(0);
+  expect(checkSource(root, gate, "true", ...approved).status).toBe(0);
+  expectRejection(root, [gate, "true", ...approved.slice(0, 3), "0.1.0-rc.0"], "immutable RC0");
+  expectRejection(root, [gate, "true", "workflow_dispatch", "surikaterna/pylons", "2", "0.1.0-rc.1"], "fresh manual dispatch");
+  expectRejection(root, [gate, "true", "workflow_dispatch", "fork/pylons", "1", "0.1.0-rc.1"], "canonical repository");
+  expectRejection(root, [gate, "true", "pull_request", ...approved.slice(1)], "fresh manual dispatch");
+  expectRejection(root, [gate, "yes", ...approved], "must be true or false");
+});
