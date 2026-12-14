@@ -37,6 +37,11 @@ The final check revalidates the manifest against its retention-time SHA-256,
 the exact source commit/tree/lock, historical baseline, size repeat pairs,
 lengths, SHA-256 and SHA-512 SRI.
 
+During networked preparation, a throwaway lockfile-only resolution seeds the
+private registry cache with metadata for the loader's exact Module Federation
+runtime and SDK pins. A frozen workspace install alone does not populate that
+metadata for fresh packed consumers. Verification remains loopback-only.
+
 The workflow uses `ubuntu-22.04` with an explicit host preflight, not
 `ubuntu-latest`. GitHub [plans to retire this image on April 17, 2027](https://github.com/actions/runner-images/issues/14254).
 Before replacing it, separately prove namespace/bind support and native
