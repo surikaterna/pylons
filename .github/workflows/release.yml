@@ -25,6 +25,10 @@ jobs:
   qualify:
     runs-on: ubuntu-22.04
     timeout-minutes: 50
+    outputs:
+      artifact_id: ${{ steps.retention.outputs.artifact_id }}
+      artifact_zip_sha256: ${{ steps.retention.outputs.artifact_zip_sha256 }}
+      manifest_sha256: ${{ steps.retention.outputs.manifest_sha256 }}
     steps:
       - name: Require manual dispatch on develop
         if: github.event_name == 'workflow_dispatch'
@@ -71,14 +75,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
       - name: Record the artifact identity outside the archive
+        id: retention
         if: steps.upload.outcome == 'success'
         env:
           ARTIFACT_ID: ${{ steps.upload.outputs.artifact-id }}
           ARTIFACT_DIGEST: ${{ steps.upload.outputs.artifact-digest }}
           MANIFEST_DIGEST: ${{ steps.qualification.outputs.manifest_sha256 }}
         run: |
-          printf '%s\n' "$ARTIFACT_ID" | grep -Eq '^[0-9]+$'
-          printf '%s\n' "$ARTIFACT_DIGEST" | grep -Eq '^[a-f0-9]{64}$'
+          export LC_ALL=C
+          case "$ARTIFACT_ID" in ''|0*|*[!0-9]*) exit 1 ;; esac
+          for digest in "$ARTIFACT_DIGEST" "$MANIFEST_DIGEST"; do
+            test "${#digest}" -eq 64
+            case "$digest" in *[!0-9a-f]*) exit 1 ;; esac
+          done
           {
             printf '### RC qualification artifact (not publication)\n\n'
             printf -- '- Source SHA: `%s`\n' "$GITHUB_SHA"
@@ -87,3 +96,5 @@ jobs:
             printf -- '- Artifact ID: `%s`\n' "$ARTIFACT_ID"
             printf -- '- Artifact ZIP SHA-256: `%s`\n' "$ARTIFACT_DIGEST"
           } >> "$GITHUB_STEP_SUMMARY"
+          printf 'artifact_id=%s\nartifact_zip_sha256=%s\nmanifest_sha256=%s\n' \
+            "$ARTIFACT_ID" "$ARTIFACT_DIGEST" "$MANIFEST_DIGEST" >> "$GITHUB_OUTPUT"
