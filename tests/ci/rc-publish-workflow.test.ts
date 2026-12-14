@@ -8,7 +8,7 @@ const qualify = record(jobs.qualify);
 const publish = record(jobs.publish);
 const expression = (body: string) => `\${{ ${body} }}`;
 
-test("only a fresh, explicitly approved canonical develop dispatch with verified qualification can enter npm-rc", () => {
+test("only a fresh, explicitly approved canonical develop dispatch with verified qualification can publish", () => {
   const inputs = record(record(record(workflow.on).workflow_dispatch).inputs);
   expect(Object.keys(inputs).sort()).toEqual(["approved_sha", "approved_versions", "publish"]);
   expect(record(inputs.publish)).toMatchObject({ type: "boolean", required: true, default: false });
@@ -16,7 +16,7 @@ test("only a fresh, explicitly approved canonical develop dispatch with verified
   expect(Object.keys(jobs).sort()).toEqual(["publish", "qualify"]);
   expect(qualify.permissions).toBeUndefined();
   expect(publish.needs).toBe("qualify");
-  expect(publish.environment).toBe("npm-rc");
+  expect(Object.hasOwn(publish, "environment")).toBe(false);
   expect(publish.permissions).toEqual({ "id-token": "write", actions: "read", contents: "read" });
   const guards = String(publish.if)
     .trim()

@@ -142,22 +142,20 @@ the packed repository URL `git+https://github.com/surikaterna/pylons.git`.
 Requalify and audit the new tree and archives before authorizing a publish.
 
 Live `develop` is unprotected. Before enabling trust, the owner must protect
-it against unreviewed changes (including to this workflow and its scripts),
-and create a **protected** GitHub environment named **`npm-rc`**. Set its
-deployment policy to allow only the `develop` branch (no tags), require
-independent reviewers, prevent self-review and disallow administrator bypass.
-Verify these controls in GitHub; naming the environment in YAML does not
-configure protections. If those controls are unavailable, leave trust off.
+it against unreviewed changes, including changes to this workflow and its
+scripts. Verify those protections in GitHub; if they are unavailable, leave
+trust off.
 
 npm Trusted Publishing is **not configured by this change**. Only after
 separate authorization and verification of the GitHub settings, configure all
 four existing packages for GitHub Actions, repository **`surikaterna/pylons`**,
-workflow **`release.yml`**, environment **`npm-rc`**, direct publish allowed.
-Do not leave the environment blank or add a token fallback. Use a fresh
-manual dispatch on `develop`, with the independently approved full SHA and
-exact version pairs, and explicitly select `publish: true`. The environment
-reviewer must compare the approved SHA, versions and qualified artifact
-identity with the run before authorizing the job.
+workflow **`release.yml`**, direct publish allowed. Leave the npm environment
+field **blank**, as in Redemeine, and do not add a token fallback. With no
+GitHub environment on the job, there is no independent environment gate or
+ref enforcement from the npm trust configuration. The `develop` restriction
+relies on the workflow guards and protection of the branch and workflow.
+Use a fresh manual dispatch on `develop`, with the independently approved
+full SHA and exact version pairs, and explicitly select `publish: true`.
 
 The publish job alone grants `id-token: write` (with contents/actions read).
 It takes the artifact ID, ZIP digest and manifest digest from successful

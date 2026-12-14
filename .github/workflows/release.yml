@@ -114,7 +114,6 @@ jobs:
     needs: qualify
     runs-on: ubuntu-22.04
     timeout-minutes: 30
-    environment: npm-rc
     permissions:
       id-token: write
       actions: read
