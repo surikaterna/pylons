@@ -4,18 +4,14 @@ import { join } from "node:path";
 import { loaderE2E } from "./loader-e2e.js";
 import { loaderDeclarations, loaderInstalledGraph, loaderJavascript, validateLoaderTar } from "./loader-package-graph.js";
 import { capture, validateTarContents } from "./pack-check.js";
-import { validateContractsManifest, validateLoaderManifest } from "./package-policy.js";
 import { FoundationError } from "./policy.js";
+import { preparePackageArchives, releaseArchiveName } from "./release-input.js";
 
-async function pack(root: string, temp: string, name: "loader-mf" | "contracts") {
-  capture([process.execPath, "pm", "pack", "--destination", temp], join(root, `packages/${name}`));
-  const path = join(temp, `pylons-${name}-0.0.0.tgz`);
+async function verifyArchive(temp: string, name: "loader-mf" | "contracts") {
+  const path = join(temp, releaseArchiveName(name));
   const files = capture(["tar", "-tzf", path], temp).trim().split("\n");
   if (name === "contracts") validateTarContents(files);
   else validateLoaderTar(files);
-  const manifest: unknown = JSON.parse(capture(["tar", "-xOf", path, "package/package.json"], temp));
-  if (name === "contracts") validateContractsManifest(manifest);
-  else validateLoaderManifest(manifest);
   if (files.some((file) => /vendor-context|ambient|src\/|test\//.test(file))) throw new FoundationError("loader-packed-private-input");
   console.log(
     JSON.stringify({
@@ -72,7 +68,7 @@ async function consumer(root: string, temp: string, loader: string, contracts: s
       overrides: { "@pylons/contracts": contracts },
     }),
   );
-  console.log(capture([process.execPath, "install"], cwd));
+  console.log(capture([process.execPath, "install", "--offline", "--ignore-scripts"], cwd));
   console.log(JSON.stringify({ target, installed: await loaderInstalledGraph(cwd) }));
   await declarations(root, cwd, target);
   const selected = await loaderJavascript(cwd, target);
@@ -101,8 +97,9 @@ const root = process.cwd();
 if (!(await lstat("/tmp/opencode")).isDirectory()) throw new FoundationError("loader-temp-parent");
 const temp = await mkdtemp("/tmp/opencode/pylons-loader-pack-");
 try {
-  const loader = await pack(root, temp, "loader-mf");
-  const contracts = await pack(root, temp, "contracts");
+  await preparePackageArchives(root, temp, ["loader-mf", "contracts"], process.argv.slice(2));
+  const loader = await verifyArchive(temp, "loader-mf");
+  const contracts = await verifyArchive(temp, "contracts");
   await mkdir(join(temp, "hosts"));
   const server = await consumer(root, temp, loader, contracts, "server");
   await consumer(root, temp, loader, contracts, "browser");

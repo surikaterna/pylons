@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { assertStandaloneCoreBudget } from "./size-budget.js";
-import { expectedSizeGraph, expectedSizeVersion, installedPylons, measuredPackages, type SizeProfile } from "./size-profile.js";
+import {
+  baselineSizeVersion,
+  expectedSizeGraph,
+  expectedSizeRegistryVersion,
+  expectedSizeVersion,
+  installedPylons,
+  measuredPackages,
+  parseSizeVersion,
+  type SizeProfile,
+  type SizeTarget,
+  type SizeVersion,
+} from "./size-profile.js";
 
 const coreExports = ["RuntimeConfigurationError", "createRuntime", "createVersionOwnership"];
 const adapterExports = ["createBrowserLoader"];
@@ -92,11 +103,11 @@ function bundle(value: unknown, entry: string, expectedExports: readonly string[
   return { gzip: encoding(gzip, `${label}.gzip`), brotli: encoding(brotli, `${label}.brotli`) };
 }
 
-function verifyInstalled(value: unknown, graph: ReadonlySet<string>) {
+function verifyInstalled(value: unknown, graph: ReadonlySet<string>, localVersion: SizeVersion) {
   const label = "measurements.installed";
   const names = list(value, label).map((item) => {
     const { name, version, dependencies } = fields(item, ["name", "version", "dependencies"], label);
-    assert(typeof name === "string" && graph.has(name) && version === expectedSizeVersion(name), `${label}: unexpected package or version`);
+    assert(typeof name === "string" && graph.has(name) && version === expectedSizeVersion(name, localVersion), `${label}: unexpected package or version`);
     for (const [dependency, spec] of Object.entries(record(dependencies, `${label}.dependencies`))) {
       assert(graph.has(dependency) && typeof spec === "string" && spec.length > 0, `${label}.dependencies: invalid dependency`);
     }
@@ -133,17 +144,19 @@ function verifyArchives(value: unknown, graph: ReadonlySet<string>) {
     return name;
   });
   keys(installed, locals, "packed.verified");
-  const expectedResolutions = [...graph].filter((name) => !locals.some((local) => local === name)).map((name) => `${name}@${expectedSizeVersion(name)}`);
+  const expectedResolutions = [...graph]
+    .filter((name) => !locals.some((local) => local === name))
+    .map((name) => `${name}@${expectedSizeRegistryVersion(name)}`);
   keys(strings(registryResolutions, "packed.registryResolutions"), expectedResolutions, "packed.registryResolutions");
 }
 
-function validateReceipt(value: unknown, profile: SizeProfile) {
+function validateReceipt(value: unknown, { profile, version }: SizeTarget) {
   const { workspaceLockSha256, packed, measurements } = fields(value, ["workspaceLockSha256", "packed", "measurements"], "receipt");
   const { installed, imports, bundles, editor, remotes } = fields(measurements, ["installed", "imports", "bundles", "editor", "remotes"], "measurements");
   const graph = expectedSizeGraph(profile);
   digest(workspaceLockSha256, "workspaceLockSha256");
   verifyArchives(packed, graph);
-  verifyInstalled(installed, graph);
+  verifyInstalled(installed, graph, version);
   assert.deepEqual(imports, publicImports, "measurements.imports: unexpected public imports");
   const entries = fields(bundles, Object.keys(profileExports), "measurements.bundles");
   const check = (name: keyof typeof profileExports) => bundle(entries[name], `${name}.ts`, profileExports[name], graph, `measurements.bundles.${name}`);
@@ -158,19 +171,20 @@ function validateReceipt(value: unknown, profile: SizeProfile) {
 }
 
 export function reportSizeRepeats(
-  context: { side: "before" | "after"; revision: string; profile: SizeProfile },
+  context: { side: "before" | "after"; revision: string; profile: SizeProfile; version?: SizeVersion },
   repeats: readonly [string, string],
   report: (record: unknown) => void,
 ): void {
   const [first, second] = repeats;
   assert.equal(first, second, `${context.side}: independent build measurements diverged`);
+  const version = parseSizeVersion(context.profile, context.version ?? baselineSizeVersion);
   // Byte equality lets one schema check cover both receipts without redoing the worker's build checks.
   const receipt: unknown = JSON.parse(first);
-  const core = validateReceipt(receipt, context.profile);
+  const core = validateReceipt(receipt, { profile: context.profile, version });
   for (const [index, repeat] of repeats.entries()) {
     const sha256 = new Bun.CryptoHasher("sha256").update(repeat).digest("hex");
-    report({ ...context, attempt: index + 1, sha256, ...core });
+    report({ ...context, version, attempt: index + 1, sha256, ...core });
   }
-  report({ ...context, matchingBuilds: 2, receipt });
+  report({ ...context, version, matchingBuilds: 2, receipt });
   if (context.profile === "candidate") assertStandaloneCoreBudget(core);
 }

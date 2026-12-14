@@ -1,22 +1,18 @@
 import { createHash } from "node:crypto";
-import { lstat, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
 import { runtimeConsumer, typeConsumer } from "./consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateContractsOutput, validateTarContents } from "./pack-check.js";
-import { validateContractsManifest } from "./package-policy.js";
 import { FoundationError } from "./policy.js";
 import { main } from "./process.js";
+import { preparePackageArchives, releaseArchiveName } from "./release-input.js";
 
-async function pack(root: string, temp: string): Promise<string> {
-  capture([process.execPath, "pm", "pack", "--destination", temp], join(root, "packages/contracts"));
-  const tarballs = (await readdir(temp)).filter((name) => name.endsWith(".tgz"));
-  if (tarballs.length !== 1 || !tarballs[0]) throw new FoundationError("Expected one actual Bun tarball");
-  const tarball = join(temp, tarballs[0]);
+async function verifyArchive(temp: string): Promise<string> {
+  const tarball = join(temp, releaseArchiveName("contracts"));
   const contents = capture(["tar", "-tzf", tarball], temp).trim().split("\n");
   validateTarContents(contents);
-  validateContractsManifest(JSON.parse(capture(["tar", "-xOf", tarball, "package/package.json"], temp)));
   const outputs = contents.filter((file) => file.startsWith("package/dist/"));
   for (const file of outputs) validateContractsOutput(capture(["tar", "-xOf", tarball, file], temp));
   console.log(`All ${outputs.length} emitted Contracts JS/declaration files are Zod-free`);
@@ -35,7 +31,7 @@ async function consumer(root: string, temp: string, tarball: string): Promise<vo
     join(cwd, "package.json"),
     JSON.stringify({ name: "pylons-clean-consumer", private: true, type: "module", dependencies: { "@pylons/contracts": tarball } }),
   );
-  console.log(capture([process.execPath, "install", "--production"], cwd));
+  console.log(capture([process.execPath, "install", "--offline", "--ignore-scripts", "--production"], cwd));
   console.log(`Installed runtime graph ${JSON.stringify(await installedGraph(cwd))}`);
   await writeFile(join(cwd, "consumer.mjs"), runtimeConsumer("@pylons/contracts"));
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
@@ -75,7 +71,8 @@ await main(async () => {
   if (!(await lstat("/tmp/opencode")).isDirectory()) throw new FoundationError("Verified temporary parent required");
   const temp = await mkdtemp("/tmp/opencode/pylons-contracts-pack-");
   try {
-    await consumer(root, temp, await pack(root, temp));
+    await preparePackageArchives(root, temp, ["contracts"], process.argv.slice(2));
+    await consumer(root, temp, await verifyArchive(temp));
   } finally {
     await rm(temp, { recursive: true, force: true });
   }

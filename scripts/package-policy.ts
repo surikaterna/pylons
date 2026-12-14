@@ -2,7 +2,7 @@ import { FoundationError, record, rejectRuntimeLinks } from "./policy.js";
 
 export const contractsManifest = {
   name: "@pylons/contracts",
-  version: "0.0.0",
+  version: "0.1.0-rc.0",
   type: "module",
   description: "Portable data contracts and injected runtime boundaries for Pylons",
   license: "MIT",
@@ -13,7 +13,7 @@ export const contractsManifest = {
 
 export const coreManifest = {
   name: "@pylons/core",
-  version: "0.0.0",
+  version: "0.1.0-rc.0",
   type: "module",
   description: "Scoped neutral lifecycle coordination for Pylons",
   license: "MIT",
@@ -23,7 +23,7 @@ export const coreManifest = {
     ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
     "./local-debug": { types: "./dist/local-debug.d.ts", import: "./dist/local-debug.js" },
   },
-  dependencies: { "@pylons/contracts": "0.0.0" },
+  dependencies: { "@pylons/contracts": "0.1.0-rc.0" },
 };
 
 export function validateCoreManifest(value: unknown): void {
@@ -33,7 +33,7 @@ export function validateCoreManifest(value: unknown): void {
 
 export const sourceManifest = {
   name: "@pylons/source-http",
-  version: "0.0.0",
+  version: "0.1.0-rc.0",
   type: "module",
   description: "Authorized bounded HTTP metadata reads for Pylons",
   license: "MIT",
@@ -43,7 +43,7 @@ export const sourceManifest = {
     ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
     "./fetch": { types: "./dist/fetch.d.ts", import: "./dist/fetch.js" },
   },
-  dependencies: { "@pylons/contracts": "0.0.0" },
+  dependencies: { "@pylons/contracts": "0.1.0-rc.0" },
 };
 
 export function validateSourceManifest(value: unknown): void {
@@ -53,7 +53,7 @@ export function validateSourceManifest(value: unknown): void {
 
 export const loaderManifest = {
   name: "@pylons/loader-mf",
-  version: "0.0.0",
+  version: "0.1.0-rc.0",
   type: "module",
   description: "Admitted bounded Module Federation factory loading for Pylons",
   license: "MIT",
@@ -63,7 +63,7 @@ export const loaderManifest = {
     "./browser": { types: "./dist/browser.d.ts", import: "./dist/browser.js" },
     "./server": { types: "./dist/server.d.ts", import: "./dist/server.js" },
   },
-  dependencies: { "@pylons/contracts": "0.0.0", "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
+  dependencies: { "@pylons/contracts": "0.1.0-rc.0", "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
 };
 
 export function validateLoaderManifest(value: unknown): void {

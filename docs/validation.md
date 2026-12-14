@@ -128,6 +128,36 @@ either result fails. `bun tests/quickstart/lifetime-packed.ts` runs only the
 lifetime suite for diagnosis; a passing trace is not a substitute for fixed-pin
 qualification.
 
+### Verify existing release archives
+
+Use the pinned tools, built checkout, and disposable loopback-only namespace
+described above. This is a separate handoff check, not a substitute for clean
+qualification, which runs the ordinary commands without arguments and packs
+from the checkout. Use the same candidate revision and build for both checks.
+
+Set `release_dir` to the absolute directory containing **only** the four
+release `.tgz` files and `checksum_file` to the absolute path of a separate
+trusted `SHA256SUMS` from the pack handoff. The file must have exactly four
+lines of lowercase SHA-256, two spaces, and the archive basename (no paths).
+Do not regenerate it from the files being verified. At `0.1.0-rc.0` the
+basenames are `pylons-{contracts,core,source-http,loader-mf}-0.1.0-rc.0.tgz`
+(one per package). Each command checks all four names, digests and packed
+manifests, then uses verified copies for its existing consumers. An invalid
+input fails without repacking. Inside the namespace, run the scripts
+individually so every verifier receives the arguments:
+
+```sh
+set -e
+for verifier in verify-packages verify-core-package verify-source-package verify-loader-package; do
+  bun "scripts/$verifier.ts" --release-tarballs "$release_dir" "$checksum_file"
+done
+bun tests/quickstart/packed.ts --release-tarballs "$release_dir" "$checksum_file"
+```
+
+Separately, when running the revision size command below for this RC, append
+`--candidate-version 0.1.0-rc.0` after the two revision arguments. The
+two-revision default expects the historical `0.0.0` package version.
+
 ### Separate size and pin qualification
 
 The [packed size report](size.md) compares the historical Zod baseline

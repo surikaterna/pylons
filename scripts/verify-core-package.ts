@@ -5,18 +5,14 @@ import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./c
 import { coreLocalRuntimeConsumer, coreLocalTypeConsumer, corePackedRuntimeConsumer, corePlanWorker, coreTypeConsumer } from "./core-consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateTarContents } from "./pack-check.js";
-import { validateContractsManifest, validateCoreManifest } from "./package-policy.js";
 import { FoundationError } from "./policy.js";
 import { main } from "./process.js";
+import { preparePackageArchives, releaseArchiveName } from "./release-input.js";
 
-async function pack(root: string, temp: string, name: "contracts" | "core"): Promise<string> {
-  capture([process.execPath, "pm", "pack", "--destination", temp], join(root, `packages/${name}`));
-  const tarball = join(temp, `pylons-${name}-0.0.0.tgz`);
+async function verifyArchive(temp: string, name: "contracts" | "core"): Promise<string> {
+  const tarball = join(temp, releaseArchiveName(name));
   const contents = capture(["tar", "-tzf", tarball], temp).trim().split("\n");
   validateTarContents(contents);
-  const manifest: unknown = JSON.parse(capture(["tar", "-xOf", tarball, "package/package.json"], temp));
-  if (name === "core") validateCoreManifest(manifest);
-  else validateContractsManifest(manifest);
   console.log(
     `${name} SHA256 ${createHash("sha256")
       .update(await readFile(tarball))
@@ -60,12 +56,12 @@ async function installSeparateContracts(cwd: string, contracts: string): Promise
   const separate = join(cwd, "separate");
   await mkdir(separate);
   await writeFile(join(separate, "package.json"), JSON.stringify({ private: true, dependencies: { "@pylons/contracts": contracts } }));
-  capture([process.execPath, "install", "--ignore-scripts"], separate);
+  capture([process.execPath, "install", "--offline", "--ignore-scripts"], separate);
 }
 
 async function consumer(root: string, temp: string): Promise<void> {
-  const contracts = await pack(root, temp, "contracts");
-  const core = await pack(root, temp, "core");
+  const contracts = await verifyArchive(temp, "contracts");
+  const core = await verifyArchive(temp, "core");
   const cwd = join(temp, "consumer");
   await mkdir(cwd);
   await writeFile(
@@ -78,7 +74,7 @@ async function consumer(root: string, temp: string): Promise<void> {
       overrides: { "@pylons/contracts": contracts },
     }),
   );
-  console.log(capture([process.execPath, "install"], cwd));
+  console.log(capture([process.execPath, "install", "--offline", "--ignore-scripts"], cwd));
   console.log(`Core installed graph ${JSON.stringify(await installedGraph(cwd, "core"))}`);
   await installSeparateContracts(cwd, contracts);
   await writeFile(join(cwd, "worker.mjs"), corePlanWorker);
@@ -101,6 +97,7 @@ await main(async () => {
   if (!(await lstat("/tmp/opencode")).isDirectory()) throw new FoundationError("Verified temporary parent required");
   const temp = await mkdtemp("/tmp/opencode/pylons-core-pack-");
   try {
+    await preparePackageArchives(root, temp, ["contracts", "core"], process.argv.slice(2));
     await consumer(root, temp);
   } finally {
     await rm(temp, { recursive: true, force: true });

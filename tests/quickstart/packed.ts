@@ -6,6 +6,7 @@ import { materializeInstall } from "../../examples/host-plugin-quickstart/materi
 import { buildRemote } from "../../examples/host-plugin-quickstart/tools/build-remote.js";
 import { capture } from "../../scripts/pack-check.js";
 import { run } from "../../scripts/process.js";
+import { preparePackageArchives, type ReleasePackage, releaseArchiveName, releasePackageIdentity } from "../../scripts/release-input.js";
 import { installFromCache, stageRegistryCache } from "./packed-cache.js";
 import { consumerLock } from "./packed-lock.js";
 import { stagePackedTarball, verifyInstalledTarball } from "./packed-members.js";
@@ -13,7 +14,7 @@ import { type EditorObservation, fixedPinResult, type Mode, modes, states } from
 
 const root = resolve(import.meta.dir, "../..");
 const example = "examples/host-plugin-quickstart";
-const packages = [
+const packages: readonly { name: ReleasePackage; specifier: string; entry: string }[] = [
   { name: "contracts", specifier: "@pylons/contracts", entry: "index" },
   { name: "core", specifier: "@pylons/core", entry: "index" },
   { name: "loader-mf", specifier: "@pylons/loader-mf/browser", entry: "browser" },
@@ -24,7 +25,8 @@ async function packedTarballs(cwd: string, scratch: string) {
   await mkdir(join(cwd, "tarballs"), { recursive: true });
   const tarballs: Record<string, Awaited<ReturnType<typeof stagePackedTarball>>> = {};
   for (const { name } of packages) {
-    tarballs[`@pylons/${name}`] = await stagePackedTarball(cwd, join(scratch, "tarballs", `pylons-${name}-0.0.0.tgz`));
+    const identity = releasePackageIdentity(name);
+    tarballs[identity.name] = await stagePackedTarball(cwd, join(scratch, "tarballs", releaseArchiveName(name)), identity);
   }
   return tarballs;
 }
@@ -154,17 +156,21 @@ function runIdleBrowser(cwd: string, install: string) {
   assert.equal(result.exitCode, 0, "Packed idle Chromium probe failed");
 }
 
-export async function withPackedInstall(exercise: (cwd: string, install: string, update: string) => Promise<void>) {
+export async function withPackedInstall(exercise: (cwd: string, install: string, update: string) => Promise<void>, args: readonly string[] = []) {
   if (Bun.version !== "1.4.2") throw new Error("Use pinned Bun 1.4.2");
   const scratch = await mkdtemp("/tmp/opencode/pylons-packed-title-");
   try {
+    const archiveDir = join(scratch, "tarballs");
+    await mkdir(archiveDir);
+    await preparePackageArchives(
+      root,
+      archiveDir,
+      packages.map(({ name }) => name),
+      args,
+    );
     const install = await materializeInstall(scratch, await buildAuthor(scratch));
     await Promise.all(["author-stage", "artifact"].map((directory) => rm(join(scratch, directory), { recursive: true })));
     const update = await stageUpdate(scratch);
-    await mkdir(join(scratch, "tarballs"));
-    for (const { name } of packages) {
-      capture([process.execPath, "pm", "pack", "--destination", join(scratch, "tarballs")], join(root, "packages", name));
-    }
     await exercise(await prepareConsumer(scratch, "without-dev"), install, update);
   } finally {
     await rm(scratch, { recursive: true, force: true });
@@ -196,7 +202,7 @@ async function collectEditorEvidence(scratch: string, mode: Mode, observations: 
 async function qualifyPacked() {
   const observations: EditorObservation[] = [];
   try {
-    await withPackedInstall(async (cwd, install, update) => {
+    const exercise = async (cwd: string, install: string, update: string) => {
       const scratch = dirname(cwd);
       const dev = await prepareConsumer(scratch, "with-dev-disabled");
       await compareInstalls(cwd, install, update, "without-dev");
@@ -207,7 +213,8 @@ async function qualifyPacked() {
       for (const mode of modes) await collectEditorEvidence(scratch, mode, observations);
       assert.equal(observations.length, modes.length * states.length, "Missing served editor observations");
       assert.equal(new Set(observations.map(({ sha256 }) => sha256)).size, 1, "Served editor bytes differ across modes or install states");
-    });
+    };
+    await withPackedInstall(exercise, process.argv.slice(2));
   } catch (error) {
     console.error("Packed provisioning, behavior or integrity failed:", error);
     console.log(JSON.stringify({ event: "packed-behavior", status: "fail" }));

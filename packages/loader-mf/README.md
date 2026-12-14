@@ -1,6 +1,6 @@
 # @pylons/loader-mf
 
-Unpublished **0.0.0**; initial minor changeset records future 0.1.0 intent.
+First release candidate **0.1.0-rc.0**; no registry availability is claimed.
 Use `createBrowserLoader` from `@pylons/loader-mf/browser`, or
 `createServerLoader` from `@pylons/loader-mf/server` under **Bun 1.4.2** for
 server/CLI. There is deliberately no ambiguous root entrypoint. Both return the
@@ -110,9 +110,10 @@ plugin code bypassing the diagnostic sink.
 
 ## Packaging and verification
 
-Exact runtime graph: this package, dependency-free contracts0.0.0, and MF
-runtime/runtime-core/sdk/error-codes2.9.0. The vendors are universal packages;
-their installed physical Node helpers are not an unchosen Pylons server adapter.
+Exact runtime graph: this package, dependency-free `@pylons/contracts` at
+**0.1.0-rc.0**, and MF runtime/runtime-core/sdk/error-codes at **2.9.0**. The
+vendors are universal packages; their installed physical Node helpers are not
+an unchosen Pylons server adapter.
 Only the chosen target's Pylons JS participates. Public declarations reference
 portable contracts/options only: strict ES2022/types[] NodeNext **and** Bundler
 consumers do not load MF, DOM, Bun/Node, webpack or ambient-shim declarations.
@@ -123,5 +124,6 @@ alias and project tooling types; neither leaks through packed target exports.
 `bun scripts/verify-loader-package.ts` are also wired into root gates. The verifier
 packs real tarballs, installs separate clean target consumers and runs actual
 remote execution. Its local sibling contracts override is **development evidence,
-not registry-resolved installation**. No publish/version/PR/merge or Ghost adoption
-is performed. See `docs/loader-mf.md` and canonical `armada-0wq76.6` for evidence.
+not registry-resolved installation**. The verifier does not publish, version,
+open or merge PRs, or perform Ghost adoption. See `docs/loader-mf.md` and
+canonical `armada-0wq76.6` for historical evidence.

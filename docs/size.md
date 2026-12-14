@@ -37,7 +37,13 @@ staged from `BUN_INSTALL_CACHE_DIR` (or Bun's normal cache) into private caches;
 local tarball cache entries are never copied. The tool verifies the full
 inventory and every member's SHA-256 for each installed Pylons package. It
 measures the HTTP source tarball separately without installing or claiming to
-verify an installed copy.
+verify an installed copy. Current replays also compile the HTTP source Fetch
+entry and check every package's declared JS and declaration exports against
+its packed members. Earlier measurements (including the archive table below)
+packed HTTP source without building its `./fetch` entry. A current replay of
+those revisions therefore reports a different HTTP source archive length and
+hash; the historical archive records remain as measured. The browser does not
+install that package, so this correction does not change its measurements.
 
 The driver compares both receipts before checking the candidate budget.
 Matching results print both attempt digests and compressed Core sizes plus a

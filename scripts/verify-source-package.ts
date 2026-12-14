@@ -4,20 +4,16 @@ import { join } from "node:path";
 import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateTarContents } from "./pack-check.js";
-import { validateContractsManifest, validateSourceManifest } from "./package-policy.js";
 import { FoundationError } from "./policy.js";
 import { main } from "./process.js";
+import { preparePackageArchives, releaseArchiveName } from "./release-input.js";
 import { sourceBrowserConsumer } from "./source-browser-consumer.js";
 import { sourceRuntimeConsumer, sourceTypeConsumer } from "./source-consumer-fixture.js";
 
-async function pack(root: string, temp: string, name: "contracts" | "source-http"): Promise<string> {
-  capture([process.execPath, "pm", "pack", "--destination", temp], join(root, `packages/${name}`));
-  const tarball = join(temp, `pylons-${name}-0.0.0.tgz`);
+async function verifyArchive(temp: string, name: "contracts" | "source-http"): Promise<string> {
+  const tarball = join(temp, releaseArchiveName(name));
   const contents = capture(["tar", "-tzf", tarball], temp).trim().split("\n");
   validateTarContents(contents);
-  const manifest: unknown = JSON.parse(capture(["tar", "-xOf", tarball, "package/package.json"], temp));
-  if (name === "source-http") validateSourceManifest(manifest);
-  else validateContractsManifest(manifest);
   console.log(
     `${name} SHA256 ${createHash("sha256")
       .update(await readFile(tarball))
@@ -51,8 +47,8 @@ async function declarations(root: string, cwd: string): Promise<void> {
   }
 }
 async function consumer(root: string, temp: string): Promise<void> {
-  const contracts = await pack(root, temp, "contracts");
-  const source = await pack(root, temp, "source-http");
+  const contracts = await verifyArchive(temp, "contracts");
+  const source = await verifyArchive(temp, "source-http");
   const cwd = join(temp, "consumer");
   await mkdir(cwd);
   await writeFile(
@@ -65,7 +61,7 @@ async function consumer(root: string, temp: string): Promise<void> {
       overrides: { "@pylons/contracts": contracts },
     }),
   );
-  console.log(capture([process.execPath, "install"], cwd));
+  console.log(capture([process.execPath, "install", "--offline", "--ignore-scripts"], cwd));
   console.log(`Source installed graph ${JSON.stringify(await installedGraph(cwd, "source-http"))}`);
   await writeFile(join(cwd, "consumer.mjs"), sourceRuntimeConsumer);
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
@@ -82,6 +78,7 @@ await main(async () => {
   if (!(await lstat("/tmp/opencode")).isDirectory()) throw new FoundationError("Verified temporary parent required");
   const temp = await mkdtemp("/tmp/opencode/pylons-source-pack-");
   try {
+    await preparePackageArchives(root, temp, ["contracts", "source-http"], process.argv.slice(2));
     await consumer(root, temp);
   } finally {
     await rm(temp, { recursive: true, force: true });

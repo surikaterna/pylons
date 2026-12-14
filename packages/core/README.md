@@ -1,8 +1,8 @@
 # @pylons/core
 
 Neutral lifecycle coordinator originally implemented under armada-0wq76.4.
-Unpublished ESM and strict ES2022 declarations, version 0.0.0; no CJS promise.
-The only runtime package dependency is exact @pylons/contracts 0.0.0.
+First release candidate **0.1.0-rc.0**: ESM and strict ES2022 declarations; no CJS promise.
+The only runtime package dependency is `@pylons/contracts` pinned to **0.1.0-rc.0**.
 
 `createRuntime(options)` takes `RuntimeOptions`: a verified `context`, `host`
 and `hostContractVersion`, a `loader`, artifact admission `policy`, `clock`,
