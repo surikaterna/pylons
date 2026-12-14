@@ -128,8 +128,10 @@ function verifyArchives(value: unknown, graph: ReadonlySet<string>) {
     fileList.map((item) => {
       const { name, bytes, sha256, code } = fields(item, ["name", "bytes", "sha256", "code"], "packed.files");
       assert(typeof name === "string", "packed.files: invalid archive name");
-      count(bytes, "packed.files.bytes", 1);
-      return [name, { sha256: digest(sha256, "packed.files.sha256"), code: count(code, "packed.files.code", 1) }] as const;
+      return [
+        name,
+        { bytes: count(bytes, "packed.files.bytes", 1), sha256: digest(sha256, "packed.files.sha256"), code: count(code, "packed.files.code", 1) },
+      ] as const;
     }),
   );
   keys([...archives.keys()], measuredPackages, "packed.files");
@@ -148,14 +150,15 @@ function verifyArchives(value: unknown, graph: ReadonlySet<string>) {
     .filter((name) => !locals.some((local) => local === name))
     .map((name) => `${name}@${expectedSizeRegistryVersion(name)}`);
   keys(strings(registryResolutions, "packed.registryResolutions"), expectedResolutions, "packed.registryResolutions");
+  return archives;
 }
 
 function validateReceipt(value: unknown, { profile, version }: SizeTarget) {
   const { workspaceLockSha256, packed, measurements } = fields(value, ["workspaceLockSha256", "packed", "measurements"], "receipt");
   const { installed, imports, bundles, editor, remotes } = fields(measurements, ["installed", "imports", "bundles", "editor", "remotes"], "measurements");
   const graph = expectedSizeGraph(profile);
-  digest(workspaceLockSha256, "workspaceLockSha256");
-  verifyArchives(packed, graph);
+  const bunLockSha256 = digest(workspaceLockSha256, "workspaceLockSha256");
+  const archives = verifyArchives(packed, graph);
   verifyInstalled(installed, graph, version);
   assert.deepEqual(imports, publicImports, "measurements.imports: unexpected public imports");
   const entries = fields(bundles, Object.keys(profileExports), "measurements.bundles");
@@ -167,24 +170,25 @@ function validateReceipt(value: unknown, { profile, version }: SizeTarget) {
   const { slugify, titleCase } = fields(remotes, ["slugify", "titleCase"], "measurements.remotes");
   encoding(slugify, "measurements.remotes.slugify");
   encoding(titleCase, "measurements.remotes.titleCase");
-  return { core, checkedCore };
+  return { sizes: { core, checkedCore }, bunLockSha256, archives };
 }
 
 export function reportSizeRepeats(
   context: { side: "before" | "after"; revision: string; profile: SizeProfile; version?: SizeVersion },
   repeats: readonly [string, string],
   report: (record: unknown) => void,
-): void {
+) {
   const [first, second] = repeats;
   assert.equal(first, second, `${context.side}: independent build measurements diverged`);
   const version = parseSizeVersion(context.profile, context.version ?? baselineSizeVersion);
   // Byte equality lets one schema check cover both receipts without redoing the worker's build checks.
   const receipt: unknown = JSON.parse(first);
-  const core = validateReceipt(receipt, { profile: context.profile, version });
-  for (const [index, repeat] of repeats.entries()) {
-    const sha256 = new Bun.CryptoHasher("sha256").update(repeat).digest("hex");
-    report({ ...context, version, attempt: index + 1, sha256, ...core });
+  const { sizes, bunLockSha256, archives } = validateReceipt(receipt, { profile: context.profile, version });
+  const sha256 = new Bun.CryptoHasher("sha256").update(first).digest("hex");
+  for (const attempt of [1, 2]) {
+    report({ ...context, version, attempt, sha256, ...sizes });
   }
   report({ ...context, version, matchingBuilds: 2, receipt });
-  if (context.profile === "candidate") assertStandaloneCoreBudget(core);
+  if (context.profile === "candidate") assertStandaloneCoreBudget(sizes);
+  return { bunLockSha256, archives, receiptSha256: [sha256, sha256] as const };
 }

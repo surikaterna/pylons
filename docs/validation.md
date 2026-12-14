@@ -130,6 +130,10 @@ qualification.
 
 ### Verify existing release archives
 
+For the same-job hosted rehearsal and qualification path, see the
+[release guide](releasing.md). It retains the strict size repeat output, then
+runs these exact-archive checks in addition to the ordinary gates.
+
 Use the pinned tools, built checkout, and disposable loopback-only namespace
 described above. This is a separate handoff check, not a substitute for clean
 qualification, which runs the ordinary commands without arguments and packs

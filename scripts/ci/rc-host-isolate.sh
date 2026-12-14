@@ -18,14 +18,18 @@ loopback() {
   test "$(printf '%s\n' "$links" | cut -d: -f2)" = ' lo'
 }
 
-offline_install() {
-  mount --bind "$BUN_INSTALL_CACHE_DIR" "$BUN_INSTALL_CACHE_DIR"
-  mount -o remount,bind,ro "$BUN_INSTALL_CACHE_DIR"
-  options=$(findmnt -n -o VFS-OPTIONS --mountpoint "$BUN_INSTALL_CACHE_DIR")
+read_only_bind() {
+  mount --bind "$1" "$1"
+  mount -o remount,bind,ro "$1"
+  options=$(findmnt -n -o VFS-OPTIONS --mountpoint "$1")
   case ",$options," in
-    *,ro,*) printf 'Read-only Bun cache: %s\n' "$BUN_INSTALL_CACHE_DIR" ;;
-    *) echo "Cache bind is not read-only: $options" >&2; exit 1 ;;
+    *,ro,*) printf 'Read-only bind: %s\n' "$1" ;;
+    *) echo "Bind is not read-only: $1 ($options)" >&2; exit 1 ;;
   esac
+}
+
+offline_install() {
+  read_only_bind "$BUN_INSTALL_CACHE_DIR"
   cd "$1"
   test "$(bun pm cache)" = "$BUN_INSTALL_CACHE_DIR"
   # The packed gates stage Bun's unpacked registry entries, not package indexes.
@@ -40,6 +44,54 @@ offline_install() {
   printf '%s\n%s\n' "$tsc" "$biome"
   test "$tsc" = 'Version 5.9.3'
   test "$biome" = 'Version: 2.4.13'
+}
+
+offline_loader() {
+  cd "$scratch/consumer"
+  test ! -e bun.lock
+  test ! -e bun.lockb
+  test ! -e node_modules
+  # Only declare the real loader roots here; Bun must resolve both transitive packages.
+  cat > package.json <<'MANIFEST'
+{
+  "private": true,
+  "dependencies": {
+    "@module-federation/runtime": "2.9.0",
+    "@module-federation/sdk": "2.9.0"
+  }
+}
+MANIFEST
+  test "$(bun pm cache)" = "$BUN_INSTALL_CACHE_DIR"
+  bun install --offline --ignore-scripts
+  bun -e '
+    import assert from "node:assert/strict";
+    import { readdirSync } from "node:fs";
+    const scope = "./node_modules/@module-federation";
+    const expected = ["error-codes", "runtime", "runtime-core", "sdk"];
+    assert.deepEqual(readdirSync(scope).sort(), expected);
+    for (const name of expected) {
+      const { name: installed, version } = require(`${scope}/${name}/package.json`);
+      assert.equal(installed, `@module-federation/${name}`);
+      assert.equal(version, "2.9.0");
+    }
+    console.log("Lockless offline loader cache preflight passed: four exact Module Federation 2.9.0 packages");
+  '
+}
+
+size_gate() {
+  read_only_bind "$BUN_INSTALL_CACHE_DIR"
+  export PYLONS_SIZE_SCRATCH="$scratch/tmp"
+  exec bun scripts/measure-size.ts "$@"
+}
+
+exact_release_gates() {
+  release=$1
+  read_only_bind "$release"
+  bun scripts/ci/rc-release-artifacts.ts "$@"
+  for verifier in verify-packages verify-core-package verify-source-package verify-loader-package; do
+    bun "scripts/$verifier.ts" --release-tarballs "$release/tarballs" "$release/SHA256SUMS"
+  done
+  bun tests/quickstart/packed.ts --release-tarballs "$release/tarballs" "$release/SHA256SUMS"
 }
 
 inspector() {
@@ -74,7 +126,7 @@ browser() {
     assert.equal(require("playwright-core/package.json").version, "1.63.0");
     const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => new Response("pylons-host-probe") });
     try {
-      const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true, timeout: 15_000 });
+      const browser = await chromium.launch({ executablePath: "/usr/bin/chromium", headless: true, timeout: Number(process.argv[1]) });
       try {
         const page = await browser.newPage();
         const response = await page.goto(server.url.href, { timeout: 5000 });
@@ -87,7 +139,7 @@ browser() {
     } finally {
       server.stop(true);
     }
-  '
+  ' "$2"
 }
 
 scratch=$1
@@ -103,7 +155,11 @@ case "$mode" in
   nested-network) unshare -Urn sh -ec 'ip link set lo up; test "$(ip -o link show | wc -l)" -eq 1' ;;
   nested-pid) unshare -Ur --pid --fork --kill-child --mount-proc sh -ec 'test "$$" -eq 1' ;;
   offline) offline_install "$@" ;;
+  offline-loader) offline_loader ;;
   inspector) inspector ;;
-  browser) browser "$@" ;;
+  browser) browser "$1" 15000 ;;
+  probe-browser) browser "$1" 45000 ;;
+  size) size_gate "$@" ;;
+  exact-release) exact_release_gates "$@" ;;
   *) exit 2 ;;
 esac

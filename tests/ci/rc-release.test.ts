@@ -1,0 +1,90 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { checkApprovedVersions } from "../../scripts/ci/rc-release-approval.js";
+import { record } from "../../scripts/policy.js";
+
+const root = fileURLToPath(new URL("../../", import.meta.url));
+const readSource = (directory: string): Promise<unknown> => Bun.file(join(root, "packages", directory, "package.json")).json();
+const approval = "@pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0 @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0";
+
+test("accepts independent approval in any order only when the exact sources match", async () => {
+  await expect(checkApprovedVersions(approval.split(" ").reverse().join("\n"), readSource)).resolves.toBe("0.1.0-rc.0");
+  await expect(
+    checkApprovedVersions(approval, async (directory) =>
+      directory === "contracts" ? { ...record(await readSource(directory)), version: "0.1.0-rc.1" } : readSource(directory),
+    ),
+  ).rejects.toThrow("Contracts manifest");
+  await expect(
+    checkApprovedVersions(approval, async (directory) =>
+      directory === "core" ? { ...record(await readSource(directory)), dependencies: { "@pylons/contracts": "^0.1.0-rc.0" } } : readSource(directory),
+    ),
+  ).rejects.toThrow("exact dependency");
+});
+
+test("rejects missing approval, a wrong version, and duplicate pairs", async () => {
+  for (const invalid of ["", approval.replace("rc.0", "rc.1"), approval.replace("/loader-mf@", "/core@")]) {
+    await expect(checkApprovedVersions(invalid, readSource)).rejects.toThrow("exactly four distinct");
+  }
+});
+
+function git(cwd: string, ...args: string[]): string {
+  const result = Bun.spawnSync(["git", ...args], { cwd });
+  if (result.exitCode !== 0) throw new Error(result.stderr.toString());
+  return result.stdout.toString().trim();
+}
+
+function checkSource(cwd: string, ...args: string[]): { status: number; error: string } {
+  const helper = join(root, "scripts/ci/rc-release-source.sh");
+  const result = Bun.spawnSync(["sh", "-ec", '. "$1"; shift; "$@"', "sh", helper, ...args], { cwd });
+  return { status: result.exitCode, error: result.stderr.toString() };
+}
+
+function expectRejection(cwd: string, args: string[], message: string): void {
+  const result = checkSource(cwd, ...args);
+  expect(result.status).toBe(1);
+  expect(result.error).toContain(message);
+}
+
+test("binds dispatch approval and PR rehearsal to the exact clean checked-out SHA", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "pylons-rc-source-"));
+  try {
+    git(cwd, "init", "--quiet");
+    git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
+    const sha = git(cwd, "rev-parse", "HEAD");
+    const wrong = "1".repeat(40);
+    const source = "check_event_source";
+    const dispatch = [source, "workflow_dispatch", "refs/heads/develop"];
+    expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
+    expect(checkSource(cwd, source, "pull_request", "develop", sha, "").status).toBe(0);
+    expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
+    expectRejection(cwd, [...dispatch, sha, wrong], "approved_sha does not equal");
+    expectRejection(cwd, [...dispatch, sha.slice(0, 7), sha.slice(0, 7)], "full 40-character");
+    expectRejection(cwd, [...dispatch, wrong, wrong], "checkout HEAD does not equal");
+    expectRejection(cwd, [source, "workflow_dispatch", "refs/tags/develop", sha, sha], "dispatch on develop");
+    expectRejection(cwd, [source, "pull_request", "develop", sha, sha], "cannot use a manual approval");
+    writeFileSync(join(cwd, "dirty"), "");
+    expectRejection(cwd, [...dispatch, sha, sha], "checkout is dirty");
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
+
+test("the upload gate cannot be entered from a PR, a tag or an unapproved dispatch", () => {
+  const cwd = mkdtempSync(join(tmpdir(), "pylons-rc-upload-"));
+  try {
+    git(cwd, "init", "--quiet");
+    git(cwd, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid", "-c", "commit.gpgsign=false", "commit", "--allow-empty", "-m", "fixture");
+    const sha = git(cwd, "rev-parse", "HEAD");
+    const upload = "require_upload_source";
+    const dispatch = [upload, "workflow_dispatch", "refs/heads/develop"];
+    expect(checkSource(cwd, ...dispatch, sha, sha).status).toBe(0);
+    expectRejection(cwd, [upload, "pull_request", "develop", sha, ""], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [upload, "workflow_dispatch", "refs/tags/develop", sha, sha], "upload requires a manual develop dispatch");
+    expectRejection(cwd, [...dispatch, sha, ""], "approved_sha does not equal");
+  } finally {
+    rmSync(cwd, { force: true, recursive: true });
+  }
+});
