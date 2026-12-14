@@ -18,14 +18,18 @@ loopback() {
   test "$(printf '%s\n' "$links" | cut -d: -f2)" = ' lo'
 }
 
-offline_install() {
-  mount --bind "$BUN_INSTALL_CACHE_DIR" "$BUN_INSTALL_CACHE_DIR"
-  mount -o remount,bind,ro "$BUN_INSTALL_CACHE_DIR"
-  options=$(findmnt -n -o VFS-OPTIONS --mountpoint "$BUN_INSTALL_CACHE_DIR")
+read_only_bind() {
+  mount --bind "$1" "$1"
+  mount -o remount,bind,ro "$1"
+  options=$(findmnt -n -o VFS-OPTIONS --mountpoint "$1")
   case ",$options," in
-    *,ro,*) printf 'Read-only Bun cache: %s\n' "$BUN_INSTALL_CACHE_DIR" ;;
-    *) echo "Cache bind is not read-only: $options" >&2; exit 1 ;;
+    *,ro,*) printf 'Read-only bind: %s\n' "$1" ;;
+    *) echo "Bind is not read-only: $1 ($options)" >&2; exit 1 ;;
   esac
+}
+
+offline_install() {
+  read_only_bind "$BUN_INSTALL_CACHE_DIR"
   cd "$1"
   test "$(bun pm cache)" = "$BUN_INSTALL_CACHE_DIR"
   # The packed gates stage Bun's unpacked registry entries, not package indexes.
@@ -40,6 +44,12 @@ offline_install() {
   printf '%s\n%s\n' "$tsc" "$biome"
   test "$tsc" = 'Version 5.9.3'
   test "$biome" = 'Version: 2.4.13'
+}
+
+size_gate() {
+  read_only_bind "$BUN_INSTALL_CACHE_DIR"
+  export PYLONS_SIZE_SCRATCH="$scratch/tmp"
+  exec bun scripts/measure-size.ts "$@"
 }
 
 inspector() {
@@ -105,5 +115,6 @@ case "$mode" in
   offline) offline_install "$@" ;;
   inspector) inspector ;;
   browser) browser "$@" ;;
+  size) size_gate "$@" ;;
   *) exit 2 ;;
 esac

@@ -1,0 +1,50 @@
+name: RC source qualification
+
+on:
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+    inputs:
+      approved_sha:
+        description: Independently approved full SHA of the develop dispatch event
+        required: true
+        type: string
+      approved_versions:
+        description: Four space-separated scoped name@version pairs from the release approval
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  qualify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - name: Require manual dispatch on develop
+        if: github.event_name == 'workflow_dispatch'
+        run: test "$GITHUB_REF" = refs/heads/develop
+      - name: Check out the exact event source and historical size base
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Qualify source and check strict revision size
+        env:
+          EVENT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          TARGET_REF: ${{ github.base_ref || github.ref }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+          APPROVED_VERSIONS: ${{ inputs.approved_versions }}
+          # A fixed rehearsal target, never manual release approval.
+          REHEARSAL_VERSIONS: >-
+            @pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0
+            @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request) versions=$REHEARSAL_VERSIONS ;;
+            workflow_dispatch) versions=$APPROVED_VERSIONS ;;
+            *) exit 1 ;;
+          esac
+          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_SHA" "$versions"
