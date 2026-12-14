@@ -6,20 +6,32 @@ import { run } from "./process.js";
 import { installSizeConsumer, installSizeWorkspace, readSizeManifests } from "./size-install.js";
 import { baselineSizeVersion, measuredPackages, parseSizeVersion, type SizeTarget, selectSizeProfile } from "./size-profile.js";
 import { reportSizeRepeats } from "./size-receipt.js";
+import { assertRetentionHead, freshRetentionPath, readRetentionSource, retainedSizeVersion, retainSizeArtifacts } from "./size-retention.js";
 
 const root = resolve(import.meta.dir, "..");
 const example = "examples/host-plugin-quickstart";
 const tools = [process.execPath, "node_modules/typescript/bin/tsc"];
-const [before, after, flag, requestedVersion, extra] = process.argv.slice(2);
+const [before, after, flag, requestedVersion, retentionFlag, retentionPath, extra] = process.argv.slice(2);
 assert(
-  before && after && extra === undefined && (flag === undefined || (flag === "--candidate-version" && requestedVersion !== undefined)),
-  "Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0]",
+  before &&
+    after &&
+    extra === undefined &&
+    (flag === undefined || (flag === "--candidate-version" && requestedVersion !== undefined)) &&
+    (retentionFlag === undefined || (retentionFlag === "--retain-artifacts" && retentionPath && requestedVersion === retainedSizeVersion)),
+  "Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0 [--retain-artifacts <fresh absolute directory>]]",
 );
 const candidateVersion = parseSizeVersion("candidate", requestedVersion ?? baselineSizeVersion);
 assert.equal(Bun.version, "1.4.2");
-const revisions = [before, after].map((revision) => capture(["git", "rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], root).trim());
+const resolveCommit = (revision: string) => capture(["git", "rev-parse", "--verify", "--end-of-options", `${revision}^{commit}`], root).trim();
+const baselineCommit = resolveCommit(before);
+const candidateCommit = resolveCommit(after);
 const parent = await realpath(process.env.PYLONS_SIZE_SCRATCH ?? "/tmp/opencode");
+const retention = retentionPath && {
+  output: await freshRetentionPath(retentionPath, root, parent),
+  source: readRetentionSource(root, candidateCommit),
+};
 const scratch = await mkdtemp(join(parent, "pylons-size-"));
+let scratchRemoved = false;
 
 async function checkout(revision: string, cwd: string, target: SizeTarget) {
   const archive = join(cwd, "source.tar");
@@ -56,7 +68,7 @@ async function build(revision: string, side: "before" | "after", attempt: number
   await copyMeasurementTools(consumer);
   const output = capture([process.execPath, "scripts/size-consumer.ts", install, slug, title, target.profile, target.version], consumer);
   const measurements: unknown = JSON.parse(output);
-  return JSON.stringify({ workspaceLockSha256, packed, measurements });
+  return { receipt: JSON.stringify({ workspaceLockSha256, packed, measurements }), tarballs };
 }
 
 async function copyMeasurementTools(consumer: string) {
@@ -91,24 +103,42 @@ await buildRemote("${example}/author/title-case/handler.ts", scratch + "/release
   return [join(install, "artifacts/slugify-title.js"), join(consumer, "release/title-case.js")] as const;
 }
 
+async function measureSide(side: "before" | "after", revision: string) {
+  const profile = selectSizeProfile(side, revision);
+  const target = { profile, version: side === "after" ? candidateVersion : baselineSizeVersion };
+  const first = await build(revision, side, 1, target);
+  const second = await build(revision, side, 2, target);
+  const evidence = reportSizeRepeats({ side, revision, ...target }, [first.receipt, second.receipt], (record) => console.log(JSON.stringify(record)));
+  return { profile, evidence, tarballs: [first.tarballs, second.tarballs] as const };
+}
+
 try {
-  console.log(
-    JSON.stringify({
-      revisions,
-      bun: Bun.version,
-      compiler: "5.9.3",
-      gzip: capture(["gzip", "--version"], root).split("\n")[0],
-      brotli: capture(["brotli", "--version"], root).trim(),
-    }),
-  );
-  for (const [index, revision] of revisions.entries()) {
-    const side = index === 0 ? "before" : "after";
-    const profile = selectSizeProfile(side, revision);
-    const target = { profile, version: side === "after" ? candidateVersion : baselineSizeVersion };
-    const first = await build(revision, side, 1, target);
-    const second = await build(revision, side, 2, target);
-    reportSizeRepeats({ side, revision, ...target }, [first, second], (record) => console.log(JSON.stringify(record)));
-  }
+  const versions = {
+    bun: Bun.version,
+    compiler: "5.9.3",
+    gzip: capture(["gzip", "--version"], root).split("\n", 1).join(""),
+    brotli: capture(["brotli", "--version"], root).trim(),
+  };
+  console.log(JSON.stringify({ revisions: [baselineCommit, candidateCommit], ...versions }));
+  const baseline = await measureSide("before", baselineCommit);
+  const candidate = await measureSide("after", candidateCommit);
+  if (retention)
+    await retainSizeArtifacts(
+      retention.output,
+      candidate.tarballs,
+      {
+        source: retention.source,
+        baseline: { commit: baselineCommit, profile: baseline.profile },
+        baselineReceiptSha256: baseline.evidence.receiptSha256,
+        candidate: candidate.evidence,
+        tools: versions,
+      },
+      async () => {
+        await rm(scratch, { recursive: true, force: true });
+        scratchRemoved = true;
+        assertRetentionHead(root, candidateCommit);
+      },
+    );
 } finally {
-  await rm(scratch, { recursive: true, force: true });
+  if (!scratchRemoved) await rm(scratch, { recursive: true, force: true });
 }
