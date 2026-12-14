@@ -38,15 +38,21 @@ the exact source commit/tree/lock, historical baseline, size repeat pairs,
 lengths, SHA-256 and SHA-512 SRI.
 
 During networked preparation, a throwaway lockfile-only resolution seeds the
-private registry cache with metadata for the loader's exact Module Federation
-runtime and SDK pins. A frozen workspace install alone does not populate that
-metadata for fresh packed consumers. Verification remains loopback-only.
+fresh private registry cache with metadata for the full Module Federation
+2.9.0 loader closure: runtime, SDK, runtime-core and error-codes. A frozen
+workspace install alone does not populate that metadata for fresh packed
+consumers. The launcher and host probe check a lockless install declaring
+only the runtime and SDK roots, with a copy of the seed, a fresh HOME/XDG,
+and isolated loopback. Missing metadata, tarballs or incorrect versions fail
+the preflight; the full packed verification still runs in qualification.
 
 The workflow uses `ubuntu-22.04` with an explicit host preflight, not
 `ubuntu-latest`. GitHub [plans to retire this image on April 17, 2027](https://github.com/actions/runner-images/issues/14254).
 Before replacing it, separately prove namespace/bind support and native
 `/usr/bin/chromium` using the host probe and repeat full qualification. Do not
 weaken the gates or substitute a browser to get a green run.
+Only the separate host probe allows up to 45 seconds for Chromium startup;
+the page check and qualification timeouts are unchanged.
 
 ### Local rehearsal of the approved path
 

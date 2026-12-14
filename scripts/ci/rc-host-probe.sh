@@ -43,7 +43,7 @@ tools=$scratch/tools
 cache=$scratch/registry
 mkdir -p "$tools/bin" "$cache" "$scratch/tmp" "$scratch/iso-home" "$scratch/provision-home"
 failed=0
-outer=no chromium=no bun=no node=no selected=no historical=no selected_offline=no
+outer=no chromium=no bun=no node=no selected=no historical=no selected_offline=no loader_metadata=no
 
 if check 'Safe scratch mountpoint' setup_scratch; then
   if check 'Outer qualification namespace, scratch bind and isolated loopback' isolated 120s baseline; then
@@ -70,11 +70,17 @@ if [ "$bun" = yes ] && check 'Pinned Bun on PATH' tool_on_path bun; then
   check 'Warm exact selected lock (online, no scripts)' warm_lock "$1" selected && selected=yes
   check 'Warm exact historical lock (online, no scripts)' \
     warm_lock "$size_base" historical && historical=yes
+  if [ "$selected" = yes ]; then
+    check 'Warm exact loader closure metadata (online, no scripts)' warm_loader_manifests && loader_metadata=yes
+  fi
 fi
 if [ "$node" = yes ] && check 'Pinned Node on PATH' tool_on_path node && [ "$outer" = yes ]; then
   check 'Pinned Node inspector on isolated loopback' isolated 120s inspector || :
 fi
 if [ "$outer" = yes ]; then
+  if [ "$loader_metadata" = yes ]; then
+    check 'Lockless loader install offline from a private cache copy' preflight_loader_cache || :
+  fi
   if [ "$selected" = yes ]; then
     check 'Selected lock fresh offline install, lock hash and compiler pins' offline_lock selected && selected_offline=yes
   fi
@@ -83,7 +89,7 @@ if [ "$outer" = yes ]; then
   fi
 fi
 if [ "$selected_offline" = yes ] && [ "$chromium" = yes ]; then
-  check 'Pinned Playwright loading a real Chromium loopback page' isolated 120s browser "$scratch/selected/offline" || :
+  check 'Pinned Playwright loading a real Chromium loopback page' isolated 120s probe-browser "$scratch/selected/offline" || :
 else
   echo 'SKIPPED browser: requires native Chromium and successful selected offline install in the exact namespace.'
 fi

@@ -80,6 +80,37 @@ warm_lock() (
   sha256sum --check "$label_dir/lock.sha256"
 )
 
+warm_loader_manifests() (
+  # A frozen install seeds tarballs, not all manifests needed for lockless resolution.
+  # Request the exact full closure directly so none of its metadata is inferred from tarballs.
+  mkdir "$scratch/loader-metadata" "$scratch/loader-online-home" || return
+  cd "$scratch/loader-metadata" || return
+  cat > package.json <<'MANIFEST' || return
+{
+  "private": true,
+  "dependencies": {
+    "@module-federation/error-codes": "2.9.0",
+    "@module-federation/runtime": "2.9.0",
+    "@module-federation/runtime-core": "2.9.0",
+    "@module-federation/sdk": "2.9.0"
+  }
+}
+MANIFEST
+  printf 'Warming registry metadata for the exact Module Federation 2.9.0 loader closure\n'
+  env -i PATH="$PATH" HOME="$scratch/loader-online-home" XDG_CACHE_HOME="$scratch/loader-online-home/cache" \
+    XDG_CONFIG_HOME="$scratch/loader-online-home/config" TMPDIR="$scratch/tmp" BUN_INSTALL_CACHE_DIR="$cache" \
+    timeout --kill-after=10s 120s bun install --lockfile-only --ignore-scripts --registry=https://registry.npmjs.org
+)
+
+preflight_loader_cache() (
+  seed=$cache
+  scratch=$scratch/loader-preflight
+  cache=$scratch/verifier-cache
+  mkdir "$scratch" "$scratch/iso-home" "$scratch/tmp" "$scratch/consumer" "$cache" || return
+  cp -a --reflink=auto "$seed/." "$cache/" || return
+  isolated 120s offline-loader
+)
+
 provision_tool() {
   env -i PATH=/usr/bin:/bin HOME="$scratch/provision-home" TMPDIR="$scratch/tmp" \
     timeout --kill-after=10s 300s sh "$scripts/rc-host-tools.sh" "$tools" "$1"

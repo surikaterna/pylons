@@ -3,25 +3,6 @@ set -eu
 umask 022
 export PATH=/usr/bin:/bin GIT_OPTIONAL_LOCKS=0
 
-warm_loader_manifests() (
-  # The standalone loader consumers resolve without a lockfile. A frozen
-  # workspace install warms tarballs but does not cache these registry manifests.
-  mkdir "$scratch/loader-metadata"
-  cd "$scratch/loader-metadata"
-  cat > package.json <<'MANIFEST'
-{
-  "private": true,
-  "dependencies": {
-    "@module-federation/runtime": "2.9.0",
-    "@module-federation/sdk": "2.9.0"
-  }
-}
-MANIFEST
-  printf 'Warming registry metadata for the exact Module Federation 2.9.0 loader dependencies\n'
-  env -i PATH="$PATH" HOME="$scratch/provision-home" TMPDIR="$scratch/tmp" BUN_INSTALL_CACHE_DIR="$cache" \
-    timeout --kill-after=10s 120s bun install --lockfile-only --ignore-scripts --registry=https://registry.npmjs.org
-)
-
 qualify() {
   # Standalone verify:packages needs to write local tarball entries; keep this
   # cache independently writable and leave the size registry seed untouched.
@@ -89,6 +70,7 @@ check_compressor brotli 1.2.0
 warm_lock "$candidate" selected
 warm_lock "$size_base" historical
 warm_loader_manifests
+preflight_loader_cache
 isolated 120s offline "$PWD" "$scratch/selected/lock.sha256"
 isolated 120s offline "$scratch/historical/offline" "$scratch/historical/lock.sha256"
 isolated 120s inspector
