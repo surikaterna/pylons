@@ -1,14 +1,15 @@
 {
   "name": "@pylons/core",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "type": "module",
   "description": "Scoped neutral lifecycle coordination for Pylons",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/surikaterna/pylons.git", "directory": "packages/core" },
   "sideEffects": false,
   "files": ["dist", "README.md", "LICENSE"],
   "exports": {
     ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" },
     "./local-debug": { "types": "./dist/local-debug.d.ts", "import": "./dist/local-debug.js" }
   },
-  "dependencies": { "@pylons/contracts": "0.1.0-rc.0" }
+  "dependencies": { "@pylons/contracts": "0.1.0-rc.1" }
 }

@@ -5,7 +5,7 @@ Providers implement `invoke(input, context)`. `InvocationContext` supplies
 credential or transaction fields. Host/service authorization is separate from
 `VerifiedContext` used for plan and artifact admission.
 
-Version **0.1.0-rc.0** is the first release candidate; no registry availability
+Version **0.1.0-rc.1** is a release candidate; no registry availability
 is claimed. MIT, Copyright (c) Surikaterna. ESM and TypeScript declarations
 only; no CJS compatibility claim.
 

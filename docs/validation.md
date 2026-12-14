@@ -148,8 +148,8 @@ Set `release_dir` to the absolute directory containing **only** the four
 release `.tgz` files and `checksum_file` to the absolute path of a separate
 trusted `SHA256SUMS` from the pack handoff. The file must have exactly four
 lines of lowercase SHA-256, two spaces, and the archive basename (no paths).
-Do not regenerate it from the files being verified. At `0.1.0-rc.0` the
-basenames are `pylons-{contracts,core,source-http,loader-mf}-0.1.0-rc.0.tgz`
+Do not regenerate it from the files being verified. At `0.1.0-rc.1` the
+basenames are `pylons-{contracts,core,source-http,loader-mf}-0.1.0-rc.1.tgz`
 (one per package). Each command checks all four names, digests and packed
 manifests, then uses verified copies for its existing consumers. An invalid
 input fails without repacking. Inside the namespace, run the scripts
@@ -163,9 +163,11 @@ done
 bun tests/quickstart/packed.ts --release-tarballs "$release_dir" "$checksum_file"
 ```
 
-Separately, when running the revision size command below for this RC, append
-`--candidate-version 0.1.0-rc.0` after the two revision arguments. The
-two-revision default expects the historical `0.0.0` package version.
+The revision size command below selects RC1 explicitly. To replay archived RC0
+size measurements, use its archived candidate SHA and
+`--candidate-version 0.1.0-rc.0` without `--retain-artifacts`. RC0 is not a
+current qualification or publication target. The two-revision default expects
+the historical `0.0.0` package version.
 
 ### Separate size and pin qualification
 
@@ -205,7 +207,7 @@ separately:
       export PYLONS_SIZE_SCRATCH="$1/tmp" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$1/tmp/transpiler"
       ip link set lo up
       test "$(ip -o link show | wc -l)" -eq 1
-      exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2"
+      exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2" --candidate-version 0.1.0-rc.1
     ' sh "$scratch" "$candidate"
 )
 ```

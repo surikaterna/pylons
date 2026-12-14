@@ -25,6 +25,9 @@ That evidence does not establish a stable release, hosted CI results, or Ghost
 adoption. The older checkpoint failures in the validation and handoff docs are
 historical, not the qualification outcome for this RC.
 
+Source now targets [0.1.0-rc.1](docs/releases/0.1.0-rc.1/README.md) for
+qualification only; the registry quickstart still uses the published RC0.
+
 ## Host responsibilities
 
 Tenancy is a demo application choice, not a Core requirement. Hosts bind routing

@@ -33,7 +33,7 @@ async function prepareCheckout(): Promise<void> {
 }
 
 async function makeRelease(directory: string) {
-  const version = "0.1.0-rc.0";
+  const version = "0.1.0-rc.1";
   await mkdir(join(directory, "tarballs"), { recursive: true });
   const entries = ["contracts", "core", "source-http", "loader-mf"].map((name) => {
     const bytes = `fixture for ${name}`;
@@ -76,7 +76,7 @@ beforeAll(async () => {
     return readFile(path);
   };
   cleanZip = await archive("clean");
-  await writeFile(join(directory, "tarballs/pylons-core-0.1.0-rc.0.tgz"), "fixture for CORE");
+  await writeFile(join(directory, "tarballs/pylons-core-0.1.0-rc.1.tgz"), "fixture for CORE");
   tamperedZip = await archive("tampered");
   await rm(join(directory, "SHA512SUMS"));
   await symlink("SHA256SUMS", join(directory, "SHA512SUMS"));
@@ -144,7 +144,7 @@ test("downloads the exact in-progress attempt by ID without forwarding the token
     expect(calls).toEqual([`${api}/runs/123/attempts/2`, `${api}/artifacts/987`, `${api}/artifacts/987/zip`, signedUrl]);
     expect(await readdir(dirname(release))).toEqual(["release"]);
     expect((await lstat(dirname(release))).mode & 0o777).toBe(0o700);
-    expect(await readFile(join(release, "tarballs/pylons-core-0.1.0-rc.0.tgz"), "utf8")).toBe("fixture for core");
+    expect(await readFile(join(release, "tarballs/pylons-core-0.1.0-rc.1.tgz"), "utf8")).toBe("fixture for core");
   } finally {
     await rm(dirname(release), { recursive: true, force: true });
   }

@@ -1,9 +1,10 @@
 {
   "name": "@pylons/contracts",
-  "version": "0.1.0-rc.0",
+  "version": "0.1.0-rc.1",
   "type": "module",
   "description": "Portable data contracts and injected runtime boundaries for Pylons",
   "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/surikaterna/pylons.git", "directory": "packages/contracts" },
   "sideEffects": false,
   "files": ["dist", "README.md", "LICENSE"],
   "exports": { ".": { "types": "./dist/index.d.ts", "import": "./dist/index.js" } }

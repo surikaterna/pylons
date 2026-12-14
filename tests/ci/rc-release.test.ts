@@ -8,24 +8,36 @@ import { record } from "../../scripts/policy.js";
 
 const root = fileURLToPath(new URL("../../", import.meta.url));
 const readSource = (directory: string): Promise<unknown> => Bun.file(join(root, "packages", directory, "package.json")).json();
-const approval = "@pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0 @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0";
+const approval = "@pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1 @pylons/source-http@0.1.0-rc.1 @pylons/loader-mf@0.1.0-rc.1";
 
 test("accepts independent approval in any order only when the exact sources match", async () => {
-  await expect(checkApprovedVersions(approval.split(" ").reverse().join("\n"), readSource)).resolves.toBe("0.1.0-rc.0");
+  await expect(checkApprovedVersions(approval.split(" ").reverse().join("\n"), readSource)).resolves.toBe("0.1.0-rc.1");
   await expect(
     checkApprovedVersions(approval, async (directory) =>
-      directory === "contracts" ? { ...record(await readSource(directory)), version: "0.1.0-rc.1" } : readSource(directory),
+      directory === "contracts" ? { ...record(await readSource(directory)), version: "0.1.0-rc.0" } : readSource(directory),
     ),
   ).rejects.toThrow("Contracts manifest");
   await expect(
     checkApprovedVersions(approval, async (directory) =>
-      directory === "core" ? { ...record(await readSource(directory)), dependencies: { "@pylons/contracts": "^0.1.0-rc.0" } } : readSource(directory),
+      directory === "core" ? { ...record(await readSource(directory)), dependencies: { "@pylons/contracts": "^0.1.0-rc.1" } } : readSource(directory),
     ),
   ).rejects.toThrow("exact dependency");
 });
 
-test("rejects missing approval, a wrong version, and duplicate pairs", async () => {
-  for (const invalid of ["", approval.replace("rc.0", "rc.1"), approval.replace("/loader-mf@", "/core@")]) {
+test("rejects repository metadata drift for any source package", async () => {
+  for (const name of ["contracts", "core", "source-http", "loader-mf"]) {
+    const manifest = record(await readSource(name));
+    const repository = record(manifest.repository);
+    for (const change of [{ type: "svn" }, { url: "https://github.com/surikaterna/pylons" }, { directory: "packages/dev" }]) {
+      const read = (directory: string) =>
+        directory === name ? Promise.resolve({ ...manifest, repository: { ...repository, ...change } }) : readSource(directory);
+      await expect(checkApprovedVersions(approval, read)).rejects.toThrow("manifest must match");
+    }
+  }
+});
+
+test("rejects missing approval, RC0, a mixed version set, and duplicate pairs", async () => {
+  for (const invalid of ["", approval.replaceAll("rc.1", "rc.0"), approval.replace("rc.1", "rc.0"), approval.replace("/loader-mf@", "/core@")]) {
     await expect(checkApprovedVersions(invalid, readSource)).rejects.toThrow("exactly four distinct");
   }
 });
@@ -94,6 +106,7 @@ test("the upload gate requires a develop dispatch and its clean exact checkout",
 test("rejects RC0 publish and reruns before retaining or requesting OIDC; still allows RC0 qualification", () => {
   const gate = "check_publish_request";
   const approved = ["workflow_dispatch", "surikaterna/pylons", "1", "0.1.0-rc.1"];
+  expect(checkSource(root, gate, "false", "pull_request", "", "", "0.1.0-rc.1").status).toBe(0);
   expect(checkSource(root, gate, "false", "pull_request", "", "", "0.1.0-rc.0").status).toBe(0);
   expect(checkSource(root, gate, "false", ...approved.slice(0, 3), "0.1.0-rc.0").status).toBe(0);
   expect(checkSource(root, gate, "true", ...approved).status).toBe(0);

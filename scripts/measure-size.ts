@@ -18,7 +18,7 @@ assert(
     extra === undefined &&
     (flag === undefined || (flag === "--candidate-version" && requestedVersion !== undefined)) &&
     (retentionFlag === undefined || (retentionFlag === "--retain-artifacts" && retentionPath && requestedVersion === retainedSizeVersion)),
-  "Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0 [--retain-artifacts <fresh absolute directory>]]",
+  `Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0|${retainedSizeVersion}] [--retain-artifacts <fresh absolute directory> (requires --candidate-version ${retainedSizeVersion})]`,
 );
 const candidateVersion = parseSizeVersion("candidate", requestedVersion ?? baselineSizeVersion);
 assert.equal(Bun.version, "1.4.2");

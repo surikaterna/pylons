@@ -47,8 +47,8 @@ jobs:
           PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
           # A fixed rehearsal target, never manual release approval.
           REHEARSAL_VERSIONS: >-
-            @pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0
-            @pylons/source-http@0.1.0-rc.0 @pylons/loader-mf@0.1.0-rc.0
+            @pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1
+            @pylons/source-http@0.1.0-rc.1 @pylons/loader-mf@0.1.0-rc.1
         run: |
           case "$GITHUB_EVENT_NAME" in
             pull_request) versions=$REHEARSAL_VERSIONS ;;

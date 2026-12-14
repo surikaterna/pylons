@@ -1,6 +1,6 @@
 # @pylons/loader-mf
 
-First release candidate **0.1.0-rc.0**; no registry availability is claimed.
+Release candidate **0.1.0-rc.1**; no registry availability is claimed.
 Use `createBrowserLoader` from `@pylons/loader-mf/browser`, or
 `createServerLoader` from `@pylons/loader-mf/server` under **Bun 1.4.2** for
 server/CLI. There is deliberately no ambiguous root entrypoint. Both return the
@@ -111,7 +111,7 @@ plugin code bypassing the diagnostic sink.
 ## Packaging and verification
 
 Exact runtime graph: this package, dependency-free `@pylons/contracts` at
-**0.1.0-rc.0**, and MF runtime/runtime-core/sdk/error-codes at **2.9.0**. The
+**0.1.0-rc.1**, and MF runtime/runtime-core/sdk/error-codes at **2.9.0**. The
 vendors are universal packages; their installed physical Node helpers are not
 an unchosen Pylons server adapter.
 Only the chosen target's Pylons JS participates. Public declarations reference
