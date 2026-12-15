@@ -1,4 +1,5 @@
 import { join } from "node:path";
+import { candidateVersion } from "../candidate-version.js";
 import {
   contractsManifest,
   coreManifest,
@@ -11,7 +12,6 @@ import {
 } from "../package-policy.js";
 import { FoundationError, record } from "../policy.js";
 
-const candidateVersion = "0.1.0-rc.1";
 const packages = [
   { directory: "contracts", manifest: contractsManifest, validate: validateContractsManifest },
   { directory: "core", manifest: coreManifest, validate: validateCoreManifest },
@@ -40,8 +40,11 @@ export async function checkApprovedVersions(approval: string, readManifest: (dir
 async function run(): Promise<void> {
   try {
     if (Bun.version !== "1.4.2") throw new FoundationError("Bun 1.4.2 is required; no runtime fallback");
-    const approval = process.argv[2];
-    if (process.argv.length !== 3 || approval === undefined) throw new FoundationError("Expected one approved_versions argument");
+    const [event, supplied] = process.argv.slice(2);
+    if (process.argv.length !== 4 || supplied === undefined || (event !== "pull_request" && event !== "workflow_dispatch")) {
+      throw new FoundationError("Expected a release event and approved_versions argument");
+    }
+    const approval = event === "pull_request" ? packages.map(({ manifest }) => `${manifest.name}@${candidateVersion}`).join(" ") : supplied;
     const version = await checkApprovedVersions(approval, (directory) => Bun.file(join("packages", directory, "package.json")).json());
     console.log(version);
   } catch (error) {

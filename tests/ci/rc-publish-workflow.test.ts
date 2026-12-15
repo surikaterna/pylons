@@ -12,6 +12,7 @@ test("only a fresh canonical develop dispatch opting in to publication can publi
   const inputs = record(record(record(workflow.on).workflow_dispatch).inputs);
   expect(Object.keys(inputs).sort()).toEqual(["approved_versions", "publish"]);
   expect(record(inputs.approved_versions)).toMatchObject({ type: "string", required: true });
+  expect(record(inputs.approved_versions).default).toBeUndefined();
   expect(record(inputs.publish)).toMatchObject({ type: "boolean", required: true, default: false });
   expect(workflow.permissions).toEqual({ contents: "read" });
   expect(Object.keys(jobs).sort()).toEqual(["publish", "qualify"]);
@@ -52,9 +53,7 @@ test("qualification uses the PR head for rehearsal and the dispatch SHA for uplo
     APPROVED_VERSIONS: expression("inputs.approved_versions"),
     PUBLISH_REQUESTED: expression("github.event_name == 'workflow_dispatch' && inputs.publish == true"),
   });
-  expect(String(check?.run)).toContain("pull_request) versions=$REHEARSAL_VERSIONS ;;");
-  expect(String(check?.run)).toContain("workflow_dispatch) versions=$APPROVED_VERSIONS ;;");
-  expect(String(check?.run)).toContain('scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$versions" "$parent/release"');
+  expect(String(check?.run)).toContain('scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_VERSIONS" "$parent/release"');
   expect(
     String(upload?.if)
       .trim()

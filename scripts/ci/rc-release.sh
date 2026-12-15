@@ -60,7 +60,7 @@ provision_tool bun
 export PATH="$tools/bin:$PATH"
 tool_on_path bun
 candidate_version=$(env -i PATH="$PATH" HOME="$scratch/provision-home" TMPDIR="$scratch/tmp" \
-  BUN_RUNTIME_TRANSPILER_CACHE_PATH="$scratch/tmp/transpiler" bun scripts/ci/rc-release-approval.ts "$4")
+  BUN_RUNTIME_TRANSPILER_CACHE_PATH="$scratch/tmp/transpiler" bun scripts/ci/rc-release-approval.ts "$1" "$4")
 check_publish_request "${PUBLISH_REQUESTED:-false}" "$1" "${GITHUB_REPOSITORY:-}" "${GITHUB_RUN_ATTEMPT:-}" "$candidate_version"
 
 chromium_path

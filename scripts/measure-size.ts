@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { capture } from "./pack-check.js";
 import { run } from "./process.js";
 import { installSizeConsumer, installSizeWorkspace, readSizeManifests } from "./size-install.js";
-import { baselineSizeVersion, measuredPackages, parseSizeVersion, type SizeTarget, selectSizeProfile } from "./size-profile.js";
+import { baselineSizeVersion, measuredPackages, parseSizeVersion, type SizeTarget, selectSizeProfile, sizeReleaseVersions } from "./size-profile.js";
 import { reportSizeRepeats } from "./size-receipt.js";
 import { assertRetentionHead, freshRetentionPath, readRetentionSource, retainedSizeVersion, retainSizeArtifacts } from "./size-retention.js";
 
@@ -18,7 +18,7 @@ assert(
     extra === undefined &&
     (flag === undefined || (flag === "--candidate-version" && requestedVersion !== undefined)) &&
     (retentionFlag === undefined || (retentionFlag === "--retain-artifacts" && retentionPath && requestedVersion === retainedSizeVersion)),
-  `Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0|${retainedSizeVersion}] [--retain-artifacts <fresh absolute directory> (requires --candidate-version ${retainedSizeVersion})]`,
+  `Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version ${sizeReleaseVersions.join("|")}] [--retain-artifacts <fresh absolute directory> (requires --candidate-version ${retainedSizeVersion})]`,
 );
 const candidateVersion = parseSizeVersion("candidate", requestedVersion ?? baselineSizeVersion);
 assert.equal(Bun.version, "1.4.2");
