@@ -25,6 +25,7 @@ export interface HostRuntimeOptions {
   readonly provider: Provider;
   authorized(): boolean;
   isReady(): boolean;
+  /** A live, monotonic cancellation flag, visible before listener delivery. Reentrant callbacks must terminate. */
   readonly lifetime: Cancellation;
   readonly clock: Clock;
   readonly invocationMs: number;
@@ -69,10 +70,8 @@ function watch(lifetime: Cancellation, stop: () => void, closed: () => boolean):
   disposeSafely(handle);
 }
 
-function readiness(options: Pick<HostRuntimeOptions, "authorized" | "isReady">, lifetime: Cancellation, session?: { closed(): boolean; stop(): void }) {
-  const authorized = options.authorized.bind(options);
-  const ready = options.isReady.bind(options);
-  function live() {
+function lifetimeGuard(lifetime: Cancellation, session?: { closed(): boolean; stop(): void }) {
+  return () => {
     if (session?.closed()) return false;
     try {
       if (lifetime.cancelled === false) return !session?.closed();
@@ -81,7 +80,12 @@ function readiness(options: Pick<HostRuntimeOptions, "authorized" | "isReady">, 
     }
     session?.stop();
     return false;
-  }
+  };
+}
+
+function readiness(options: Pick<HostRuntimeOptions, "authorized" | "isReady">, live: () => boolean) {
+  const authorized = options.authorized.bind(options);
+  const ready = options.isReady.bind(options);
   return () => {
     try {
       return live() && authorized() === true && live() && ready() === true && live();
@@ -126,14 +130,29 @@ function facade(
   return Object.freeze({ invoke, dispose });
 }
 
-function invocationClock(clock: Clock, cancellation: Cancellation): Clock {
+function invocationClock(clock: Clock, live: () => boolean): Clock {
   return {
     now: () => clock.now(),
     schedule(delay, callback) {
-      return clock.schedule(delay, () => {
-        // A provider cancellation listener can fire a sibling timer before fan-out reaches it.
-        if (!cancellation.cancelled) callback();
-      });
+      let armed = true;
+      function fire() {
+        // Consume before reading host code. Abort may already be visible during another listener's turn.
+        if (!armed) return;
+        armed = false;
+        if (live()) callback();
+      }
+      try {
+        const timer = clock.schedule(delay, fire);
+        return {
+          dispose() {
+            armed = false;
+            timer.dispose();
+          },
+        };
+      } catch (error) {
+        armed = false;
+        throw error;
+      }
     },
   };
 }
@@ -149,7 +168,8 @@ export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
   const stop = () => {
     void cleanup.dispose();
   };
-  const isReady = readiness(options, lifetime, { closed: () => cleanup.closed(), stop });
+  const live = lifetimeGuard(lifetime, { closed: () => cleanup.closed(), stop });
+  const isReady = readiness(options, live);
   const core = createDiagnosticRuntime({
     context: { authorizationId },
     host,
@@ -161,7 +181,7 @@ export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
     securityStartupCapabilities: [],
     diagnostics: { write: () => {} },
     observer: { observe: () => {} },
-    clock: invocationClock(clock, cancellation),
+    clock: invocationClock(clock, live),
     bounds: { policy: 250, load: 250, activation: 250, invocation: invocationMs, replacement: 250, cleanup: 250 },
     hostCapabilities: [{ capability, provider, isReady }],
   });
@@ -186,7 +206,7 @@ export async function invokeHostMethod(options: MethodOptions): Promise<{
   const isReady = options.isReady.bind(options);
   const method = options.method.bind(options);
   const predicates = { authorized, isReady };
-  const current = readiness(predicates, lifetime);
+  const current = readiness(predicates, lifetimeGuard(lifetime));
   const runtime = createHostRuntime({
     capability,
     authorizationId,
