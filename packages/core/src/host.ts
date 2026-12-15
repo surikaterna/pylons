@@ -15,6 +15,8 @@ import { hostCleanup } from "./host-cleanup.js";
 import { createDiagnosticRuntime, RuntimeConfigurationError } from "./runtime.js";
 import { createVersionOwnership } from "./versionownership.js";
 
+export { createClock } from "./host-clock.js";
+
 export interface HostRuntimeOptions {
   readonly capability: Capability;
   readonly host: Host;
@@ -66,17 +68,17 @@ function watch(lifetime: Cancellation, stop: () => void, closed: () => boolean):
   disposeSafely(handle);
 }
 
-function readiness(options: HostRuntimeOptions, lifetime: Cancellation, closed: () => boolean, stop: () => void) {
+function readiness(options: Pick<HostRuntimeOptions, "authorized" | "isReady">, lifetime: Cancellation, session?: { closed(): boolean; stop(): void }) {
   const authorized = options.authorized.bind(options);
   const ready = options.isReady.bind(options);
   function live() {
-    if (closed()) return false;
+    if (session?.closed()) return false;
     try {
-      if (lifetime.cancelled === false) return !closed();
+      if (lifetime.cancelled === false) return !session?.closed();
     } catch {
       // An unreadable lifetime cannot establish authority.
     }
-    stop();
+    session?.stop();
     return false;
   }
   return () => {
@@ -132,7 +134,7 @@ export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
   const stop = () => {
     void cleanup.dispose();
   };
-  const isReady = readiness(options, lifetime, () => cleanup.closed(), stop);
+  const isReady = readiness(options, lifetime, { closed: () => cleanup.closed(), stop });
   const core = createDiagnosticRuntime({
     context: { authorizationId },
     host,
@@ -155,4 +157,45 @@ export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
   });
   subscription = watch(lifetime, stop, cleanup.closed);
   return facade(core, plan, capability, cancellation, isReady, cleanup.dispose);
+}
+
+type MethodOptions = Omit<HostRuntimeOptions, "provider"> & { method(): Promise<void> };
+
+/** Runs once. The caller still owns the final publication decision. */
+export async function invokeHostMethod(options: MethodOptions): Promise<{
+  readonly result: Result<null, HostInvocationFailure>;
+  readonly cleanup: Awaited<ReturnType<HostRuntime["dispose"]>>;
+}> {
+  const { capability, authorizationId, host, lifetime, clock, invocationMs, cleanupMs } = options;
+  const authorized = options.authorized.bind(options);
+  const isReady = options.isReady.bind(options);
+  const method = options.method.bind(options);
+  const predicates = { authorized, isReady };
+  const current = readiness(predicates, lifetime);
+  const runtime = createHostRuntime({
+    capability,
+    authorizationId,
+    host,
+    lifetime,
+    clock,
+    invocationMs,
+    cleanupMs,
+    ...predicates,
+    provider: {
+      async invoke() {
+        await method();
+        return { success: true, data: null };
+      },
+    },
+  });
+  let invocation: Awaited<ReturnType<HostRuntime["invoke"]>>;
+  let cleanup: Awaited<ReturnType<HostRuntime["dispose"]>>;
+  try {
+    invocation = await runtime.invoke(null);
+  } finally {
+    cleanup = await runtime.dispose();
+  }
+  if (!invocation.success) return { result: invocation, cleanup };
+  if (!current()) return { result: { success: false, error: { code: "unavailable" } }, cleanup };
+  return { result: { success: true, data: null }, cleanup };
 }
