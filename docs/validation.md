@@ -128,6 +128,29 @@ either result fails. `bun tests/quickstart/lifetime-packed.ts` runs only the
 lifetime suite for diagnosis; a passing trace is not a substitute for fixed-pin
 qualification.
 
+### Version PR rehearsal
+
+Run `actionlint .github/workflows/*.yml` with installed actionlint **1.7.12**
+and `bun test tests/ci/version-workflow.test.ts tests/version-packages.test.ts`.
+In a disposable full-history clone only, install with verified Bun 1.4.2
+(`bun install --frozen-lockfile --ignore-scripts`). Check the pinned action
+against a local remote and mock PR API: no pending entries should cause no
+push or PR. Add and commit a unique Core patch Changeset in the clone, then
+check that the action runs `bun run version:packages` and proposes the
+[expected grouped diff](releasing.md#preparing-the-next-version-pr).
+Replay with the generated head as the base; already consumed entries must
+not generate another commit or PR. Review the packed README claims as well
+as the manifests. From each clean head (original and generated), run:
+
+```sh
+parent=$(mktemp -d /var/tmp/pylons-pr.XXXXXXXX)
+sh scripts/ci/rc-release.sh pull_request develop "$(git rev-parse HEAD)" "" "$parent/release"
+```
+
+Check both size repeats and retained archives. On unchanged RC1 compare
+all four tarballs byte-for-byte to the original approved RC1 archives.
+Never run the bump simulation on the delivery checkout.
+
 ### Verify existing release archives
 
 For the same-job hosted rehearsal and qualification path, see the
@@ -163,7 +186,7 @@ done
 bun tests/quickstart/packed.ts --release-tarballs "$release_dir" "$checksum_file"
 ```
 
-The revision size command below selects RC1 explicitly. To replay archived RC0
+The revision size command below takes the reviewed candidate pin. To replay archived RC0
 size measurements, use its archived candidate SHA and
 `--candidate-version 0.1.0-rc.0` without `--retain-artifacts`. RC0 is not a
 current qualification or publication target. The two-revision default expects
@@ -189,6 +212,7 @@ separately:
   export GIT_OPTIONAL_LOCKS=0
   export PATH="$HOME/.local/share/mise/installs/bun/1.4.2/bin:$PATH"
   candidate=${PYLONS_CANDIDATE_REV:?set the full candidate commit SHA}
+  version=${REVIEWED_RC_VERSION:?set the exact candidate RC version}
   test "$(git rev-parse --verify HEAD)" = "$candidate"
   status=$(git status --porcelain --untracked-files=all)
   test -z "$status"
@@ -207,8 +231,8 @@ separately:
       export PYLONS_SIZE_SCRATCH="$1/tmp" BUN_RUNTIME_TRANSPILER_CACHE_PATH="$1/tmp/transpiler"
       ip link set lo up
       test "$(ip -o link show | wc -l)" -eq 1
-      exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2" --candidate-version 0.1.0-rc.1
-    ' sh "$scratch" "$candidate"
+      exec bun scripts/measure-size.ts 67c049155399370af1012ecbb38b2c57e80ccc30 "$2" --candidate-version "$3"
+    ' sh "$scratch" "$candidate" "$version"
 )
 ```
 

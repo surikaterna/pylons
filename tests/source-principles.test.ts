@@ -68,6 +68,7 @@ test("assigned package validation tooling follows the same production principles
     "package-policy",
     "policy",
     "candidate-evidence",
+    "candidate-version",
     "source-build",
     "source-e2e",
     "source-consumer-fixture",

@@ -2,10 +2,11 @@
   "$schema": "https://unpkg.com/@changesets/config@3.1.1/schema.json",
   "changelog": "@changesets/cli/changelog",
   "commit": false,
-  "fixed": [],
+  "fixed": [["@pylons/contracts", "@pylons/core", "@pylons/loader-mf", "@pylons/source-http"]],
+  "privatePackages": { "version": false, "tag": false },
   "linked": [],
   "access": "public",
-  "baseBranch": "main",
+  "baseBranch": "develop",
   "updateInternalDependencies": "patch",
   "ignore": []
 }

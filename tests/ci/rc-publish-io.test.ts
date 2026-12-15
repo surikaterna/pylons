@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { candidateVersion } from "../../scripts/candidate-version.js";
 import { checkCheckout, readPackedManifest, stageRetained, verifyTools } from "../../scripts/ci/rc-publish-io.js";
 import { publishPackages, repositoryUrl } from "../../scripts/ci/rc-publish-policy.js";
 
@@ -43,7 +44,7 @@ test("binds the snapshot to the retention digest before any packed inspection", 
     const directory = join(root, "retained");
     const target = join(root, "snapshot");
     const names = ["contracts", "core", "source-http", "loader-mf"];
-    const packages = publishPackages(names.map((name) => `@pylons/${name}@0.1.0-rc.1`).join(" "));
+    const packages = publishPackages(names.map((name) => `@pylons/${name}@${candidateVersion}`).join(" "));
     for (const dir of [directory, target]) await mkdir(join(dir, "tarballs"), { recursive: true });
     for (const { filename } of packages) await writeFile(join(directory, "tarballs", filename), `fixture ${filename}`);
     for (const name of ["release-manifest.json", "SHA256SUMS", "SHA512SUMS"]) await writeFile(join(directory, name), "{}");

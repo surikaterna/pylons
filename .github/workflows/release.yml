@@ -45,18 +45,9 @@ jobs:
           TARGET_REF: ${{ github.base_ref || github.ref }}
           APPROVED_VERSIONS: ${{ inputs.approved_versions }}
           PUBLISH_REQUESTED: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true }}
-          # A fixed rehearsal target, never manual release approval.
-          REHEARSAL_VERSIONS: >-
-            @pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1
-            @pylons/source-http@0.1.0-rc.1 @pylons/loader-mf@0.1.0-rc.1
         run: |
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) versions=$REHEARSAL_VERSIONS ;;
-            workflow_dispatch) versions=$APPROVED_VERSIONS ;;
-            *) exit 1 ;;
-          esac
           parent=$(mktemp -d /var/tmp/pylons-rc-artifact.XXXXXXXX)
-          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$versions" "$parent/release"
+          sh scripts/ci/rc-release.sh "$GITHUB_EVENT_NAME" "$TARGET_REF" "$EVENT_SHA" "$APPROVED_VERSIONS" "$parent/release"
       - name: Upload the qualified RC archives
         id: upload
         if: >-

@@ -1,3 +1,4 @@
+import { candidateVersion } from "./candidate-version.js";
 import { FoundationError, record, rejectRuntimeLinks } from "./policy.js";
 
 function repository(directory: string) {
@@ -6,7 +7,7 @@ function repository(directory: string) {
 
 export const contractsManifest = {
   name: "@pylons/contracts",
-  version: "0.1.0-rc.1",
+  version: candidateVersion,
   type: "module",
   description: "Portable data contracts and injected runtime boundaries for Pylons",
   license: "MIT",
@@ -18,7 +19,7 @@ export const contractsManifest = {
 
 export const coreManifest = {
   name: "@pylons/core",
-  version: "0.1.0-rc.1",
+  version: candidateVersion,
   type: "module",
   description: "Scoped neutral lifecycle coordination for Pylons",
   license: "MIT",
@@ -29,7 +30,7 @@ export const coreManifest = {
     ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
     "./local-debug": { types: "./dist/local-debug.d.ts", import: "./dist/local-debug.js" },
   },
-  dependencies: { "@pylons/contracts": "0.1.0-rc.1" },
+  dependencies: { "@pylons/contracts": candidateVersion },
 };
 
 export function validateCoreManifest(value: unknown): void {
@@ -39,7 +40,7 @@ export function validateCoreManifest(value: unknown): void {
 
 export const sourceManifest = {
   name: "@pylons/source-http",
-  version: "0.1.0-rc.1",
+  version: candidateVersion,
   type: "module",
   description: "Authorized bounded HTTP metadata reads for Pylons",
   license: "MIT",
@@ -50,7 +51,7 @@ export const sourceManifest = {
     ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
     "./fetch": { types: "./dist/fetch.d.ts", import: "./dist/fetch.js" },
   },
-  dependencies: { "@pylons/contracts": "0.1.0-rc.1" },
+  dependencies: { "@pylons/contracts": candidateVersion },
 };
 
 export function validateSourceManifest(value: unknown): void {
@@ -60,7 +61,7 @@ export function validateSourceManifest(value: unknown): void {
 
 export const loaderManifest = {
   name: "@pylons/loader-mf",
-  version: "0.1.0-rc.1",
+  version: candidateVersion,
   type: "module",
   description: "Admitted bounded Module Federation factory loading for Pylons",
   license: "MIT",
@@ -71,7 +72,7 @@ export const loaderManifest = {
     "./browser": { types: "./dist/browser.d.ts", import: "./dist/browser.js" },
     "./server": { types: "./dist/server.d.ts", import: "./dist/server.js" },
   },
-  dependencies: { "@pylons/contracts": "0.1.0-rc.1", "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
+  dependencies: { "@pylons/contracts": candidateVersion, "@module-federation/runtime": "2.9.0", "@module-federation/sdk": "2.9.0" },
 };
 
 export function validateLoaderManifest(value: unknown): void {

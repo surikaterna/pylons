@@ -4,7 +4,7 @@ import { join, resolve } from "node:path";
 import { capture } from "./pack-check.js";
 import { run } from "./process.js";
 import { installSizeConsumer, installSizeWorkspace, readSizeManifests } from "./size-install.js";
-import { baselineSizeVersion, measuredPackages, parseSizeVersion, type SizeTarget, selectSizeProfile } from "./size-profile.js";
+import { baselineSizeVersion, measuredPackages, parseSizeVersion, type SizeTarget, selectSizeProfile, sizeReleaseVersions } from "./size-profile.js";
 import { reportSizeRepeats } from "./size-receipt.js";
 import { assertRetentionHead, freshRetentionPath, readRetentionSource, retainedSizeVersion, retainSizeArtifacts } from "./size-retention.js";
 
@@ -18,7 +18,7 @@ assert(
     extra === undefined &&
     (flag === undefined || (flag === "--candidate-version" && requestedVersion !== undefined)) &&
     (retentionFlag === undefined || (retentionFlag === "--retain-artifacts" && retentionPath && requestedVersion === retainedSizeVersion)),
-  `Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version 0.1.0-rc.0|${retainedSizeVersion}] [--retain-artifacts <fresh absolute directory> (requires --candidate-version ${retainedSizeVersion})]`,
+  `Usage: bun scripts/measure-size.ts <baseline revision> <candidate revision> [--candidate-version ${sizeReleaseVersions.join("|")}] [--retain-artifacts <fresh absolute directory> (requires --candidate-version ${retainedSizeVersion})]`,
 );
 const candidateVersion = parseSizeVersion("candidate", requestedVersion ?? baselineSizeVersion);
 assert.equal(Bun.version, "1.4.2");
@@ -73,7 +73,13 @@ async function build(revision: string, side: "before" | "after", attempt: number
 
 async function copyMeasurementTools(consumer: string) {
   for (const directory of ["scripts", "tests/quickstart"]) await mkdir(join(consumer, directory), { recursive: true });
-  for (const file of ["scripts/size-consumer.ts", "scripts/size-budget.ts", "scripts/size-profile.ts", "tests/quickstart/bundle-inputs.ts"]) {
+  for (const file of [
+    "scripts/size-consumer.ts",
+    "scripts/size-budget.ts",
+    "scripts/size-profile.ts",
+    "scripts/candidate-version.ts",
+    "tests/quickstart/bundle-inputs.ts",
+  ]) {
     await copyFile(join(import.meta.dir, "..", file), join(consumer, file));
   }
 }

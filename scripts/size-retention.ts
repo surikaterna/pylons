@@ -3,11 +3,12 @@ import assert from "node:assert/strict";
 import { constants } from "node:fs";
 import { lstat, mkdir, mkdtemp, open, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { candidateVersion } from "./candidate-version.js";
 import { capture } from "./pack-check.js";
 import { measuredPackages, type SizeProfile } from "./size-profile.js";
 import type { reportSizeRepeats } from "./size-receipt.js";
 
-export const retainedSizeVersion = "0.1.0-rc.1";
+export const retainedSizeVersion = candidateVersion;
 type ValidatedRepeats = ReturnType<typeof reportSizeRepeats>;
 type RetentionEvidence = {
   source: ReturnType<typeof readRetentionSource>;

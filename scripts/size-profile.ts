@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import { verifyBundle } from "../tests/quickstart/bundle-inputs.js";
+import { candidateVersion } from "./candidate-version.js";
 
 export type SizeProfile = "historical-zod-baseline" | "lean-baseline" | "candidate";
-export type SizeVersion = "0.0.0" | "0.1.0-rc.0" | "0.1.0-rc.1";
+export const sizeReleaseVersions = [...new Set(["0.1.0-rc.0", "0.1.0-rc.1", candidateVersion] as const)];
+export type SizeVersion = typeof baselineSizeVersion | (typeof sizeReleaseVersions)[number];
 export type SizeTarget = { profile: SizeProfile; version: SizeVersion };
 
 const historicalBaseline = "627f590d636a1d19270760e7badc049c747775db";
@@ -23,9 +25,10 @@ export function parseSizeProfile(value: string | undefined): SizeProfile {
 }
 
 export function parseSizeVersion(profile: SizeProfile, value: string | undefined): SizeVersion {
-  const releaseReplay = value === "0.1.0-rc.0" || value === "0.1.0-rc.1";
-  assert(value === baselineSizeVersion || (profile === "candidate" && releaseReplay), `${profile}: unsupported size version: ${value}`);
-  return value;
+  if (value === baselineSizeVersion) return value;
+  const release = sizeReleaseVersions.find((version) => value === version);
+  assert(profile === "candidate" && release, `${profile}: unsupported size version: ${value}`);
+  return release;
 }
 
 function packageDependencies(name: MeasuredPackage, { profile, version }: SizeTarget): Readonly<Record<string, string>> {

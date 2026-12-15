@@ -1,13 +1,13 @@
 import { expect, test } from "bun:test";
 import { readdir, readFile } from "node:fs/promises";
 import { basename, dirname, isAbsolute, join } from "node:path";
+import { candidateVersion as version } from "../../scripts/candidate-version.js";
 import { PublishBatchError, publishRc } from "../../scripts/ci/rc-publish.js";
 import { publishPackages, repositoryUrl } from "../../scripts/ci/rc-publish-policy.js";
 
 type Readers = Parameters<typeof publishRc>[2];
 type Invocation = Parameters<Readers["execute"]>[0];
 const names = ["contracts", "core", "source-http", "loader-mf"];
-const version = "0.1.0-rc.1";
 const identities = names.map((name) => `@pylons/${name}@${version}`);
 const commit = "a".repeat(40);
 const digest = "d".repeat(64);
@@ -171,7 +171,7 @@ test.each([
   ["latest", { approvedChannel: "latest" }, "rc channel"],
   ["missing package", { approvedVersions: identities.slice(1).join(" ") }, "one approval"],
   ["repeated package", { approvedVersions: [...identities, identities[0]].join(" ") }, "one approval"],
-  ["mixed versions", { approvedVersions: input.approvedVersions.replace(version, "0.1.0-rc.2") }, "same RC"],
+  ["mixed versions", { approvedVersions: input.approvedVersions.replace(version, old) }, "same RC"],
   ["stable version", { approvedVersions: input.approvedVersions.replaceAll(version, "0.1.0") }, "exact RC"],
   ["immutable RC0", { approvedVersions: input.approvedVersions.replaceAll(version, old) }, "already published"],
 ])("rejects %s approval before any reads or writes", async (_, approval, message) => {

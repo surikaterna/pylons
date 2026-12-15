@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { candidateVersion as version } from "../../scripts/candidate-version.js";
 import { verifyReleaseArtifacts } from "../../scripts/ci/rc-release-artifacts.js";
 
 const source = { commit: "a".repeat(40), tree: "b".repeat(40), bunLockSha256: "c".repeat(64) };
@@ -9,7 +10,6 @@ const baselineCommit = "67c049155399370af1012ecbb38b2c57e80ccc30";
 const hash = (text: string, algorithm: "sha256" | "sha512") => new Bun.CryptoHasher(algorithm).update(text);
 
 function packageFixture(name: string) {
-  const version = "0.1.0-rc.1";
   const filename = `pylons-${name}-${version}.tgz`;
   const content = `fixture for ${name}`;
   const sha512 = hash(content, "sha512");
