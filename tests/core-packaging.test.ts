@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { installedGraph, javascriptClosure, validateDeclarationFiles } from "../scripts/closure.js";
+import { installedGraph, javascriptClosure, validateDeclarationFiles, validateHelperClosure } from "../scripts/closure.js";
 import { buildCore } from "../scripts/core-build.js";
 import { verifyPackages } from "../scripts/inventory.js";
-import { contractsManifest, coreManifest, validateCoreManifest, validateInstalledManifest } from "../scripts/package-policy.js";
+import { contractsManifest, coreManifest, validateContractsManifest, validateCoreManifest, validateInstalledManifest } from "../scripts/package-policy.js";
 import { FoundationError, foundationManifest } from "../scripts/policy.js";
 
 async function fixture(action: (root: string) => Promise<void>): Promise<void> {
@@ -33,6 +33,32 @@ test("exact core facade permits registry dependency only and preserves contracts
     "/node_modules/slf/index.d.ts",
   ]) {
     expect(() => validateDeclarationFiles([...declarations, file], "core")).toThrow(FoundationError);
+  }
+});
+
+test("installed export maps cannot omit or redirect the opt-in helpers", () => {
+  for (const [manifest, subpath, validate] of [
+    [coreManifest, "./host", validateCoreManifest],
+    [contractsManifest, "./abort", validateContractsManifest],
+  ] as const) {
+    const exports = new Map(Object.entries(manifest.exports));
+    exports.delete(subpath);
+    expect(() => validate({ ...manifest, exports: Object.fromEntries(exports) })).toThrow(FoundationError);
+    exports.set(subpath, manifest.exports["."]);
+    expect(() => validate({ ...manifest, exports: Object.fromEntries(exports) })).toThrow(FoundationError);
+  }
+});
+
+test.each(["js", "d.ts"])("selected %s closure rejects missing, leaked and crossed helpers", (ext) => {
+  const root = "/clean/node_modules/@pylons";
+  const host = `${root}/core/dist/host.${ext}`;
+  const abort = `${root}/contracts/dist/abort.${ext}`;
+  for (const name of ["host", "abort"] as const) {
+    expect(() => validateHelperClosure([], name)).toThrow(FoundationError);
+    expect(() => validateHelperClosure([host, abort], name)).toThrow(FoundationError);
+  }
+  for (const file of [host, abort, `${root}/core/dist/host-clock.${ext}`, `${root}/core/dist/host-cleanup.${ext}`]) {
+    expect(() => validateHelperClosure([file])).toThrow(FoundationError);
   }
 });
 

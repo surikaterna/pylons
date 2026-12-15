@@ -39,6 +39,10 @@ test("an ambiguous or omitted consumer profile does not select a fallback", () =
 });
 
 test.each([
+  "node_modules/@pylons/core/dist/host.js",
+  "node_modules/@pylons/core/dist/host-cleanup.js",
+  "node_modules/@pylons/core/dist/host-clock.js",
+  "node_modules/@pylons/contracts/dist/abort.js",
   "node_modules/@pylons/core/dist/local-debug.js",
   "node_modules/@pylons/core/dist/local-plan.js",
   "node_modules/@pylons/core/dist/candidate.js",
