@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
+import { installedGraph, javascriptClosure, validateDeclarationFiles, validateHelperClosure } from "./closure.js";
 import { runtimeConsumer, typeConsumer } from "./consumer-fixture.js";
+import { abortRuntime, abortTypes } from "./host-consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateContractsOutput, validateTarContents } from "./pack-check.js";
 import { FoundationError } from "./policy.js";
@@ -35,7 +36,19 @@ async function consumer(root: string, temp: string, tarball: string): Promise<vo
   console.log(`Installed runtime graph ${JSON.stringify(await installedGraph(cwd))}`);
   await writeFile(join(cwd, "consumer.mjs"), runtimeConsumer("@pylons/contracts"));
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
-  await writeFile(join(cwd, "consumer.ts"), typeConsumer);
+  await writeFile(join(cwd, "abort.mjs"), abortRuntime);
+  console.log(capture([process.execPath, "abort.mjs"], cwd));
+  const entries: ("index" | "abort")[] = ["index", "abort"];
+  for (const entry of entries) {
+    const javascript = await javascriptClosure(join(cwd, `node_modules/@pylons/contracts/dist/${entry}.js`), cwd);
+    validateHelperClosure(javascript, entry === "abort" ? "abort" : undefined);
+    console.log(`Selected ${entry} JavaScript closure: ${javascript.length} files ${JSON.stringify(javascript)}`);
+    await declarations(root, cwd, entry);
+  }
+}
+
+async function declarations(root: string, cwd: string, entry: "index" | "abort"): Promise<void> {
+  await writeFile(join(cwd, "consumer.ts"), entry === "abort" ? abortTypes : typeConsumer);
   await writeFile(
     join(cwd, "tsconfig.json"),
     JSON.stringify({
@@ -53,15 +66,11 @@ async function consumer(root: string, temp: string, tarball: string): Promise<vo
     }),
   );
   const compiler = [process.execPath, join(root, "node_modules/typescript/bin/tsc"), "--project", "tsconfig.json", "--listFiles"];
-  const files = capture(compiler, cwd).trim().split("\n");
-  validateDeclarationFiles(files);
-  console.log(`Declaration closure: ${files.length} files; zero Zod or other forbidden files.`);
-  console.log(`Consumer command ${JSON.stringify(compiler)}; declaration closure ${JSON.stringify(files)}`);
-  const bundler = [...compiler, "--module", "ESNext", "--moduleResolution", "Bundler"];
-  validateDeclarationFiles(capture(bundler, cwd).trim().split("\n"));
-  console.log(`Consumer Bundler command ${JSON.stringify(bundler)} passed`);
-  const javascript = await javascriptClosure(join(cwd, "node_modules/@pylons/contracts/dist/index.js"), cwd);
-  console.log(`Selected JavaScript closure: ${javascript.length} files ${JSON.stringify(javascript)}`);
+  for (const command of [compiler, [...compiler, "--module", "ESNext", "--moduleResolution", "Bundler"]]) {
+    const files = capture(command, cwd).trim().split("\n");
+    validateDeclarationFiles(files, "contracts", entry === "abort" ? "abort" : undefined);
+    console.log(`Contracts ${entry} strict declarations ${files.length} ${JSON.stringify(command)} ${JSON.stringify(files)}`);
+  }
 }
 
 await main(async () => {

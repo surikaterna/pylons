@@ -1,8 +1,9 @@
 import { createHash } from "node:crypto";
 import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { installedGraph, javascriptClosure, validateDeclarationFiles } from "./closure.js";
+import { installedGraph, javascriptClosure, validateDeclarationFiles, validateHelperClosure } from "./closure.js";
 import { coreLocalRuntimeConsumer, coreLocalTypeConsumer, corePackedRuntimeConsumer, corePlanWorker, coreTypeConsumer } from "./core-consumer-fixture.js";
+import { hostRuntime, hostTypes } from "./host-consumer-fixture.js";
 import { verifyPackages } from "./inventory.js";
 import { capture, validateTarContents } from "./pack-check.js";
 import { FoundationError } from "./policy.js";
@@ -25,8 +26,10 @@ function includesLocalDebug(files: readonly string[]): boolean {
   return files.some((path) => /\/@pylons\/core\/dist\/local-(debug|plan)\./.test(path));
 }
 
-async function declarations(root: string, cwd: string, local: boolean): Promise<void> {
-  await writeFile(join(cwd, "consumer.ts"), local ? coreLocalTypeConsumer : coreTypeConsumer);
+const types = { index: coreTypeConsumer, "local-debug": coreLocalTypeConsumer, host: hostTypes };
+
+async function declarations(root: string, cwd: string, entry: keyof typeof types): Promise<void> {
+  await writeFile(join(cwd, "consumer.ts"), types[entry]);
   await writeFile(
     join(cwd, "tsconfig.json"),
     JSON.stringify({
@@ -46,9 +49,9 @@ async function declarations(root: string, cwd: string, local: boolean): Promise<
   const compiler = [process.execPath, join(root, "node_modules/typescript/bin/tsc"), "--project", "tsconfig.json", "--listFiles"];
   for (const command of [compiler, [...compiler, "--module", "ESNext", "--moduleResolution", "Bundler"]]) {
     const files = capture(command, cwd).trim().split("\n");
-    validateDeclarationFiles(files, "core");
-    if (includesLocalDebug(files) !== local) throw new FoundationError("Unexpected local debug declaration closure");
-    console.log(`Core strict declarations (local debug ${local}) ${files.length} ${JSON.stringify(command)} ${JSON.stringify(files)}`);
+    validateDeclarationFiles(files, "core", entry === "host" ? "host" : undefined);
+    if (includesLocalDebug(files) !== (entry === "local-debug")) throw new FoundationError("Unexpected local debug declaration closure");
+    console.log(`Core ${entry} strict declarations ${files.length} ${JSON.stringify(command)} ${JSON.stringify(files)}`);
   }
 }
 
@@ -80,15 +83,21 @@ async function consumer(root: string, temp: string): Promise<void> {
   await writeFile(join(cwd, "worker.mjs"), corePlanWorker);
   await writeFile(join(cwd, "consumer.mjs"), corePackedRuntimeConsumer);
   console.log(capture([process.execPath, "consumer.mjs"], cwd));
-  await declarations(root, cwd, false);
-  const graph = await javascriptClosure(join(cwd, "node_modules/@pylons/core/dist/index.js"), cwd, "core");
-  if (includesLocalDebug(graph)) throw new FoundationError("Ordinary Core JS must not select local debug modules");
-  console.log(`Core selected JavaScript ${graph.length} ${JSON.stringify(graph)}`);
   await writeFile(join(cwd, "local.mjs"), coreLocalRuntimeConsumer);
   console.log(capture([process.execPath, "local.mjs"], cwd));
-  await declarations(root, cwd, true);
-  const localGraph = await javascriptClosure(join(cwd, "node_modules/@pylons/core/dist/local-debug.js"), cwd, "core");
-  console.log(`Core local debug JavaScript ${localGraph.length} ${JSON.stringify(localGraph)}`);
+  await writeFile(join(cwd, "host.mjs"), hostRuntime);
+  console.log(capture([process.execPath, "host.mjs"], cwd));
+  const entries: (keyof typeof types)[] = ["index", "local-debug", "host"];
+  for (const entry of entries) {
+    await declarations(root, cwd, entry);
+    const graph = await javascriptClosure(join(cwd, `node_modules/@pylons/core/dist/${entry}.js`), cwd, "core");
+    validateHelperClosure(graph, entry === "host" ? "host" : undefined);
+    if (includesLocalDebug(graph) !== (entry === "local-debug")) throw new FoundationError("Unexpected local debug JS closure");
+    console.log(`Core ${entry} JavaScript ${graph.length} ${JSON.stringify(graph)}`);
+  }
+  if (process.env.PYLONS_MEASURE_HOST === "1") {
+    console.log(capture([process.execPath, join(root, "scripts/measure-host-consumer-fixture.ts"), contracts, core], cwd));
+  }
 }
 
 await main(async () => {

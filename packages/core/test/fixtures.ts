@@ -149,6 +149,11 @@ export interface Hooks {
 }
 
 export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<RuntimeOptions> = {}) {
+  const { options, ...fixture } = runtimeFixture(initial, hooks, overrides);
+  return { ...fixture, runtime: createRuntime(options) };
+}
+
+export function runtimeFixture(initial = plan(), hooks: Hooks = {}, overrides: Partial<RuntimeOptions> = {}) {
   const clock = new TestClock();
   const state = { loads: 0, activations: 0, cleanups: 0, calls: 0 };
   const events: LifecycleEvent[] = [];
@@ -156,7 +161,7 @@ export function harness(initial = plan(), hooks: Hooks = {}, overrides: Partial<
   const factory = fixtureFactory(initial, hooks, state);
   const options = fixtureOptions(initial, hooks, state, factory, clock, events, diagnostics);
   return {
-    runtime: createRuntime({ ...options, ...overrides }),
+    options: { ...options, ...overrides },
     clock,
     events,
     diagnostics,

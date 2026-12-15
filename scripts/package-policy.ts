@@ -14,7 +14,10 @@ export const contractsManifest = {
   repository: repository("contracts"),
   sideEffects: false,
   files: ["dist", "README.md", "LICENSE"],
-  exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } },
+  exports: {
+    ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+    "./abort": { types: "./dist/abort.d.ts", import: "./dist/abort.js" },
+  },
 };
 
 export const coreManifest = {
@@ -28,6 +31,7 @@ export const coreManifest = {
   files: ["dist", "README.md", "LICENSE"],
   exports: {
     ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+    "./host": { types: "./dist/host.d.ts", import: "./dist/host.js" },
     "./local-debug": { types: "./dist/local-debug.d.ts", import: "./dist/local-debug.js" },
   },
   dependencies: { "@pylons/contracts": candidateVersion },

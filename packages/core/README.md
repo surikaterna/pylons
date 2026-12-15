@@ -4,6 +4,46 @@ Neutral lifecycle coordinator originally implemented under armada-0wq76.4.
 Release candidate **0.1.0-rc.1**: ESM and strict ES2022 declarations; no CJS promise.
 The only runtime package dependency is `@pylons/contracts` pinned to **0.1.0-rc.1**.
 
+## Host methods (unreleased relative to published RC1)
+
+Use matching candidate builds, not the npm RC1 pair. Import `invokeHostMethod`,
+`createHostRuntime` and `createClock` from `@pylons/core/host`, not the root.
+For a single `method(): Promise<void>`, `await invokeHostMethod(options)`
+returns `{ result, cleanup }` after disposal. Success carries `null`. Inspect
+both outcomes: `cleanup-failed` or `cleanup-timeout` is separate from the
+method result. See `examples/host-capability/gallery.ts` in the source tree.
+
+For repeated JSON calls, use `createHostRuntime` with the same options but
+replace `method` with a Contracts `provider`. The first ready `invoke(input)`
+prepares an empty plan shared by later calls. Only that host capability is
+available; there is no plugin loading or public `apply`. The provider receives
+linked cancellation, unlike the zero-argument method. End the scope with
+`await runtime.dispose()` in `finally` and inspect its result. Lifetime
+cancellation also starts disposal; repeated disposal shares the same promise.
+Revocation and shutdown start without waiting for each other.
+
+Supply a capability, host, verified `authorizationId`, live synchronous
+`authorized` and `isReady` checks, and a host-owned `lifetime` (for example
+`fromAbortSignal` from `@pylons/contracts/abort`). An ID is not a grant.
+Abort on grant loss or replacement, even if access may return. Recheck before
+publishing synchronously after an await. Loss of readiness can yield
+`unavailable`; a successful call is not permanent permission to publish.
+
+`createClock(globalThis)` adapts `performance.now`, `setTimeout` and
+`clearTimeout`. Use whole milliseconds **1..2147483647** for `invocationMs`
+(provider boundary) and `cleanupMs` (waiting for both fences). Timers need
+a responsive event loop; neither bounds the entire host lifetime. No retry,
+forced stop or rollback of side effects is provided.
+
+Only for `!result.success && result.error.code === "provider-failed"` read
+`result.error.reason`. A proven throw or rejection gives `exception`; a
+winning invocation timer gives `timeout`, even if a provider cancellation
+listener then aborts the lifetime. Don't infer a reason when absent (for
+example a provider returned the failure or timer registration failed).
+This detail is specific to the host helpers, not root `Runtime.invoke`.
+
+## Plan-based runtime
+
 `createRuntime(options)` takes `RuntimeOptions`: a verified `context`, `host`
 and `hostContractVersion`, a `loader`, artifact admission `policy`, `clock`,
 `observer`, `diagnostics`, `bounds`, `supportedContributionKinds`,

@@ -32,8 +32,10 @@ historical, not the qualification outcome for either RC.
 
 ## Host responsibilities
 
-Wrapping an existing async method? See the [host-only capability recipe](examples/host-capability/README.md)
-for a typed call with cancellation, readiness checks and teardown, without loading plugins.
+Wrapping an existing async method without plugins? Choose the
+[published RC1 title recipe](examples/host-capability/README.md#published-rc1-read-a-title)
+or the [unreleased one-shot gallery example](examples/host-capability/README.md#unreleased-refresh-a-gallery).
+The new `/host` and `/abort` imports require both local candidate packages.
 
 Tenancy is a demo application choice, not a Core requirement. Hosts bind routing
 and acquire, authorize and explicitly apply the exact immutable parsed plan to

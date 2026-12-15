@@ -6,7 +6,12 @@ function failure(code: InvocationFailure["code"]): Result<never, InvocationFailu
   return { success: false, error: { code } };
 }
 
+export interface InvocationTrace {
+  reason: "timeout" | "exception" | undefined;
+}
+
 export interface InvocationGuard {
+  readonly trace: InvocationTrace | undefined;
   readonly caller: Cancellation;
   readonly cancellations: readonly Cancellation[];
   readonly providerTimeout: number | undefined;
@@ -43,15 +48,20 @@ async function invoke(
   if (!admitted) return failure("unavailable");
   const { hostContext } = request;
   const context = Object.freeze(hostContext === undefined ? { cancellation } : { cancellation, hostContext });
+  // Registration and entry guards can fail inside the boundary without running provider code.
+  let providerWork = false;
   const result = await bounded(
     () => {
       // Scheduling and plugin method lookup can reenter before the actual call.
       const before = guard.check(cancellation, true);
       if (before) return Promise.resolve(failure(before));
       const provider = guard.provider;
+      providerWork = true;
       const method = provider?.invoke;
+      providerWork = false;
       const after = guard.check(cancellation, true);
       if (after || !method) return Promise.resolve(failure(after ?? "unavailable"));
+      providerWork = true;
       return Reflect.apply(method, provider, [input, context]);
     },
     clock,
@@ -61,9 +71,13 @@ async function invoke(
   );
   // Unsubscribing caller cancellation can also run host code.
   cancellation.dispose();
-  if (result.kind === "timeout") return failure("provider-failed");
+  if (result.kind === "timeout") {
+    if (guard.trace) guard.trace.reason = "timeout";
+    return failure("provider-failed");
+  }
   const invalid = guard.check(cancellation);
   if (invalid) return failure(invalid);
+  if (guard.trace && result.kind === "failed" && providerWork) guard.trace.reason = "exception";
   if (result.kind !== "value") return failure("provider-failed");
   return result.value;
 }

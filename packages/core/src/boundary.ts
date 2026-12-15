@@ -19,9 +19,14 @@ export function bounded<T>(
     let timer: Disposable | undefined;
     let subscription: Disposable | undefined;
     const cancel = () => finish({ kind: "cancelled" });
+    const timeout = () => {
+      // An inline timer can fire after cancellation but before its listener is installed.
+      if (!early && !subscription && cancellation?.cancelled) cancel();
+      else finish({ kind: "timeout" });
+    };
     try {
       if (cancellation?.cancelled) return resolve({ kind: "cancelled" });
-      if (duration !== undefined) timer = clock.schedule(duration, () => finish({ kind: "timeout" }));
+      if (duration !== undefined) timer = clock.schedule(duration, timeout);
       if (!early) subscription = cancellation?.onCancel(cancel);
       if (!early && cancellation?.cancelled) cancel();
     } catch {

@@ -26,7 +26,16 @@ function importsFrom(source: string): readonly string[] {
   return specifiers;
 }
 
-export function validateDeclarationFiles(files: readonly string[], profile: PackageProfile = "contracts"): void {
+export function validateHelperClosure(files: readonly string[], selected?: "host" | "abort"): void {
+  const host = files.some((path) => /\/@pylons\/core\/dist\/host\./.test(path));
+  const internal = files.some((path) => /\/@pylons\/core\/dist\/host-/.test(path));
+  const abort = files.some((path) => /\/@pylons\/contracts\/dist\/abort\./.test(path));
+  if (host !== (selected === "host") || (internal && !host) || abort !== (selected === "abort"))
+    throw new FoundationError(`Unexpected helper closure for ${selected ?? "ordinary"} consumer`);
+}
+
+export function validateDeclarationFiles(files: readonly string[], profile: PackageProfile = "contracts", selected?: "host" | "abort"): void {
+  validateHelperClosure(files, selected);
   if (!files.some((file) => /\/@pylons\/contracts\/dist\/index\.d\.ts$/.test(file)))
     throw new FoundationError("Missing selected contracts declaration closure");
   const forbidden = files.some((file) => /lib\.dom|\/@types\/|\/zod\/|ghost|weaver|react|federation|\/packages\/core\/|\/slf|\/debug\//i.test(file));
