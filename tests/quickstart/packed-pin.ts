@@ -1,5 +1,5 @@
 // Ordinary packed editor with server-issued catalog grants. See docs/size.md.
-export const editorSha256 = "f4df5a3d1cd3e8355db799bae42837471025d6028a61b8fc824af54f0e6ec722";
+export const editorSha256 = "73088e2bf92c0301090bdc1f5adea7ed955a02a584412bafb0e2f7c403a4fe4d";
 
 export const modes = ["without-dev", "with-dev-disabled"] as const;
 export const states = ["slug-initial", "title-staged", "slug-first-approved", "title-initial", "slug-staged", "title-first-approved"] as const;
