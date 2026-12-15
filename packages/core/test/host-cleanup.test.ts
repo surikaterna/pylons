@@ -27,7 +27,7 @@ test.each(["throw", "reject", "failure"])("both fences run synchronously and joi
   };
   const cleanup = hostCleanup(runtime, clock, 10, () => calls.push("detach"));
   const pending = cleanup.dispose();
-  expect(calls).toEqual(["revoke", "shutdown", "detach"]);
+  expect(calls).toEqual(["detach", "revoke", "shutdown"]);
   expect(cleanup.dispose()).toBe(pending);
   await flush();
   expect(clock.pending).toBe(1);
@@ -35,6 +35,27 @@ test.each(["throw", "reject", "failure"])("both fences run synchronously and joi
   expect(await pending).toStrictEqual(failed);
   expect(clock.pending).toBe(0);
   expect(cleanup.dispose()).toBe(pending);
+});
+
+test("throwing detach cannot strand the shared join or skip either fence", async () => {
+  const calls: string[] = [];
+  const clock = new TestClock();
+  const fence = async (name: string) => {
+    calls.push(name);
+    return success;
+  };
+  const runtime = { revoke: () => fence("revoke"), shutdown: () => fence("shutdown") };
+  let nested: Promise<unknown> | undefined;
+  const cleanup = hostCleanup(runtime, clock, 10, () => {
+    nested = cleanup.dispose();
+    calls.push("detach");
+    throw new Error("private");
+  });
+  const pending = cleanup.dispose();
+  expect(nested).toBe(pending);
+  expect(calls).toEqual(["detach", "revoke", "shutdown"]);
+  expect(await pending).toStrictEqual(success);
+  expect(clock.pending).toBe(0);
 });
 
 test("one deadline bounds both fences, even with late rejections", async () => {

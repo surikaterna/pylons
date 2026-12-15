@@ -1,5 +1,6 @@
 import type { Clock, Result } from "@pylons/contracts";
 import { bounded } from "./boundary.js";
+import { disposeSafely } from "./cancellation.js";
 import type { Runtime } from "./types.js";
 
 type Cleanup = Promise<Result<undefined, { readonly code: "cleanup-failed" | "cleanup-timeout" }>>;
@@ -35,8 +36,9 @@ export function hostCleanup(runtime: Pick<Runtime, "revoke" | "shutdown">, clock
     pending = new Promise((resolve) => {
       finish = resolve;
     });
+    // Publish the join before cancellation, and cancel before the scheduler can reenter.
+    disposeSafely({ dispose: detach });
     void close(runtime, clock, delay).then(finish);
-    detach();
     return pending;
   }
   return { dispose, closed: () => pending !== undefined };

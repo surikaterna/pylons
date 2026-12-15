@@ -126,6 +126,18 @@ function facade(
   return Object.freeze({ invoke, dispose });
 }
 
+function invocationClock(clock: Clock, cancellation: Cancellation): Clock {
+  return {
+    now: () => clock.now(),
+    schedule(delay, callback) {
+      return clock.schedule(delay, () => {
+        // A provider cancellation listener can fire a sibling timer before fan-out reaches it.
+        if (!cancellation.cancelled) callback();
+      });
+    },
+  };
+}
+
 export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
   const { authorizationId, host, provider, lifetime, invocationMs, cleanupMs, clock } = options;
   if (!validTimerDelay(invocationMs) || !validTimerDelay(cleanupMs)) throw new RuntimeConfigurationError();
@@ -149,7 +161,7 @@ export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
     securityStartupCapabilities: [],
     diagnostics: { write: () => {} },
     observer: { observe: () => {} },
-    clock,
+    clock: invocationClock(clock, cancellation),
     bounds: { policy: 250, load: 250, activation: 250, invocation: invocationMs, replacement: 250, cleanup: 250 },
     hostCapabilities: [{ capability, provider, isReady }],
   });
