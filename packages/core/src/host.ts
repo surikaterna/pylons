@@ -12,6 +12,7 @@ import {
 } from "@pylons/contracts";
 import { CancellationSource, disposeSafely } from "./cancellation.js";
 import { hostCleanup } from "./host-cleanup.js";
+import { validTimerDelay } from "./host-clock.js";
 import { createDiagnosticRuntime, RuntimeConfigurationError } from "./runtime.js";
 import { createVersionOwnership } from "./versionownership.js";
 
@@ -114,8 +115,10 @@ function facade(
       if (!isReady()) return unavailable;
       preparation ??= core.runtime.apply(plan);
       if (!(await preparation).success || !isReady()) return unavailable;
-      const result = outcome(await core.invoke(capability, input, { cancellation }));
-      return isReady() ? result : unavailable;
+      const diagnostic = await core.invoke(capability, input, { cancellation });
+      const result = outcome(diagnostic);
+      // The timer wins before notifying cancellation listeners that may close the host.
+      return isReady() || diagnostic.reason === "timeout" ? result : unavailable;
     } catch {
       return unavailable;
     }
@@ -125,7 +128,7 @@ function facade(
 
 export function createHostRuntime(options: HostRuntimeOptions): HostRuntime {
   const { authorizationId, host, provider, lifetime, invocationMs, cleanupMs, clock } = options;
-  if (![invocationMs, cleanupMs].every((ms) => Number.isFinite(ms) && ms > 0)) throw new RuntimeConfigurationError();
+  if (!validTimerDelay(invocationMs) || !validTimerDelay(cleanupMs)) throw new RuntimeConfigurationError();
   const plan = emptyPlan(authorizationId);
   const { capabilityId, contractVersion } = options.capability;
   const capability = { capabilityId, contractVersion };

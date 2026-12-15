@@ -57,11 +57,44 @@ test("one captured registration and shared preparation serve concurrent inputs w
 
 test("invalid bounds and unchecked provenance never register", () => {
   const { options, lifetime } = fixture();
-  for (const ms of [0, -1, Number.NaN, Number.POSITIVE_INFINITY]) {
+  for (const ms of [0, -1, 0.5, 1.5, 2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY]) {
     expect(() => createHostRuntime({ ...options, invocationMs: ms })).toThrow(RuntimeConfigurationError);
     expect(() => createHostRuntime({ ...options, cleanupMs: ms })).toThrow(RuntimeConfigurationError);
   }
   expect(() => createHostRuntime({ ...options, authorizationId: "" })).toThrow(RuntimeConfigurationError);
+  expect(lifetime.subscriptions).toBe(0);
+});
+
+test.each([1, 2_147_483_647])("host accepts both timer bounds at %i ms", async (ms) => {
+  const { options, clock } = fixture();
+  const host = createHostRuntime({ ...options, invocationMs: ms, cleanupMs: ms });
+  expect(await host.invoke(null)).toStrictEqual({ success: true, data: null });
+  expect(await host.dispose()).toStrictEqual(clean);
+  expect(clock.pending).toBe(0);
+});
+
+test.each(["abort", "dispose"])("winning timeout survives reentrant %s from provider cancellation", async (action) => {
+  const { options, lifetime, clock } = fixture();
+  const entered = deferred<void>();
+  let cancellations = 0;
+  options.provider.invoke = (_, context) => {
+    context.cancellation.onCancel(() => {
+      cancellations++;
+      if (action === "abort") lifetime.cancel();
+      else void host.dispose();
+    });
+    entered.resolve();
+    return new Promise<never>(() => {});
+  };
+  const host = createHostRuntime(options);
+  const pending = host.invoke(null);
+  await entered.promise;
+  clock.advance(options.invocationMs);
+  expect(await pending).toStrictEqual({ success: false, error: { code: "provider-failed", reason: "timeout" } });
+  expect(cancellations).toBe(1);
+  expect(await host.invoke(null)).toEqual(unavailable);
+  expect(await host.dispose()).toStrictEqual(clean);
+  expect(clock.pending).toBe(0);
   expect(lifetime.subscriptions).toBe(0);
 });
 

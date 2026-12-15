@@ -72,7 +72,21 @@ test("clock preserves both receivers and clears an opaque handle only once", () 
   expect(source.clears).toBe(1);
 });
 
-test.each(["abort", "timeout"])("pending method settles on %s without retry", async (mode) => {
+test("clock hands only supported whole milliseconds to the native scheduler", () => {
+  const delays: number[] = [];
+  const clock = createClock({
+    performance: { now: () => 0 },
+    setTimeout: (_, delay) => delays.push(delay),
+    clearTimeout() {},
+  });
+  for (const delay of [-1, 0, 0.5, 1.5, 2_147_483_648, Number.NaN, Number.POSITIVE_INFINITY]) {
+    expect(() => clock.schedule(delay, () => {})).toThrow(RangeError);
+  }
+  for (const delay of [1, 2_147_483_647]) clock.schedule(delay, () => {}).dispose();
+  expect(delays).toEqual([1, 2_147_483_647]);
+});
+
+test.each(["abort", "timeout", "timeout then abort"])("pending method settles on %s without retry", async (mode) => {
   const options = fixture();
   const entered = deferred<void>();
   const late = deferred<void>();
@@ -86,6 +100,7 @@ test.each(["abort", "timeout"])("pending method settles on %s without retry", as
   await entered.promise;
   if (mode === "abort") options.lifetime.cancel();
   else options.clock.advance(options.invocationMs);
+  if (mode === "timeout then abort") options.lifetime.cancel();
   const timeout: Outcome["result"] = { success: false, error: { code: "provider-failed", reason: "timeout" } };
   expect(await pending).toStrictEqual({ result: mode === "abort" ? unavailable : timeout, cleanup: clean });
   late.resolve();
