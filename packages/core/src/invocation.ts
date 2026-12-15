@@ -48,7 +48,7 @@ async function invoke(
   if (!admitted) return failure("unavailable");
   const { hostContext } = request;
   const context = Object.freeze(hostContext === undefined ? { cancellation } : { cancellation, hostContext });
-  // Entry guards also run inside the boundary, but their host callbacks are not provider code.
+  // Registration and entry guards can fail inside the boundary without running provider code.
   let providerWork = false;
   const result = await bounded(
     () => {
@@ -77,7 +77,7 @@ async function invoke(
   }
   const invalid = guard.check(cancellation);
   if (invalid) return failure(invalid);
-  if (guard.trace && result.kind === "failed" && result.source === "work" && providerWork) guard.trace.reason = "exception";
+  if (guard.trace && result.kind === "failed" && providerWork) guard.trace.reason = "exception";
   if (result.kind !== "value") return failure("provider-failed");
   return result.value;
 }
