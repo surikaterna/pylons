@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Cancellation, Provider } from "@pylons/contracts";
-import { createHostRuntime, type HostRuntime, type HostRuntimeOptions } from "../src/host.js";
+import { createHostRuntime, type HostRuntime, type HostRuntimeOptions, invokeHostMethod } from "../src/host.js";
 import { RuntimeConfigurationError } from "../src/runtime.js";
 import { capability, deferred, flush, TestClock } from "./fixtures.js";
 import { TrackedSignal } from "./invocation-cancellation-fixtures.js";
@@ -72,6 +72,43 @@ test.each([1, 2_147_483_647])("host accepts both timer bounds at %i ms", async (
   expect(await host.dispose()).toStrictEqual(clean);
   expect(clock.pending).toBe(0);
 });
+
+for (const first of ["close", "timer"]) {
+  test.each(["abort", "dispose", "one-shot"])(`inline scheduling: ${first} wins for %s`, async (mode) => {
+    const { options, lifetime, calls, clock } = fixture();
+    const settings = { ...options, cleanupMs: 500 };
+    const host = mode === "one-shot" ? undefined : createHostRuntime(settings);
+    const schedule = clock.schedule.bind(clock);
+    let releases = 0;
+    clock.schedule = (ms, callback) => {
+      if (ms !== options.invocationMs) return schedule(ms, callback);
+      if (first === "timer") callback();
+      if (mode === "dispose") void host?.dispose();
+      else lifetime.cancel();
+      if (first === "close") callback();
+      return {
+        dispose() {
+          releases++;
+          callback();
+        },
+      };
+    };
+    const { result, cleanup } = host
+      ? { result: await host.invoke(null), cleanup: await host.dispose() }
+      : await invokeHostMethod({
+          ...settings,
+          async method() {
+            calls.push(null);
+          },
+        });
+    expect(result).toStrictEqual(first === "close" ? unavailable : { success: false, error: { code: "provider-failed", reason: "timeout" } });
+    expect(cleanup).toStrictEqual(clean);
+    expect(calls).toEqual([]);
+    expect(releases).toBe(1);
+    expect(clock.pending).toBe(0);
+    expect(lifetime.subscriptions).toBe(0);
+  });
+}
 
 test.each(["abort", "dispose"])("winning timeout survives reentrant %s from provider cancellation", async (action) => {
   const { options, lifetime, clock } = fixture();
