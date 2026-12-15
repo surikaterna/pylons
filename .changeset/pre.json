@@ -1,0 +1,11 @@
+{
+  "mode": "pre",
+  "tag": "rc",
+  "initialVersions": {
+    "@pylons/contracts": "0.1.0-rc.1",
+    "@pylons/core": "0.1.0-rc.1",
+    "@pylons/loader-mf": "0.1.0-rc.1",
+    "@pylons/source-http": "0.1.0-rc.1"
+  },
+  "changesets": []
+}
