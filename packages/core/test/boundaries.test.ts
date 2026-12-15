@@ -58,7 +58,7 @@ test("asynchronous work keeps its value or failure when the timer release throws
   const result = () => Promise.resolve({ success: false, error: "provider-error" });
   const failure = () => Promise.reject(new Error("provider-rejected"));
   expect(await bounded(result, clock, 1, cancellation)).toEqual({ kind: "value", value: await result() });
-  expect(await bounded(failure, clock, 1, cancellation)).toEqual({ kind: "failed" });
+  expect(await bounded(failure, clock, 1, cancellation)).toEqual({ kind: "failed", source: "work" });
   expect(steps).toEqual(["timer", "subscription", "timer", "subscription"]);
 });
 
@@ -104,7 +104,7 @@ test.each(registrationFaults)("$stage registration throw (inline callback: $inli
     () => steps.push("timeout"),
   );
   lateTimer?.();
-  expect(result).toEqual({ kind: fault.outcome });
+  expect(result).toEqual(fault.outcome === "failed" ? { kind: "failed", source: "registration" } : { kind: fault.outcome });
   expect(steps).toEqual(fault.stage === "subscription" ? ["subscribed", ...fault.steps] : fault.steps);
 });
 

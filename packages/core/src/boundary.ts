@@ -1,7 +1,10 @@
 import type { Cancellation, Clock, Disposable } from "@pylons/contracts";
 import { disposeSafely } from "./cancellation.js";
 
-export type Boundary<T> = { readonly kind: "value"; readonly value: T } | { readonly kind: "cancelled" | "timeout" | "failed" };
+export type Boundary<T> =
+  | { readonly kind: "value"; readonly value: T }
+  | { readonly kind: "cancelled" | "timeout" }
+  | { readonly kind: "failed"; readonly source?: "registration" | "work" };
 
 export function bounded<T>(
   work: () => Promise<T>,
@@ -25,7 +28,7 @@ export function bounded<T>(
       if (!early) subscription = cancellation?.onCancel(cancel);
       if (!early && cancellation?.cancelled) cancel();
     } catch {
-      finish({ kind: "failed" });
+      finish({ kind: "failed", source: "registration" });
     }
     finish = (result) => {
       finish = () => {};
@@ -38,10 +41,10 @@ export function bounded<T>(
     try {
       work().then(
         (value) => finish({ kind: "value", value }),
-        () => finish({ kind: "failed" }),
+        () => finish({ kind: "failed", source: "work" }),
       );
     } catch {
-      finish({ kind: "failed" });
+      finish({ kind: "failed", source: "work" });
     }
   });
 }

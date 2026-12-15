@@ -2,7 +2,7 @@ import type { Cancellation, Capability, InvocationContext, JsonValue } from "@py
 import { ApplyController } from "./apply.js";
 import { Coordinator, type Fence } from "./coordinator.js";
 import { Generation } from "./generation.js";
-import { guardedInvoke } from "./invocation.js";
+import { guardedInvoke, type InvocationTrace } from "./invocation.js";
 import { createObservation } from "./observation.js";
 import type { HostCapability, Runtime, RuntimeLifecycle, RuntimeOptions, RuntimeServices } from "./types.js";
 
@@ -29,11 +29,29 @@ export function validateServices(options: RuntimeServices): void {
 }
 
 export function createRuntime(input: RuntimeOptions): Runtime {
+  return prepareRuntime(input).runtime;
+}
+
+export function createDiagnosticRuntime(input: RuntimeOptions) {
+  const { runtime, coordinator, providerTimeout } = prepareRuntime(input);
+  return {
+    runtime,
+    async invoke(capability: Capability, value: JsonValue, context: InvocationContext) {
+      const trace: InvocationTrace = { reason: undefined };
+      const result = await invoke(coordinator, capability, value, context, providerTimeout, trace);
+      return { result, reason: trace.reason };
+    },
+  };
+}
+
+function prepareRuntime(input: RuntimeOptions) {
   validateServices(input);
   if (!input.policy || !Number.isFinite(input.bounds.invocation) || input.bounds.invocation <= 0) throw new RuntimeConfigurationError();
-  const { lifecycle, options, coordinator, observation } = assembleRuntime(input, () => controller.fence(), input.bounds.invocation);
+  const providerTimeout = input.bounds.invocation;
+  const { lifecycle, options, coordinator, observation } = assembleRuntime(input, () => controller.fence(), providerTimeout);
   const controller: ApplyController = new ApplyController(options, coordinator, observation);
-  return { ...lifecycle, apply: (plan) => controller.apply(plan) };
+  const runtime: Runtime = { ...lifecycle, apply: (plan) => controller.apply(plan) };
+  return { runtime, coordinator, providerTimeout };
 }
 
 export function assembleRuntime<T extends RuntimeServices>(input: T, fence: Fence, providerTimeout?: number, deferCleanup = false) {
@@ -46,7 +64,7 @@ export function assembleRuntime<T extends RuntimeServices>(input: T, fence: Fenc
     metadata: () => metadata(coordinator, options),
     startup: () => coordinator.startup(),
     demand: (capability, cancellation) => demand(coordinator, capability, cancellation),
-    invoke: (capability, input, context) => invoke(coordinator, options, capability, input, context, providerTimeout),
+    invoke: (capability, input, context) => invoke(coordinator, capability, input, context, providerTimeout),
     snapshots: () => coordinator.snapshots(),
     shutdown: ownShutdown(coordinator, fence, observation, deferCleanup),
   };
@@ -143,11 +161,11 @@ function dispatchTarget(coordinator: Coordinator, admission: Cancellation, capab
 
 async function invoke(
   coordinator: Coordinator,
-  options: RuntimeServices,
   { capabilityId, contractVersion }: Capability,
   input: JsonValue,
   context: InvocationContext,
   providerTimeout: number | undefined,
+  trace?: InvocationTrace,
 ): ReturnType<RuntimeLifecycle["invoke"]> {
   const capability: Capability = { capabilityId, contractVersion };
   const admission = coordinator.admission;
@@ -155,7 +173,8 @@ async function invoke(
   const target = caller.cancelled ? undefined : dispatchTarget(coordinator, admission, capability);
   const generation = target?.owner instanceof Generation ? target.owner : undefined;
   const current = () => coordinator.admissionCurrent(admission);
-  const result = await guardedInvoke(options.clock, input, context, {
+  const result = await guardedInvoke(coordinator.options.clock, input, context, {
+    trace,
     caller,
     cancellations: generation ? [coordinator.lifetime, admission, generation.lifetime] : [coordinator.lifetime, admission],
     check(cancellation, entering) {
