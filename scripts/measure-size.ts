@@ -73,7 +73,13 @@ async function build(revision: string, side: "before" | "after", attempt: number
 
 async function copyMeasurementTools(consumer: string) {
   for (const directory of ["scripts", "tests/quickstart"]) await mkdir(join(consumer, directory), { recursive: true });
-  for (const file of ["scripts/size-consumer.ts", "scripts/size-budget.ts", "scripts/size-profile.ts", "tests/quickstart/bundle-inputs.ts"]) {
+  for (const file of [
+    "scripts/size-consumer.ts",
+    "scripts/size-budget.ts",
+    "scripts/size-profile.ts",
+    "scripts/candidate-version.ts",
+    "tests/quickstart/bundle-inputs.ts",
+  ]) {
     await copyFile(join(import.meta.dir, "..", file), join(consumer, file));
   }
 }

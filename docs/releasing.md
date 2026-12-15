@@ -29,7 +29,8 @@ or automatic merge step.
 Review the fixed group together: four manifests and changelogs, three exact
 Contracts edges, `bun.lock`, `scripts/candidate-version.ts` and the consumed
 IDs in `pre.json`. Keep the consumed Markdown files while in pre mode.
-Check the four **packaged** READMEs for current version and dependency claims;
+The same transaction updates the four package README release claims and
+three Contracts pins. Check those claims in the **packed** READMEs;
 block merge on stale claims. Historical onboarding pins are separate.
 If `GITHUB_TOKEN` suppresses PR CI, a maintainer must review the head and
 manually re-trigger PR checks (for example, close and reopen the PR as a

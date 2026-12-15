@@ -9,7 +9,8 @@ import { run } from "./process.js";
 
 const group = ["contracts", "core", "loader-mf", "source-http"];
 const names = group.map((name) => `@pylons/${name}`);
-const initialVersions = Object.fromEntries(names.map((name) => [name, "0.1.0-rc.1"]));
+const initialVersion: string = "0.1.0-rc.1";
+const initialVersions = Object.fromEntries(names.map((name) => [name, initialVersion]));
 const pre = ".changeset/pre.json";
 const candidate = "scripts/candidate-version.ts";
 const cli = resolve("node_modules/@changesets/cli");
@@ -79,6 +80,20 @@ export function checkedManifest(original: string, generated: string): string {
   return expected;
 }
 
+export function checkedReadme(name: string, original: string): string {
+  const claims = [name === "contracts" ? "Version " : "Release candidate "];
+  if (name === "core") claims.push("`@pylons/contracts` pinned to ");
+  if (name === "source-http") claims.push("`@pylons/contracts` ");
+  if (name === "loader-mf") claims.push("`@pylons/contracts` at\n");
+  let updated = original;
+  for (const prefix of claims) {
+    const claim = `${prefix}**${candidateVersion}**`;
+    ok(original.split(claim).length === 2, `Missing or ambiguous README claim: ${name}`);
+    updated = updated.replace(claim, `${prefix}**${next}**`);
+  }
+  return updated;
+}
+
 function outputs(dir: string, files: string[], ids: string[]): Map<string, string> {
   deepStrictEqual(consumed(JSON.parse(text(join(dir, pre))), ids), ids);
   const changes = new Map([[pre, text(join(dir, pre))]]);
@@ -90,6 +105,8 @@ function outputs(dir: string, files: string[], ids: string[]): Map<string, strin
     ok(changelog.startsWith(`# @pylons/${name}\n\n## ${next}\n`), `Missing candidate changelog: ${log}`);
     changes.set(manifest, expected);
     changes.set(log, changelog);
+    const readme = `packages/${name}/README.md`;
+    changes.set(readme, checkedReadme(name, text(readme)));
   }
   changes.set("bun.lock", lockfile(dir));
   for (const path of files) {
@@ -117,7 +134,7 @@ async function versionPackages(): Promise<void> {
     .map((file) => file.slice(0, -3))
     .sort();
   const applied = consumed(JSON.parse(text(pre)), ids);
-  ok((candidateVersion === "0.1.0-rc.1") === (applied.length === 0), "Prerelease history does not match candidate");
+  ok((candidateVersion === initialVersion) === (applied.length === 0), "Prerelease history does not match candidate");
   if (applied.length === ids.length) return;
 
   // Keep failed or out-of-policy CLI output out of the checkout.
