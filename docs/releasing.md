@@ -2,14 +2,45 @@
 
 **Packages** (`.github/workflows/release.yml`) defaults to qualification only.
 It does not configure npm trust, change versions, create releases or promote
-stable tags. The qualification target is **0.1.0-rc.1**; **RC0 is
-immutable and cannot use it**. A green check is not authorization to merge or
-publish. This guide is not evidence of a successful hosted publish.
+stable tags. RC0 and RC1 have already shipped and are immutable. A green
+check is not authorization to merge or publish.
+
+## Preparing the next version PR
+
+The RC1 metadata [Changeset](releases/0.1.0-rc.1/pylons-rc1-repository.md)
+is now archived, not pending. This supersedes the earlier archiving reminder
+in the RC1 notes. Never reapply it. For a new publishable change, include a
+uniquely named `.changeset/*.md` in the reviewed change PR, with a summary
+and the appropriate bump for the affected public package(s). Do not choose
+a version, edit generated pins by hand, or exit `rc` prerelease mode.
+
+On canonical `develop` pushes only, **Version packages** (`version.yml`)
+checks out full history and installs with verified Bun 1.4.2 and a frozen
+lock without install scripts. Only its version job has contents and PR write
+access. Keep GitHub Actions PR creation enabled. The pinned Changesets action
+ignores entries already listed in `.changeset/pre.json`; with no new release
+entries it does not open a PR. Otherwise it runs `bun run version:packages`
+and creates or refreshes `changeset-release/develop` against `develop`.
+That branch can be force-updated; review the final diff and SHA again after
+each refresh. Never follow generic bot suggestions to exit pre mode or
+publish directly. This job has no OIDC, publication, tagging, GitHub release
+or automatic merge step.
+
+Review the fixed group together: four manifests and changelogs, three exact
+Contracts edges, `bun.lock`, `scripts/candidate-version.ts` and the consumed
+IDs in `pre.json`. Keep the consumed Markdown files while in pre mode.
+Check the four **packaged** READMEs for current version and dependency claims;
+block merge on stale claims. Historical onboarding pins are separate.
+If `GITHUB_TOKEN` suppresses PR CI, a maintainer must review the head and
+manually re-trigger PR checks (for example, close and reopen the PR as a
+human). Confirm Packages and the host probe ran successfully on that exact
+head before human merge. Never bypass missing checks or substitute a publish
+dispatch. Merge alone does not publish.
 
 ## Rehearsal and approval
 
-- PRs into `develop` rehearse on the exact PR head with the fixed RC version
-  set below. They run the full qualification, including the exact retained
+- PRs into `develop` rehearse on the exact PR head with its checked-in
+  candidate pin. They run the full qualification, including the exact retained
   archives, but never upload them. Do not use a privileged PR trigger.
 - Only `workflow_dispatch` on canonical `surikaterna/pylons` `develop` can
   upload. Enter the four exact scoped `name@version` pairs from the reviewed
@@ -20,6 +51,8 @@ publish. This guide is not evidence of a successful hosted publish.
 - Qualification uses `contents: read` with checkout credentials disabled and
   no OIDC permission. Work is serialized per ref without cancelling an
   in-progress run.
+
+Historical RC1 input format only, **not** approval for a new dispatch:
 
 ```text
 @pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1 @pylons/source-http@0.1.0-rc.1 @pylons/loader-mf@0.1.0-rc.1
@@ -73,7 +106,8 @@ sh scripts/ci/rc-release.sh workflow_dispatch refs/heads/develop \
 ```
 
 This command performs no upload. For PR rehearsal use the PR head checkout,
-pass `pull_request develop`, and use the fixed rehearsal versions above.
+pass `pull_request develop` and an empty fourth argument (`""`). Only PR
+rehearsal derives the version set; dispatch requires independent approval.
 Record both strict-size repeat receipts and compare all four retained tarball
 hashes with the independently approved bytes. Matching package versions are
 not evidence of matching bytes.
@@ -105,14 +139,15 @@ gh api "repos/$repo/actions/artifacts/$id/zip" > "$work/artifact.zip"
 printf '%s  %s\n' "$zip_sha" "$work/artifact.zip" | sha256sum --check
 zipinfo -1 "$work/artifact.zip" > "$work/members"
 LC_ALL=C sort "$work/members" > "$work/members.sorted"
-diff -u - "$work/members.sorted" <<'MEMBERS'
+version=${REVIEWED_RC_VERSION:?set the independently reviewed exact RC version}
+diff -u - "$work/members.sorted" <<MEMBERS
 SHA256SUMS
 SHA512SUMS
 release-manifest.json
-tarballs/pylons-contracts-0.1.0-rc.1.tgz
-tarballs/pylons-core-0.1.0-rc.1.tgz
-tarballs/pylons-loader-mf-0.1.0-rc.1.tgz
-tarballs/pylons-source-http-0.1.0-rc.1.tgz
+tarballs/pylons-contracts-$version.tgz
+tarballs/pylons-core-$version.tgz
+tarballs/pylons-loader-mf-$version.tgz
+tarballs/pylons-source-http-$version.tgz
 MEMBERS
 unzip -q "$work/artifact.zip" -d "$work/release"
 bun scripts/ci/rc-release-artifacts.ts "$work/release" "$manifest_sha" \
@@ -127,7 +162,7 @@ source requires fresh review; never replace the approved bytes by repacking.
 
 Pylons uses `develop` and Bun rather than pnpm, and only publishes to `rc`,
 not Redemeine's `pre` or a stable channel. There is no tag selector or
-versioning job, and the publisher does not install workspace dependencies,
+versioning job in `release.yml`, and the publisher does not install workspace dependencies,
 build, run hooks or repack.
 
 ## Owner prerequisites for a future publication
@@ -135,15 +170,15 @@ build, run hooks or repack.
 **Do not configure npm trust or dispatch with `publish: true` for RC0.**
 `0.1.0-rc.0` is already published and its packed metadata lacks the required
 repository URL. Its version, bytes and tags are not to be repaired in place.
-The current approval policy accepts only RC1 across all four packages. Its
-manifests specify `git+https://github.com/surikaterna/pylons.git` with the
+Never republish RC1 either. Approval must match the reviewed candidate pin
+across all four packages. Manifests must specify `git+https://github.com/surikaterna/pylons.git` with the
 corresponding package directory and exact sibling edges. Qualify and
 independently audit the new tree and archives before requesting separate owner
 approval to publish. The [RC1 notes](releases/0.1.0-rc.1/README.md) explain
 why its metadata Changeset must not be used to bump versions again.
 
-Live `develop` is unprotected. Before enabling trust, the owner must protect
-it against unreviewed changes, including changes to this workflow and its
+Before relying on trust, the owner must protect `develop`
+against unreviewed changes, including changes to these workflows and their
 scripts. Verify those protections in GitHub; if they are unavailable, leave
 trust off.
 
