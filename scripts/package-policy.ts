@@ -14,7 +14,10 @@ export const contractsManifest = {
   repository: repository("contracts"),
   sideEffects: false,
   files: ["dist", "README.md", "LICENSE"],
-  exports: { ".": { types: "./dist/index.d.ts", import: "./dist/index.js" } },
+  exports: {
+    ".": { types: "./dist/index.d.ts", import: "./dist/index.js" },
+    "./abort": { types: "./dist/abort.d.ts", import: "./dist/abort.js" },
+  },
 };
 
 export const coreManifest = {

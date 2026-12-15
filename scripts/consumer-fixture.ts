@@ -62,6 +62,14 @@ console.log("Contracts ESM: six parsers and frozen snapshot passed; v3 plan/inve
 `;
 
 export const typeConsumer = `import {parseArtifactBinding, parsePluginDefinition, parseResolvedPlan, snapshotJson, type ArtifactBinding, type ConfigSideband, type Generation, type Installation, type InstallationInventory, type ResolvedPlan, type VerifiedContext, type Capability, type Cancellation, type Contribution, type DefinitionRef, type Dependency, type Extension, type JsonValue, type PluginDefinition, type PluginFactory} from "@pylons/contracts";
+import { fromAbortSignal } from "@pylons/contracts/abort";
+// @ts-expect-error the adapter is opt-in only
+import { fromAbortSignal as rootAdapter } from "@pylons/contracts";
+const adapted: Cancellation = fromAbortSignal({aborted:false, addEventListener(){}, removeEventListener(){}});
+// @ts-expect-error subscription disposal requires listener removal
+fromAbortSignal({aborted:false, addEventListener(){}});
+// @ts-expect-error callers receive only Cancellation
+adapted.abort();
 // @ts-expect-error routing scopes are no longer public
 import type { Scope } from "@pylons/contracts";
 // @ts-expect-error wire validity is no longer public
