@@ -9,6 +9,24 @@ Version **0.1.0-rc.1** is a release candidate; no registry availability
 is claimed. MIT, Copyright (c) Surikaterna. ESM and TypeScript declarations
 only; no CJS compatibility claim.
 
+## Abort adapter (unreleased relative to published RC1)
+
+`import { fromAbortSignal } from "@pylons/contracts/abort"` is an opt-in
+candidate export, not a root export or part of npm RC1. Use the matching
+Core and Contracts builds. `fromAbortSignal(controller.signal)` returns a
+`Cancellation`, not control of the signal. `cancelled` reads `aborted` live.
+`onCancel(listener)` notifies once, synchronously for an already aborted
+signal. Dispose the returned subscription to stop listening.
+
+With compatible native `AbortSignal.any`, a dependent signal isolates
+notification from `stopImmediatePropagation()` on the original. Otherwise,
+including for structural signals, supply a live `aborted` flag and working
+`addEventListener`/`removeEventListener` for `abort`. Every listener must
+receive the event: suppression can prevent prompt teardown even though
+`cancelled` reads true. The adapter does not stop work or propagate a reason.
+
+## Checked readers
+
 Named parsers accept `unknown` and return `Result<T, ParseFailure>`:
 `parsePluginPackage`, `parsePluginDefinition`, `parseArtifactBinding`, `parseInstallationInventory`,
 `parseConfigSideband`, `parseResolvedPlan`. Definition, inventory, private config
