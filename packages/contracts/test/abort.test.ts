@@ -16,13 +16,14 @@ test("native signals expose live state and notify late subscribers immediately",
   expect(states).toEqual([true, true]);
 });
 
-test("duplicate native subscriptions are independent and disposal is idempotent", () => {
+test("native suppression cannot block independent subscriptions across adapters", () => {
   const controller = new AbortController();
+  controller.signal.addEventListener("abort", (event) => event.stopImmediatePropagation());
   const { onCancel } = fromAbortSignal(controller.signal);
   let calls = 0;
   const listener = () => calls++;
   const first = onCancel(listener);
-  onCancel(listener);
+  fromAbortSignal(controller.signal).onCancel(listener);
   onCancel(listener);
   first.dispose();
   first.dispose();
@@ -48,6 +49,33 @@ function trackedSignal() {
     },
   };
 }
+
+test.each(["silent", "before", "after"])("abort during registration (%s) releases the installed listener before notification", (mode) => {
+  const signal = trackedSignal();
+  const install = signal.addEventListener;
+  signal.addEventListener = (type, listener) => {
+    signal.aborted = true;
+    if (mode === "before") listener();
+    install(type, listener);
+    if (mode === "after") listener();
+  };
+  const sizes: number[] = [];
+  const subscription = fromAbortSignal(signal).onCancel(() => sizes.push(signal.listeners.size));
+  signal.dispatch();
+  subscription.dispose();
+  expect(sizes).toEqual([0]);
+  expect(signal.listeners.size).toBe(0);
+});
+
+test("a throwing registration cannot retain a partially installed listener", () => {
+  const signal = trackedSignal();
+  signal.addEventListener = (_, listener) => {
+    signal.listeners.add(listener);
+    throw new Error("registration");
+  };
+  expect(() => fromAbortSignal(signal).onCancel(() => {})).toThrow("registration");
+  expect(signal.listeners.size).toBe(0);
+});
 
 test("cleanup precedes reentrant callbacks and disposed snapshot entries stay inert", () => {
   const signal = trackedSignal();
