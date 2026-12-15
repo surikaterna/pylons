@@ -7,5 +7,7 @@
     "@pylons/loader-mf": "0.1.0-rc.1",
     "@pylons/source-http": "0.1.0-rc.1"
   },
-  "changesets": []
+  "changesets": [
+    "opt-in-host-helpers"
+  ]
 }
