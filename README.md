@@ -2,8 +2,9 @@
 
 ## Try the npm release candidate
 
-Pylons **0.1.0-rc.0** is published on npm. This is a prerelease, not a stable
-release. Use the exact version rather than an unversioned install.
+Pylons **0.1.0-rc.1** is published on npm under the `rc` tag. This is a
+prerelease, not a stable release. At publication, `latest` still pointed to
+`0.1.0-rc.0`. Pin the exact version below rather than relying on either tag.
 
 Start with the [registry quickstart](examples/npm-consumer/README.md): install
 Contracts and Core into a fresh directory and run a small host that applies a
@@ -12,21 +13,22 @@ Federation factory loading are optional.
 
 | npm package | What it provides |
 | --- | --- |
-| [`@pylons/contracts`](https://www.npmjs.com/package/@pylons/contracts/v/0.1.0-rc.0) | Types and checked readers |
-| [`@pylons/core`](https://www.npmjs.com/package/@pylons/core/v/0.1.0-rc.0) | Lifecycle and guarded invocation |
-| [`@pylons/source-http`](https://www.npmjs.com/package/@pylons/source-http/v/0.1.0-rc.0) | HTTP plan and catalog reads |
-| [`@pylons/loader-mf`](https://www.npmjs.com/package/@pylons/loader-mf/v/0.1.0-rc.0) | Module Federation factory admission and loading |
+| [`@pylons/contracts`](https://www.npmjs.com/package/@pylons/contracts/v/0.1.0-rc.1) | Types and checked readers |
+| [`@pylons/core`](https://www.npmjs.com/package/@pylons/core/v/0.1.0-rc.1) | Lifecycle and guarded invocation |
+| [`@pylons/source-http`](https://www.npmjs.com/package/@pylons/source-http/v/0.1.0-rc.1) | HTTP plan and catalog reads |
+| [`@pylons/loader-mf`](https://www.npmjs.com/package/@pylons/loader-mf/v/0.1.0-rc.1) | Module Federation factory admission and loading |
 
-The [RC notes](docs/releases/0.1.0-rc.0/README.md) describe what shipped.
-Qualification and release archive checks passed for the exact published source
+The [RC1 notes](docs/releases/0.1.0-rc.1/README.md) describe what changed.
+[GitHub Actions run 49406102521](https://github.com/surikaterna/pylons/actions/runs/49406102521)
+published all four packages from `c30eb46` using npm trusted publishing (OIDC).
+
+For [RC0](docs/releases/0.1.0-rc.0/README.md), qualification and release
+archive checks passed for the exact published source
 revision `3ef9b7f806e965fabd072a38019d9ca6b611e78a`, recorded in
 [source PR #16](https://github.com/surikaterna/pylons/pull/16).
-That evidence does not establish a stable release, hosted CI results, or Ghost
+That RC0 evidence does not establish a stable release, hosted CI results, or Ghost
 adoption. The older checkpoint failures in the validation and handoff docs are
-historical, not the qualification outcome for this RC.
-
-Source now targets [0.1.0-rc.1](docs/releases/0.1.0-rc.1/README.md) for
-qualification only; the registry quickstart still uses the published RC0.
+historical, not the qualification outcome for either RC.
 
 ## Host responsibilities
 

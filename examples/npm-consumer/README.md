@@ -1,7 +1,9 @@
 # Run a Pylons host from npm
 
-This command-line sample uses the published **0.1.0-rc.0** prerelease of
-Contracts and Core. You need a POSIX shell, installed Bun **1.4.2**, and access
+This command-line sample pins Contracts and Core to **0.1.0-rc.1**, a
+[prerelease](../../docs/releases/0.1.0-rc.1/README.md), not a stable release.
+RC1 shipped under `rc` while `latest` still pointed to RC0.
+You need a POSIX shell, installed Bun **1.4.2**, and access
 to the public npm registry. Nothing else needs to be built or running.
 
 Save [`host.ts`](host.ts) in your current directory (or start in this example
@@ -17,7 +19,7 @@ directory in a source checkout). Then run:
   printf '%s\n' '{"private":true,"type":"module"}' > package.json
   bun add --exact --ignore-scripts --cache-dir ./registry-cache \
     --registry https://registry.npmjs.org \
-    @pylons/contracts@0.1.0-rc.0 @pylons/core@0.1.0-rc.0
+    @pylons/contracts@0.1.0-rc.1 @pylons/core@0.1.0-rc.1
   bun run ./host.ts
   printf 'Sample files and lockfile: %s\n' "$pilot"
 )
