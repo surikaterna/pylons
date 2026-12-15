@@ -1,19 +1,20 @@
-# Pylons 0.1.0-rc.1 preparation
+# Pylons 0.1.0-rc.1
 
-RC1 prepares the same four ESM packages as [RC0](../0.1.0-rc.0/README.md)
+[GitHub Actions run 49406102521](https://github.com/surikaterna/pylons/actions/runs/49406102521)
+published RC1 from `c30eb46cef9e5e2599e18ddb992007decc04ebf3` using npm
+trusted publishing (OIDC). All four packages shipped under `rc`; `latest`
+remained at `0.1.0-rc.0` at publication. Neither candidate is a stable release.
+The [registry quickstart](../../../examples/npm-consumer/README.md) pins RC1.
+
+RC1 ships the same four ESM packages as [RC0](../0.1.0-rc.0/README.md)
 with canonical repository metadata for npm provenance. Core, HTTP source and
 the MF loader depend on exactly `@pylons/contracts@0.1.0-rc.1`. No runtime or
-declaration changes are intended. RC0 remains the public install target; RC1
-preparation does not authorize or establish publication.
+declaration changes were intended.
 
-Qualify the exact candidate SHA using the [release launcher](../../releasing.md),
-then review the retained archives. Verify the actual packed manifests with
-the publisher's nonwriting checks and compare the emitted JavaScript and
-declarations with the audited RC0 archives. Do not repair or republish RC0.
+## Release bookkeeping
 
-The [patch Changeset](../../../.changeset/pylons-rc1-repository.md) records
-the publishable metadata delta. The version and sibling-edge updates are
-already applied explicitly in RC1. Do not run `changeset version` or create a
-version PR for this cutover. Before any future Changesets versioning, consume
-this entry as already applied (remove it from the pending inventory without
-applying a bump; these notes preserve the release record).
+The patch Changeset `pylons-rc1-repository` records the metadata change.
+RC1 already includes the explicit version and sibling dependency updates.
+Archiving this entry is pending separate automation work. Before future
+Changesets versioning, archive it without applying another bump. Do not run
+`changeset version` or create a version PR for this cutover.
