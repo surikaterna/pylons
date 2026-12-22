@@ -7,7 +7,7 @@ import { contract } from "./guards.ts";
 const context = { authorizationId: "customer-trial" };
 const revision = "local-1";
 const definition = { pluginId: "customers", definitionVersion: "0.1.0" };
-const versionOwnership = createVersionOwnership();
+export const versionOwnership = createVersionOwnership();
 
 function operatorPlan(plugin: PluginDefinition, artifacts: ReadonlyMap<string, LocalArtifact>) {
   const operatorBindings = plugin.extensions.map(({ id, artifactKey }) => {
