@@ -1,0 +1,3 @@
+:host { --pylons-action-surface: #006644; --pylons-action-text: white; }
+button { background-color: var(--pylons-action-surface); color: var(--pylons-action-text); }
+img { width: 24px; height: 24px; image-rendering: pixelated; }
