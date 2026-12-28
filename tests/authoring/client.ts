@@ -79,7 +79,7 @@ export async function exercise() {
 
 assert.match(process.cwd(), /^\/var\/tmp\/pylons-authoring\.\w+\/consumer$/);
 const compiler = "@pylons/authoring/compiler";
-const packed: typeof import("../../scripts/authoring/index.js") = await import(compiler);
+const packed: typeof import("../../packages/authoring/src/index.js") = await import(compiler);
 mkdirSync("author");
 const shade = `export async function shade({ value }: { value: number }): Promise<{ score: number; readonly detail: { count: number } }> {
   return { score: value * 2, detail: { count: value } };

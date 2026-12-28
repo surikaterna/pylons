@@ -3,14 +3,14 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { parseResolvedPlan, type ResolvedPlan } from "@pylons/contracts";
 import { fromAbortSignal } from "@pylons/contracts/abort";
-import type { generate } from "../../scripts/authoring/index.js";
+import type { generate } from "../../packages/authoring/src/index.js";
 import { buildBytes, fixture, materialize } from "./artifacts.js";
 import { approve, host, importFactory, ready } from "./runtime.js";
 
 assert.match(process.cwd(), /^\/var\/tmp\/pylons-authoring\.\w+\/(consumer|elsewhere\/unrelated\/repeat)$/);
 const mode = process.argv[2];
 const compiler = "@pylons/authoring/compiler";
-const packed: typeof import("../../scripts/authoring/index.js") = await import(compiler);
+const packed: typeof import("../../packages/authoring/src/index.js") = await import(compiler);
 type Generated = ReturnType<typeof generate>;
 const artifacts = new Map<string, Buffer>();
 const pins = new Map<string, string>();

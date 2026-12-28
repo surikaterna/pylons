@@ -9,7 +9,7 @@ import { discover, type Kind } from "./vocabulary-host.js";
 
 assert.match(process.cwd(), /^\/var\/tmp\/pylons-authoring\.\w+\/consumer$/);
 const compiler = "@pylons/authoring/compiler";
-const packed: typeof import("../../scripts/authoring/index.js") = await import(compiler);
+const packed: typeof import("../../packages/authoring/src/index.js") = await import(compiler);
 const contributions = `[
   { id: "details", kind: "ghost:view", required: false, requires: ["dark"], metadata: { title: "Details" } },
   { id: "ranking", kind: "redemeine:projection", required: false, requires: ["dark"], metadata: { field: "score" } }

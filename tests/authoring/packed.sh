@@ -1,12 +1,17 @@
 #!/bin/sh
-# Run from the checkout root. Nothing in this rehearsal is installed or linked.
+# Run from the checkout root. Only --install performs a disposable install.
 set -eu
 umask 077
 test "$(bun --version)" = 1.4.2
 mirror=
 if [ "$#" -gt 0 ]; then
   test "$#" -eq 1 || exit 2
-  case "$1" in --production|--debug|--replace|--client|--vocabularies) ;; *) exit 2 ;; esac
+  case "$1" in
+    --install) test -d "${PYLONS_AUTHORING_DEPS:?set absolute archive directory}"
+      case "$PYLONS_AUTHORING_DEPS" in /*) ;; *) exit 2 ;; esac ;;
+    --production|--debug|--replace|--client|--vocabularies) ;;
+    *) exit 2 ;;
+  esac
 fi
 cache=${BUN_INSTALL_CACHE_DIR:-"$HOME/.bun/install/cache"}
 base=$(mktemp -d /var/tmp/pylons-authoring.XXXXXXXX)
@@ -24,9 +29,10 @@ if [ "${1:-}" = --production ]; then
 fi
 build="$base/build"
 modules="$build/node_modules"
-mkdir -p "$build/scripts" "$build/tests" "$modules/@types" "$modules/@pylons" "$base/consumer/node_modules/@pylons" "$base/elsewhere"
+mkdir -p "$build/packages" "$build/scripts" "$build/tests" "$modules/@types" "$modules/@pylons" "$base/consumer" "$base/elsewhere"
 cp package.json tsconfig.json biome.json "$build"
-cp -R scripts/authoring "$build/scripts"
+cp -a packages/authoring "$build/packages"
+cp scripts/pack-authoring.ts "$build/scripts"
 cp -R tests/authoring "$build/tests"
 for name in contracts core; do
   src="packages/$name"
@@ -47,7 +53,7 @@ copy_pin @types/node 26.6.3
 copy_pin undici-types 8.9.0
 mkdir "$modules/@biomejs"
 copy_pin @biomejs/cli-linux-x64 2.4.13
-"$modules/@biomejs/cli-linux-x64/biome" check scripts/authoring tests/authoring
+"$modules/@biomejs/cli-linux-x64/biome" check packages/authoring/src scripts/pack-authoring.ts tests/authoring
 
 tsc() { bun --no-install "$modules/typescript/bin/tsc" "$@"; }
 for name in contracts core; do
@@ -59,9 +65,18 @@ for name in contracts core; do
 done
 tsc -p tsconfig.json
 bun test --no-install tests/authoring
-printf '%s\n' '{"extends":"./tsconfig.json","include":["scripts/authoring/*.ts"],
-  "compilerOptions":{"noEmit":false,"declaration":true,"rootDir":"scripts/authoring","outDir":"stage/compiler"}}' > emit.json
-tsc -p emit.json
+if [ "${1:-}" = --install ]; then
+  mkdir "$base/home" "$base/tmp"
+  env -i PATH="$(dirname "$(command -v bun)"):/usr/bin" HOME="$base/home" \
+    TMPDIR="$base/tmp" BUN_TMPDIR="$base/tmp" BUN_INSTALL_CACHE_DIR="$base/install-cache" \
+    BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 unshare -Urn sh -ec '
+      ip link set lo up
+      test "$(ip -o link show | wc -l)" -eq 1
+      exec bun --no-install tests/authoring/packed.ts --install "$1"
+    ' sh "$PYLONS_AUTHORING_DEPS"
+  exit 0
+fi
+mkdir -p ../consumer/node_modules/@pylons
 bun --no-install tests/authoring/packed.ts "${mirror:-}"
 if [ "${1:-}" = --vocabularies ]; then
   cp tests/authoring/vocabular*.ts ../consumer/

@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import type { generate } from "../../scripts/authoring/index.js";
+import type { generate } from "../../packages/authoring/src/index.js";
 import { exerciseFactory } from "./ports.js";
-import { exerciseRuntime } from "./runtime.js";
 
 type Unit = ReturnType<typeof generate>["units"][number];
 const entry = `import { definePlugin, defineService } from "@pylons/authoring";
@@ -161,7 +160,7 @@ async function bundle(unit: Unit, file: string, minify: boolean) {
   return Bun.SHA256.hash(bytes, "hex");
 }
 
-export async function exercise(compile: typeof generate) {
+export async function providers(compile: typeof generate) {
   assert.match(process.cwd(), /^\/var\/tmp\/pylons-authoring\.[a-zA-Z0-9]+\/(consumer|elsewhere\/unrelated\/repeat)$/);
   mkdirSync("out");
   const generated = capture(compile);
@@ -174,6 +173,12 @@ export async function exercise(compile: typeof generate) {
     await bundle(unit, file, false);
     digests.set(unit.binding.artifactKey, await bundle(unit, file, true));
   }
+  return { generated, digests };
+}
+
+export async function exercise(compile: typeof generate) {
+  const { exerciseRuntime } = await import("./runtime.js");
+  const { generated, digests } = await providers(compile);
   await exerciseRuntime(generated, digests);
   console.log("RC2 startup, demand, invocation, pending revoke, fresh generation and shutdown passed");
   return generated;

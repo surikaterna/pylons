@@ -3,14 +3,14 @@ import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { ArtifactBinding } from "@pylons/contracts";
 import { fromAbortSignal } from "@pylons/contracts/abort";
-import type { generate } from "../../scripts/authoring/index.js";
+import type { generate } from "../../packages/authoring/src/index.js";
 import { approve, host, plan, ready } from "./runtime.js";
 
 type Unit = ReturnType<typeof generate>["units"][number];
 const compiler = "@pylons/authoring/compiler";
 
 export async function capture(): Promise<ReturnType<typeof generate>> {
-  const { generate }: typeof import("../../scripts/authoring/index.js") = await import(compiler);
+  const { generate }: typeof import("../../packages/authoring/src/index.js") = await import(compiler);
   return generate(resolve("author/plugin.ts"));
 }
 

@@ -1,8 +1,9 @@
-# Private service extraction
+# Private service authoring
 
-See the [productization decision and evidence](authoring-decision.md) for scope and rollback.
+`packages/authoring` is optional build tooling, not a workspace or registry
+package. See the [decision and evidence](authoring-decision.md) for compatibility and rollback.
 
-`extract(entryPath)` in `scripts/authoring/index.ts` is build tooling, not
+`extract(entryPath)` in `packages/authoring/src/index.ts` is build tooling, not
 a runtime loader or security sandbox. Supply an absolute `.ts`
 entry for cwd-independent operation. Relative paths resolve once at the call
 site. The caller chooses a trusted directory; imports cannot leave it.
@@ -129,11 +130,21 @@ the pinned registry cache already populated, run:
 sh tests/authoring/packed.sh
 ```
 
+Run this rehearsal on an RC2 checkout. Root tests check the private pins
+without requiring the advancing public workspace to stay at RC2. The rehearsal
+requires the exact RC2 dependencies and tests the real archive against staged
+extras, declaration drift, links and changed member bytes.
+
 The gate copies pinned dependencies from `BUN_INSTALL_CACHE_DIR` (default
 `~/.bun/install/cache`) into private `/var/tmp` scratch, builds RC2 Contracts and Core,
 runs focused Biome, strict typechecking and extraction/generation tests, then emits
-and packs a private `0.0.0` package. It checks the fourteen archive members and
-their bytes, unpacks into a separate consumer alongside Core, Contracts and
+and packs a private `0.0.0` package. `withAuthoringPack` in
+`scripts/pack-authoring.ts` validates `packages/authoring/manifest.json`
+and creates `package.json` only in a fresh private stage outside the checkout.
+It checks the sixteen regular archive members (manifest, README, MIT license,
+root declarations and six compiler JS/declaration pairs) against staging
+byte for byte. Its callback receives the verified archive only until it returns.
+The proof unpacks it into a separate consumer alongside Core, Contracts and
 TypeScript 5.9.3, and removes scratch on exit. No install or workspace links.
 
 The root exports **types only**: the exact declaration text used in the
@@ -183,6 +194,9 @@ releases it and rejects the late result. Reapplying cannot route to the old
 generation: fresh demand must activate a new one. The host checks cleanup
 per generation and rejects calls after shutdown. This tests local resolution,
 not browser execution, Module Federation, registry installation or publication.
+
+Only [the `--install` gate](authoring-decision.md#private-installation-proof)
+replaces unpacking with a real consumer install.
 
 ## Opt-in host vocabularies
 

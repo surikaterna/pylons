@@ -61,6 +61,18 @@ test("explicit release mode rejects a relative directory, absent directory or ab
   await expect(prepare()).rejects.toThrow("exactly the four expected archives");
 });
 
+test("private authoring is rejected as a fifth archive and as an extra checksum even with a matching digest", async () => {
+  const filename = "pylons-authoring-0.0.0.tgz";
+  const manifest = await readFile("packages/authoring/manifest.json");
+  const bytes = await new Bun.Archive({ "package/package.json": manifest }, { compress: "gzip" }).bytes();
+  await writeFile(join(input, filename), bytes);
+  const digest = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
+  await writeFile(checksums, `${digest}  ${filename}\n`, { flag: "a" });
+  await expect(prepare()).rejects.toThrow("exactly the four expected archives");
+  await rm(join(input, filename));
+  await expect(prepare()).rejects.toThrow("Invalid release SHA-256 inventory entry");
+});
+
 test("release mode rejects an extra archive or a symlink with the correct digest", async () => {
   const unexpected = join(input, "unexpected.tgz");
   await writeFile(unexpected, "");

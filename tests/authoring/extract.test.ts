@@ -3,8 +3,8 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { extract } from "../../scripts/authoring/index.js";
-import { check } from "../../scripts/authoring/source.js";
+import { extract } from "../../packages/authoring/src/index.js";
+import { check } from "../../packages/authoring/src/source.js";
 
 const tools = 'import { definePlugin, defineService } from "@pylons/authoring";';
 const paint = `${tools}

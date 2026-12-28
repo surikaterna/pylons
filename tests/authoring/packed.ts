@@ -1,44 +1,55 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { cpSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { appendFileSync, cpSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { declarations, helperModule } from "../../scripts/authoring/source.js";
+import { helperModule } from "../../packages/authoring/src/source.js";
+import { checkAuthoringArchive, checkAuthoringStage, withAuthoringPack } from "../../scripts/pack-authoring.js";
+import { install } from "./install.js";
 
 const build = process.cwd();
 assert.match(build, /^\/var\/tmp\/pylons-authoring\.[a-zA-Z0-9]+\/build$/);
 const consumer = resolve("../consumer");
 const modules = `${consumer}/node_modules`;
 const installed = `${modules}/${helperModule}`;
-const manifest = {
-  name: helperModule,
-  private: true,
-  version: "0.0.0",
-  type: "module",
-  exports: {
-    ".": { types: "./index.d.ts" },
-    "./compiler": { types: "./compiler/index.d.ts", import: "./compiler/index.js" },
-  },
-  dependencies: { "@pylons/contracts": "0.1.0-rc.2", typescript: "5.9.3" },
-};
 
-function pack() {
-  writeFileSync("stage/package.json", JSON.stringify(manifest, null, 2));
-  writeFileSync("stage/index.d.ts", declarations);
-  const archive = `${build}/private.tgz`;
-  execFileSync(process.execPath, ["pm", "pack", "--ignore-scripts", "--filename", archive], { cwd: "stage" });
-  const members = execFileSync("tar", ["-tzf", archive], { encoding: "utf8" }).trim().split("\n");
-  const compiler = ["client", "factory", "index", "reader", "shape", "source"].flatMap((name) => [`compiler/${name}.js`, `compiler/${name}.d.ts`]);
-  const files = ["package.json", "index.d.ts", ...compiler];
-  assert.deepEqual(members.sort(), files.map((name) => `package/${name}`).sort());
-  execFileSync("tar", ["-xzf", archive, "-C", `${modules}/@pylons`]);
-  return files;
+function mutations(archive: string) {
+  const dir = resolve("../mutations");
+  mkdirSync(dir);
+  execFileSync("tar", ["-xzf", archive, "-C", dir]);
+  const stage = `${dir}/stage`;
+  const fixture = `${dir}/package`;
+  cpSync(fixture, stage, { recursive: true });
+  const names = readdirSync(fixture, { recursive: true })
+    .filter((name) => name !== "compiler")
+    .map((name) => `package/${name}`);
+  const altered = `${dir}/altered.tgz`;
+  const repack = () => execFileSync("tar", ["-czf", altered, ...names], { cwd: dir });
+  repack();
+  checkAuthoringArchive(stage, altered);
+  writeFileSync(`${fixture}/extra`, "unexpected");
+  execFileSync("tar", ["-czf", altered, ...names, "package/extra"], { cwd: dir });
+  assert.throws(() => checkAuthoringArchive(stage, altered));
+  appendFileSync(`${fixture}/compiler/index.js`, "\n");
+  repack();
+  assert.throws(() => checkAuthoringArchive(stage, altered));
+  rmSync(`${fixture}/compiler/index.js`);
+  symlinkSync("source.js", `${fixture}/compiler/index.js`);
+  repack();
+  assert.throws(() => checkAuthoringArchive(stage, altered));
+  writeFileSync(`${stage}/.hidden`, "ignored by pack");
+  assert.throws(() => checkAuthoringStage(stage));
+  rmSync(`${stage}/.hidden`);
+  appendFileSync(`${stage}/index.d.ts`, "\n");
+  assert.throws(() => checkAuthoringStage(stage));
+  rmSync(`${stage}/index.d.ts`);
+  symlinkSync("../package/index.d.ts", `${stage}/index.d.ts`);
+  assert.throws(() => checkAuthoringStage(stage));
 }
 
-function provision() {
-  const files = pack();
+function provision(archive: string) {
+  execFileSync("tar", ["-xzf", archive, "-C", `${modules}/@pylons`]);
   renameSync(`${modules}/@pylons/package`, installed);
-  for (const name of files) assert.deepEqual(readFileSync(`${installed}/${name}`), readFileSync(`stage/${name}`));
-  for (const name of [...Object.keys(manifest.dependencies), "@pylons/core"]) cpSync(`node_modules/${name}`, `${modules}/${name}`, { recursive: true });
+  for (const name of ["typescript", "@pylons/contracts", "@pylons/core"]) cpSync(`node_modules/${name}`, `${modules}/${name}`, { recursive: true });
   writeFileSync(`${consumer}/package.json`, '{"private":true,"type":"module"}');
 }
 
@@ -142,7 +153,11 @@ writeFileSync(import.meta.dir + "/shade.ts", "globalThis.evaluated = true;\\n${h
 assert.throws(() => extract(entry), /^Error: shade\\.ts:1:1: put one named async function/);
 assert.equal(globalThis.evaluated, undefined);`;
 
-provision();
+const installing = process.argv[2] === "--install";
+await withAuthoringPack((archive) => {
+  mutations(archive);
+  return installing ? install(consumer, archive, process.argv[3]) : provision(archive);
+});
 writeFileSync(`${consumer}/colors.ts`, entry);
 writeFileSync(`${consumer}/shade.ts`, handler);
 writeFileSync(`${consumer}/probe.ts`, probe);
@@ -151,6 +166,19 @@ types("NodeNext");
 types("Bundler");
 execFileSync(process.execPath, ["--no-install", `${consumer}/run.mjs`], { cwd: "../elsewhere", stdio: "inherit" });
 console.log("Private authoring archive, strict NodeNext/Bundler and isolated extraction passed");
+
+if (installing) {
+  for (const name of ["artifacts", "ports"]) cpSync(`tests/authoring/${name}.ts`, `${consumer}/${name}.ts`);
+  writeFileSync(
+    `${consumer}/providers.mjs`,
+    `import { generate } from "@pylons/authoring/compiler";
+import { providers } from "./artifacts.ts";
+await providers(generate);`,
+  );
+  execFileSync(process.execPath, ["--no-install", "providers.mjs"], { cwd: consumer, stdio: "inherit" });
+  console.log("Installed compiler and two isolated providers passed");
+  process.exit(0);
+}
 
 const repeat = resolve("../elsewhere/unrelated/repeat");
 const mirror = process.argv[2];
