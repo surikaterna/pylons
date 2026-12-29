@@ -1,0 +1,4 @@
+{
+  "extends": "../artifacts/tsconfig.json",
+  "include": ["*.ts"]
+}
