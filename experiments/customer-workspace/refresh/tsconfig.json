@@ -1,0 +1,13 @@
+{
+  "extends": "../../../tsconfig.json",
+  "compilerOptions": {
+    "module": "ESNext",
+    "jsx": "react-jsx",
+    "moduleResolution": "Bundler",
+    "allowImportingTsExtensions": true,
+    "paths": { "@pylons/contracts": ["../../../packages/contracts/src/index.ts"] },
+    "lib": ["ES2024", "DOM"],
+    "skipLibCheck": false
+  },
+  "include": ["*.ts", "*.tsx"]
+}

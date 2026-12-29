@@ -48,7 +48,12 @@ function localPlan<T>({ ref, capability }: ReturnType<typeof channel<T>>, host: 
   if (!parsed.success) throw Error(JSON.stringify(parsed.error));
   return parsed.data;
 }
-const versionOwnership = createVersionOwnership();
+let standalone: ReturnType<typeof createVersionOwnership> | undefined;
+
+function standaloneOwner() {
+  standalone ??= createVersionOwnership();
+  return standalone;
+}
 
 export abstract class LocalTrial<T> {
   constructor(readonly port: ReturnType<typeof channel<T>>) {}
@@ -92,7 +97,7 @@ export abstract class LocalTrial<T> {
   };
 }
 
-export async function installLocal<T>(trial: LocalTrial<T>, kind: "server" | "browser") {
+export async function installLocal<T>(trial: LocalTrial<T>, kind: "server" | "browser", versionOwnership = standaloneOwner()) {
   const plan = localPlan(trial.port, kind);
   const approved = plan.inventory.installations[0]?.operatorBindings[0];
   const host = resolver(
