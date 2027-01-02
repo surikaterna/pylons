@@ -1,9 +1,8 @@
 import assert from "node:assert/strict";
 import { copyFile, cp, mkdir, mkdtemp, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
-import { buildAuthor } from "../../examples/host-plugin-quickstart/build-author.js";
+import { buildAuthor, buildTitle } from "../../examples/host-plugin-quickstart/build-author.js";
 import { materializeInstall } from "../../examples/host-plugin-quickstart/materialize-install.js";
-import { buildRemote } from "../../examples/host-plugin-quickstart/tools/build-remote.js";
 import { capture } from "../../scripts/pack-check.js";
 import { run } from "../../scripts/process.js";
 import { preparePackageArchives, type ReleasePackage, releaseArchiveName, releasePackageIdentity } from "../../scripts/release-input.js";
@@ -115,12 +114,11 @@ async function compareInstalls(cwd: string, install: string, update: string, mod
 
 async function stageUpdate(cwd: string) {
   const app = join(root, example);
-  const declaration = join(app, "author/title-case/package.json");
   const output = join(cwd, "title-case-release");
-  const artifact = await buildRemote(join(app, "author/title-case/handler.ts"), output, "title-case.js", "example_title_case");
+  const { artifact, declaration } = await buildTitle(cwd, "title-case", output);
   const update = join(cwd, "update");
   await cp(join(app, "install-with-title-case"), update, { recursive: true });
-  await copyFile(declaration, join(update, "title-case.package.json"));
+  await writeFile(join(update, "title-case.package.json"), JSON.stringify(declaration));
   await copyFile(artifact, join(update, "title-case.js"));
   await rm(output, { recursive: true });
   return update;

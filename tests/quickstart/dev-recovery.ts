@@ -55,7 +55,7 @@ async function pauseAndInterrupt(page: Page, app: App, source: string, control: 
   const cdp = await page.context().newCDPSession(frame);
   try {
     const debug = await observeDebugger(cdp);
-    const point = await debug.arm(source, "return isTitleOutput(result) ? result : invalidInput;", digest, title, () => interrupt(page, app, control));
+    const point = await debug.arm(source, 'return result.length > 200 ? "" : result;', digest, title, () => interrupt(page, app, control));
     try {
       await input(page).fill(title);
       await action(page).press("Enter");
@@ -174,9 +174,10 @@ async function recover(page: Page, app: App, control: Control, requests: readonl
 }
 
 export async function verifyRecovery(browser: Browser, app: App) {
-  const path = join(app.scratch, "author/title-case/handler.ts");
+  const author = join(app.scratch, "author/title-case");
   const controls: readonly Control[] = ["cancel", "role", "replace", "disconnect"];
   for (const control of controls) {
+    const path = join(author, control === "replace" ? "handler.ts" : "convertTitle.ts");
     const source = await readFile(path, "utf8");
     if (control === "replace") {
       const observed = await cursor(app);

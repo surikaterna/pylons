@@ -1,53 +1,40 @@
-import type { Capability, InvocationFailure, JsonValue, PluginFactory, Provider } from "@pylons/contracts";
+import type { Capability, InvocationFailure, PluginFactory, Provider } from "@pylons/contracts";
 
-interface ActionContract<Input, Output extends JsonValue> {
-  readonly input: (value: unknown) => value is Input;
-  readonly output: (value: unknown) => value is Output;
+interface ActionContract {
+  readonly input: (value: unknown) => value is string;
+  readonly output: (value: unknown) => value is string;
 }
 
 interface SingleActionDeclaration {
   readonly pylons: { readonly contributions: readonly { readonly provider: Capability }[] };
 }
 
-export const invalidInput = Symbol("invalid input");
-
 function failure(code: InvocationFailure["code"]): { success: false; error: InvocationFailure } {
   return { success: false, error: { code } };
 }
 
-function checkedProvider<Input, Output extends JsonValue>(
-  contract: ActionContract<Input, Output>,
-  handler: (input: Input) => Output | typeof invalidInput,
-): Provider {
-  return {
+export function defineAction(pkg: SingleActionDeclaration, contract: ActionContract, run: (title: string) => Promise<string>): PluginFactory {
+  const provider: Provider = {
     async invoke(value, { cancellation }) {
       if (cancellation.cancelled) return failure("cancelled");
+      if (!contract.input(value)) return failure("invalid-input");
       try {
-        if (!contract.input(value)) return failure("invalid-input");
-        const result = handler(value);
+        const result = await run(value);
         if (cancellation.cancelled) return failure("cancelled");
-        if (result === invalidInput) return failure("invalid-input");
+        if (result === "") return failure("invalid-input");
         return contract.output(result) ? { success: true, data: result } : failure("provider-failed");
       } catch {
         return failure(cancellation.cancelled ? "cancelled" : "provider-failed");
       }
     },
   };
-}
 
-export function defineAction<Input, Output extends JsonValue>(
-  declaration: SingleActionDeclaration,
-  contract: ActionContract<Input, Output>,
-  handler: (input: NoInfer<Input>) => NoInfer<Output> | typeof invalidInput,
-): PluginFactory {
-  const [action] = declaration.pylons.contributions;
-  if (!action || declaration.pylons.contributions.length !== 1) throw new Error("Expected one title action declaration");
-  const provider = checkedProvider(contract, handler);
   return {
     async activate({ cancellation, configuration, providers, resources }) {
       if (cancellation.cancelled) return { success: false, error: { code: "cancelled" } };
+      const [action] = pkg.pylons.contributions;
       const { values } = configuration;
-      if (!values || typeof values !== "object" || Array.isArray(values) || Object.keys(values).length) {
+      if (!action || pkg.pylons.contributions.length !== 1 || !values || typeof values !== "object" || Array.isArray(values) || Object.keys(values).length) {
         return { success: false, error: { code: "unsupported-contract" } };
       }
       const registration = providers.register(action.provider, provider);

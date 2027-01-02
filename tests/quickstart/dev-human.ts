@@ -40,7 +40,7 @@ async function inspect(page: Page, source: string, digest: string) {
   const cdp = await page.context().newCDPSession(frame);
   try {
     const debug = await observeDebugger(cdp);
-    const point = await debug.arm(source, "return isTitleOutput(result) ? result : invalidInput;", digest, title, async () => {
+    const point = await debug.arm(source, 'return result.length > 200 ? "" : result;', digest, title, async () => {
       const start = performance.now();
       await Bun.sleep(inspection);
       assert(performance.now() - start > 125_000);

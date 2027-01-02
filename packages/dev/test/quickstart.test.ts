@@ -10,7 +10,7 @@ import { assertFactory, assertMapped } from "./quickstart-artifacts.js";
 const example = join(import.meta.dir, "../../../examples/host-plugin-quickstart");
 const entry = join(import.meta.dir, "../quickstart/cli.ts");
 const inputs = ["author/*"];
-const handler = "author/title-case/handler.ts";
+const handler = "author/title-case/convertTitle.ts";
 const mappedPath = `pylons-source:///@pylons-demo/title-case/${handler}`;
 const markers = { before: "initial.toUpperCase()", edited: "initial.toLowerCase()" };
 
@@ -152,14 +152,14 @@ test("quickstart CLI selects canonical declarations and builds, maps and rebuild
       },
       { entry, inputs },
     );
-    assert.match(diagnostics, /\[@pylons-demo\/title-case\][\s\S]*handler\.ts[\s\S]*ERROR/);
+    assert.match(diagnostics, /\[@pylons-demo\/title-case\][\s\S]*convertTitle\.ts[\s\S]*ERROR/);
     assert.doesNotMatch(diagnostics, /\[@pylons-demo\/(?:slugify-title|title-tools)\]/);
   });
 }, 15000);
 
 test("quickstart allowlist excludes arbitrary siblings, other JSON and symlinked common source", async () => {
   await scratch(async (root) => {
-    const path = join(root, handler);
+    const path = join(root, "author/title-case/handler.ts");
     await Bun.write(join(root, "other.ts"), "export const other = {};");
     const invalid: [string, RegExp][] = [
       ['export { other as factory } from "../../other.js";', /Import escapes plugin directory/],

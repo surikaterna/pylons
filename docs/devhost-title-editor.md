@@ -2,8 +2,9 @@
 
 This is the opt-in local developer path. The default [installation walkthrough](../examples/host-plugin-quickstart/README.md)
 serves independently approved, packed Module Federation artifacts. It does not
-load the dev entry, Vite, the devhost, or author source. Both paths build the
-same named `factory` object in each author's `handler.ts`.
+load the dev entry, Vite, the devhost, or author source. Vite loads the
+`factory` exported by each author's `handler.ts`. The MF build generates
+its own entry using the same provider adapter and service function.
 
 ## Cold checkout
 
@@ -41,11 +42,11 @@ elsewhere first.
    and save. Wait for a new `selected` diagnostic without clicking an action.
    The title text, focus, and document are unchanged; the old realm is
    retired. The slug action is neither rebuilt nor loaded.
-4. In DevTools **Sources**, find the newly loaded original `handler.ts`
-   under `pylons-source:///@pylons-demo/title-case/author/title-case/handler.ts`
+4. In DevTools **Sources**, find the newly loaded original `convertTitle.ts`
+   under `pylons-source:///@pylons-demo/title-case/author/title-case/convertTitle.ts`
    (`Ctrl+P` to search). Check that its displayed text has the edit; don't
-   choose the generated `blob:` JS file. Set a breakpoint on the line
-   `return isTitleOutput(result) ? result : invalidInput;`. Click the real
+   choose the generated `blob:` JS file. Set a breakpoint at line 7, column 17
+   on `return result.length > 200 ? "" : result;`. Click the real
    **Convert to title case** button. At the pause, inspect `title`
    (`My First Post`) and `result` (`my first post`), then resume.
 5. To see last-good behavior, introduce a syntax error in the scratch file
