@@ -80,7 +80,7 @@ async function probe(directory: string, scenario: Scenario) {
   await member(child.pid, process.pid, child.pid);
   await member(watcher, child.pid, child.pid);
   await member(worker, watcher, child.pid);
-  await access(join(scratch, "author/title-case/handler.ts"));
+  await access(join(scratch, "author/title-case/convertTitle.ts"));
   assert.equal((await fetch(`${editor}/dev/config`, { signal: AbortSignal.timeout(1000) })).status, 404);
   assert.equal((await fetch(`${origin}/catalog`, { signal: AbortSignal.timeout(1000) })).status, 200);
   if (scenario === "forced-failure") assert.fail("Forced fixture failure with both sockets listening");

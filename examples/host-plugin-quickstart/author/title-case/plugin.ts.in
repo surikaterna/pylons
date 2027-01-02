@@ -1,0 +1,18 @@
+import { definePlugin, defineService } from "@pylons/authoring";
+import { convertTitle } from "./convertTitle.ts";
+
+export const plugin = definePlugin({
+  id: "title-case",
+  name: "Title case",
+  version: "1.0.0",
+  services: [defineService({ id: "convert", handler: convertTitle })],
+  contributions: [
+    {
+      id: "convert-title-case",
+      kind: "example:title-action",
+      required: true,
+      requires: ["convert"],
+      metadata: { label: "Convert to title case" },
+    },
+  ],
+});

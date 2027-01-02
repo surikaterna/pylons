@@ -80,7 +80,7 @@ async function probe(directory: string, scenario: ReadyCase) {
   for (const owned of [watcher, worker]) assert.throws(() => process.kill(owned, 0), /ESRCH/);
   await assert.rejects(access(scratch), { code: "ENOENT" });
   await Promise.all([refused(editor), refused(origin)]);
-  assert.equal(output, `Title editor: ${editor}/\nDevhost: ${origin}\nEdit: ${join(scratch, "author/title-case/handler.ts")}\n`);
+  assert.equal(output, `Title editor: ${editor}/\nDevhost: ${origin}\nEdit: ${join(scratch, "author/title-case/convertTitle.ts")}\n`);
   verifyShutdown(scenario, status, diagnostics);
 }
 

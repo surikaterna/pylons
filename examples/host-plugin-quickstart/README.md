@@ -8,6 +8,7 @@ export PATH=/home/sprawl/.local/share/mise/installs/bun/1.4.2/bin:$PATH
 bun --version # 1.4.2
 bun install --frozen-lockfile
 bun run typecheck
+bun test tests/quickstart/slug-author.test.ts
 bun examples/host-plugin-quickstart/run.ts
 ```
 
@@ -132,8 +133,8 @@ To compare the editor bytes, use the printed URL in a second terminal
 (`curl -fsS http://127.0.0.1:PORT/editor.js | sha256sum`). Leave the server and
 editor running.
 
-The second author supplies a [private package declaration](author/title-case/package.json)
-for `@pylons-demo/title-case@1.0.0` and a [typed handler](author/title-case/handler.ts).
+The second author supplies a [literal declaration](author/title-case/plugin.ts.in)
+for `@pylons-demo/title-case@1.0.0` and an [async function](author/title-case/convertTitle.ts).
 Build and inspect the release before installation:
 
 ```sh
@@ -141,13 +142,16 @@ bun run typecheck:quickstart:author
 bun "$example/tools/build-remote.ts" "$example/author/title-case/handler.ts" \
   "$demo/title-case-release" title-case.js example_title_case
 sha256sum "$demo/title-case-release/title-case.js"
-# 7c966ecf6b6ac638cd2414bf4cd6d4e1f077d92c02f2ac95c05bd7d30dd8a469
 ```
 
-The build produces one browser MF script, not an operator approval. Compare
+The `handler.ts` argument selects the title-case release profile. The build
+generates its own MF entry from the shared adapter and compiled service
+instead of bundling the dev factory. It produces one browser MF script,
+not an operator approval. Compare
 its digest and the parsed declaration digest against the reviewed
 [`operator.json`](install-with-title-case/operator.json) before deploying.
-Stage the artifact, declaration, and updated installation list:
+Stop on any mismatch; a new release requires independent review.
+Only after review, stage the artifact, declaration, and updated installation list:
 
 ```sh
 next="$demo/install"
@@ -180,16 +184,26 @@ webpack, or author sources.
 
 ## What the action author writes
 
-Open [`author/slugify-title/handler.ts`](author/slugify-title/handler.ts) in a
-TypeScript editor. `title` is inferred as a string and the result must be a
-bare string (or the adapter's `invalidInput` sentinel). The app-owned v2
-contract bounds the input and nonempty output to 200 UTF-16 code units.
-The author adapter derives the capability from the canonical `package.json`
-and handles registration, cleanup and runtime guards. `factory` is an ordinary
-named ESM export containing a Pylons factory object. The MF producer uses that
-same export; it does not generate a different handler. The opt-in
-[Vite devhost](../../docs/devhost-title-editor.md) builds the same `handler.ts`
-files for editing and debugging from this title editor's real action menu.
+Edit the literal [plugin entry](author/slugify-title/plugin.ts.in) and its
+import-free [async function](author/slugify-title/generateSlug.ts). The default
+build stages the entry unchanged as `plugin.ts` for the private compiler's
+isolated TypeScript project. Never import or execute the entry: its helpers
+are declarations only. The compiler checks the local service reference and
+handler snapshot. [Build glue](tools/title-declaration.ts) maps that service
+directly to the scoped title package and explicit v2 capability, not a renamed
+generic v1 factory. The generated declaration must match the devhost's static
+`package.json`. Metadata changes require updating that fixture and independent
+operator review.
+
+The MF build bundles the checked function text with the shared
+[title adapter](author/providers.ts), not the compiler. The build lifts the
+single-service adapter body to module scope to preserve the reviewed slug
+bytes. This adapter
+registers the provider, owns cleanup, and checks cancellation around the await.
+The app-owned v2 contract bounds the input and nonempty output to 200 UTF-16
+code units. An empty slug returns `invalid-input`. The opt-in
+[Vite devhost](../../docs/devhost-title-editor.md) uses each `handler.ts`
+to bind the same adapter and service for editing and debugging from this title editor's real action menu.
 It is a separate launcher and is not part of the installed MF path above.
 
 With the pinned tools installed and the scratch setup above complete, start
@@ -199,7 +213,9 @@ the actual local editor and producer in one command:
 bun examples/host-plugin-quickstart/dev/run.ts
 ```
 
-Open the printed **Title editor** URL and edit the printed scratch file.
+Open the printed **Title editor** URL and edit the printed scratch file
+`author/title-case/convertTitle.ts`. Set the breakpoint at line 7, column 17 on
+`return result.length > 200 ? "" : result;` in that original source.
 Pause inside the original handler without an action deadline or a grant to
 renew. Resume for the result, or choose **Cancel title action** while it is
 pending; the editor never retries it for you. The
@@ -212,7 +228,8 @@ bun run test:quickstart:dev-browser
 bun tests/quickstart/dev-human.ts
 ```
 
-The second author uses the same adapter and v2 predicates, but does not import
+The second author uses the same checked compiler profile, async adapter and
+v2 predicates, but does not import
 the slug author. Its example algorithm trims the text, lowercases it, and
 capitalizes letters that start a whitespace-separated word; it is not an
 editorial style guide. Blank or case-expanded output outside the contract
@@ -294,7 +311,7 @@ The paths below are under `examples/external-client/author/` in the candidate.
 | `slugify-title/providers.ts` | `a4caaf740734325a6353175180584dbbee54da2b0ec4db1d2c8ca24faa630638` | Private single-action adapter with typed guards, registration and cleanup; no replacement workflow. |
 | `slugify-title/contract.ts` | `97757470a197bd3129bcfd51097c9b30034bb22604a0b96b5bdb43ddbcfc8c0b` | Uses app v2 predicates (including its 200-unit output bound). |
 | `slugify-title/contract.types.ts` | `c5be421fc3065e59e35250fd6c7c7078dc50cdd7171b5aaaec7cd06739c6f372` | v1 record input and result rejection in the actual author project. |
-| `slugify-title/generate-slug.ts` | `2f8db4e6ec3573b101474ea7e71182c7bc5daa176060489e3b6e0dab986db034` | Byte-identical slug algorithm. |
+| `slugify-title/generate-slug.ts` | `2f8db4e6ec3573b101474ea7e71182c7bc5daa176060489e3b6e0dab986db034` | Same algorithm in async `generateSlug.ts`. |
 | `slugify-title/guards.mjs` | `295999e603322c9f69d68b0225ebfc2836b00aa0888de54336b4d3a72a795a1e` | Guard semantics, no source scanner or generated guards; predicates provide both editor types and runtime checks. |
 | `build.mjs` | `48b043c18ed7a7a3975d8a890b7836daa559525c2e20bfc10acf1cde5b386bd9` | Pinned Bun/webpack browser-only single-script MF build; verifies final approved bytes. |
 

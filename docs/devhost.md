@@ -40,12 +40,12 @@ cp -R "$example/author" "$scratch/"
 cp "$example/title-contract.ts" "$scratch/"
 # Optional: make the already-built contracts types visible to a scratch editor.
 ln -s "$PWD/node_modules" "$scratch/node_modules"
-printf 'Edit %s/author/title-case/handler.ts\n' "$scratch"
+printf 'Edit %s/author/title-case/convertTitle.ts\n' "$scratch"
 bun packages/dev/quickstart/cli.ts --root "$scratch" 'author/*'
 ```
 
 In another terminal, take `BASE` from the startup JSON's `url`. In the
-printed scratch handler, change `initial.toUpperCase()` to
+printed scratch `convertTitle.ts`, change `initial.toUpperCase()` to
 `initial.toLowerCase()` and save:
 
 ```sh
@@ -86,7 +86,8 @@ rejections, HTTP controls and retention.
   package lifecycle scripts or load Vite config, tsconfig transform settings,
   `.env` files or `public/` assets from the plugin. Restart to change selection
   or manifests. Startup fails as a whole if any selected build fails.
-- The quickstart entry is the same `handler.ts` used by the MF builds. The
+- The quickstart dev entry is the author's `handler.ts`. MF builds generate
+  a separate entry using the same provider adapter and service function. The
   standalone fixture CLI (`packages/dev/src/cli.ts`) uses `src/factory.ts`.
   Entries must export `factory`. This slice constrains value
   imports to literal relative `.ts`, `.js` or `.mjs` files inside the plugin
@@ -136,7 +137,8 @@ descriptor can outlive its bytes: after an exact `404`, read a fresh catalog
 before deciding what to fetch. Neither window requires restarting the worker.
 The standalone worker does not check client-side integrity. Modules have inline v3 maps
 with original TS `sourcesContent`, e.g.
-`pylons-source:///@pylons-demo/title-case/author/title-case/handler.ts`.
+`pylons-source:///@pylons-demo/title-case/author/title-case/convertTitle.ts`
+(breakpoint at line 7, column 17 in the title editor).
 Resolve the suffix after the scoped package name against the example root
 supplied to the wrapper. The URI is the same in a scratch copy or worktree
 and across digest changes; the mapped text is from the file actually built.

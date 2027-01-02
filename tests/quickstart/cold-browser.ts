@@ -8,7 +8,7 @@ import { verifyBundle } from "./bundle-inputs.js";
 const mfRelease = {
   artifactPath: "/artifacts/slugify-title.js",
   container: "example_slugify_title",
-  digest: "f7754cdcfa38875b1d51bcb6c441d61b475fdc4c47e6ec27525c32c071e5cd3a",
+  digest: "429b9db3de02addc2f1fda523d4463f6f0142a061d0bce6e7262cf53ed847108",
 };
 const canary = "globalThis.__titleArtifactEvaluated = true;";
 

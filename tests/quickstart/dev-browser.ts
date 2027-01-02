@@ -11,7 +11,8 @@ import { verifyRetention } from "./dev-retention.js";
 import { assertNoDeadline, tracePorts } from "./dev-trace.js";
 
 const name = "@pylons-demo/title-case";
-const handler = "author/title-case/handler.ts";
+const adapter = "author/title-case/handler.ts";
+const handler = "author/title-case/convertTitle.ts";
 const title = "My First Post";
 const output = "my first post";
 type Build = { id: string; url: string; bytes: number };
@@ -145,7 +146,7 @@ async function editAndDebug(page: Page, app: App, initial: Catalog, source: stri
   try {
     const debuggerTrace = await observeDebugger(cdp);
     await until(async () => debuggerTrace.parsed() > 0);
-    const armed = await debuggerTrace.arm(source, "return isTitleOutput(result) ? result : invalidInput;", build.id, title);
+    const armed = await debuggerTrace.arm(source, 'return result.length > 200 ? "" : result;', build.id, title);
     try {
       await action(page).click();
       const [pause] = await Promise.all([armed.proof, result(page, output)]);
@@ -175,13 +176,13 @@ async function rejected(page: Page, app: App, source: string) {
     { times: 1 },
   );
   try {
-    await writeFile(join(app.scratch, handler), `${source}\nconsole.log("stale candidate");\n`);
+    await writeFile(join(app.scratch, adapter), `${source}\nconsole.log("stale candidate");\n`);
     const stale = slot(await publication(app, 2)).build;
     await until(async () => held === stale.url);
     const badFactory = `${source.replace("export const factory", "const previousFactory")}\nvoid previousFactory;\nexport const factory = {
   async activate() { console.log("activated rejected candidate"); return { success: false, error: { code: "initialization-failed" } }; },
 };\n`;
-    await writeFile(join(app.scratch, handler), badFactory);
+    await writeFile(join(app.scratch, adapter), badFactory);
     const failed = slot(await publication(app, 3)).build;
     await diagnostics(page, "cancelled", stale.id).waitFor({ state: "attached" });
     release.resolve();
@@ -211,7 +212,7 @@ async function tampered(page: Page, app: App, source: string) {
     },
     { times: 1 },
   );
-  await writeFile(join(app.scratch, handler), `${source}\nconsole.log("tamper-original");\n`);
+  await writeFile(join(app.scratch, adapter), `${source}\nconsole.log("tamper-original");\n`);
   const build = slot(await publication(app, 4)).build;
   await diagnostics(page, "integrity-mismatch", build.id).waitFor({ state: "attached" });
   assert.equal(tamper?.expected, build.id);
@@ -231,8 +232,9 @@ async function verify(page: Page, app: App) {
   assert.deepEqual(trace.artifacts, [slot(initial).build.url]);
   await broken(page, app, initial);
   const good = await editAndDebug(page, app, initial, edited);
-  const rejectedBuilds = await rejected(page, app, edited);
-  const modified = await tampered(page, app, edited);
+  const factory = await readFile(join(app.scratch, adapter), "utf8");
+  const rejectedBuilds = await rejected(page, app, factory);
+  const modified = await tampered(page, app, factory);
   assert.deepEqual(
     trace.artifacts,
     [slot(initial).build, good, ...rejectedBuilds, modified].map(({ url }) => url),

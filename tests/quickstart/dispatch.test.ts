@@ -29,7 +29,7 @@ async function heldDispatch() {
         await release.promise;
         return {
           success: true,
-          data: defineAction(slugifyTitle, slugContract, () => {
+          data: defineAction(slugifyTitle, slugContract, async () => {
             executions++;
             return "my-first-post";
           }),
@@ -191,9 +191,9 @@ test("v1 runtime records are rejected on both sides of the action boundary", asy
   });
 });
 
-test("a typed author that returns an empty result fails the runtime output guard", async () => {
+test("a typed author that returns an oversized result fails the runtime output guard", async () => {
   await withFactory(
-    defineAction(slugifyTitle, slugContract, () => ""),
+    defineAction(slugifyTitle, slugContract, async () => "x".repeat(201)),
     async ({ actions, runtime }, session) => {
       const [action] = actions;
       if (!action) throw new Error("Expected an action");

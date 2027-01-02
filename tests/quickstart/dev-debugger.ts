@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { SourceMap } from "node:module";
 import type { CDPSession } from "playwright-core";
 
-const original = "pylons-source:///@pylons-demo/title-case/author/title-case/handler.ts";
+const original = "pylons-source:///@pylons-demo/title-case/author/title-case/convertTitle.ts";
 type Location = { scriptId: string; lineNumber: number; columnNumber?: number | undefined };
 type Parsed = { scriptId: string; url: string; sourceMapURL?: string | undefined };
 type Pause = { hitBreakpoints?: string[] | undefined; callFrames: { callFrameId: string; location: Location }[] };

@@ -131,7 +131,7 @@ async function runEditor() {
   try {
     editor = await launchEditor(startProducer, scope.signal);
     scope.signal.throwIfAborted();
-    console.log(`Title editor: ${editor.url}\nDevhost: ${editor.producer.origin}\nEdit: ${join(editor.scratch, "author/title-case/handler.ts")}`);
+    console.log(`Title editor: ${editor.url}\nDevhost: ${editor.producer.origin}\nEdit: ${join(editor.scratch, "author/title-case/convertTitle.ts")}`);
     void editor.producer.exited.then((code) => stop.resolve({ kind: "producer", code }), stop.reject);
     const reason = await stop.promise;
     if (reason.kind === "producer") {
