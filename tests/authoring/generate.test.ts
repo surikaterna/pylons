@@ -2,9 +2,9 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as ts from "typescript";
-import { emitUnit } from "../../scripts/authoring/factory.js";
-import { extract, generate, generateWithClients } from "../../scripts/authoring/index.js";
-import { readPlugin } from "../../scripts/authoring/reader.js";
+import { emitUnit } from "../../packages/authoring/src/factory.js";
+import { extract, generate, generateWithClients } from "../../packages/authoring/src/index.js";
+import { readPlugin } from "../../packages/authoring/src/reader.js";
 
 const entryText = `import { definePlugin, defineService } from "@pylons/authoring";
 import { factory } from "./factory.ts";

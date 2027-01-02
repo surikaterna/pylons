@@ -1,0 +1,15 @@
+{
+  "name": "@pylons/authoring",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Private Pylons service declarations and build-time compiler",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "git+https://github.com/surikaterna/pylons.git", "directory": "packages/authoring" },
+  "files": ["index.d.ts", "compiler", "README.md", "LICENSE"],
+  "exports": {
+    ".": { "types": "./index.d.ts" },
+    "./compiler": { "types": "./compiler/index.d.ts", "import": "./compiler/index.js" }
+  },
+  "dependencies": { "@pylons/contracts": "0.1.0-rc.2", "typescript": "5.9.3" }
+}

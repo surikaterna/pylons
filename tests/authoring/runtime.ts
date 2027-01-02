@@ -12,7 +12,7 @@ import {
 } from "@pylons/contracts";
 import { fromAbortSignal } from "@pylons/contracts/abort";
 import { createRuntime, createVersionOwnership, type Runtime } from "@pylons/core";
-import type { generate } from "../../scripts/authoring/index.js";
+import type { generate } from "../../packages/authoring/src/index.js";
 
 type Generated = ReturnType<typeof generate>;
 const authorizationId = "local-operator";

@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { type ArtifactBinding, parseArtifactBinding } from "@pylons/contracts";
-import type { generate } from "../../scripts/authoring/index.js";
+import type { generate } from "../../packages/authoring/src/index.js";
 
 type Generated = ReturnType<typeof generate>;
 type Build = (options: { entry: string; output: string; filename: string; container: string; slugScratch: string }) => Promise<string>;
