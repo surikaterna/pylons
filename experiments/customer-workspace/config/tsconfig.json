@@ -1,0 +1,10 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2024"],
+    "types": ["bun"],
+    "resolveJsonModule": true,
+    "strict": true
+  },
+  "include": ["*.ts"]
+}
